@@ -16,25 +16,21 @@ const ERROR_MESSAGES: Record<string, string> = {
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   const googleEnabled = isGoogleLoginEnabled();
   return (
-    <main className="login-shell relative flex min-h-screen flex-1 items-center justify-center overflow-hidden px-4 py-12">
-      <div className="login-orb login-orb-top" aria-hidden="true" />
-      <div className="login-orb login-orb-bottom" aria-hidden="true" />
-      <div className="login-line login-line-one" aria-hidden="true" />
-      <div className="login-line login-line-two" aria-hidden="true" />
+    <main className="admin-shell login-shell relative flex min-h-screen flex-1 items-center justify-center overflow-hidden px-4 py-12">
 
       <div className="relative z-10 w-full max-w-md">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-4 flex size-12 items-center justify-center rounded-2xl border border-violet-300/30 bg-violet-500/20 text-violet-200 shadow-[0_0_32px_rgba(124,58,237,0.45)]">
+          <div className="bg-primary text-primary-foreground mb-4 flex size-12 items-center justify-center rounded-2xl">
             <Sparkles className="size-5" />
           </div>
-          <p className="text-xs font-semibold tracking-[0.28em] text-violet-200/80 uppercase">Creator Tool</p>
-          <p className="mt-2 text-xs text-slate-400">Content operations workspace</p>
+          <p className="text-foreground text-xs font-semibold tracking-[0.28em] uppercase">Creator Tool</p>
+          <p className="text-muted-foreground mt-2 text-xs">Content operations workspace</p>
         </div>
 
         <Card className="login-card relative w-full">
           <CardHeader className="items-center text-center">
-            <CardTitle className="text-3xl tracking-[-0.04em] text-white">Welcome back</CardTitle>
-            <CardDescription className="mt-1 max-w-sm text-center text-slate-300">
+            <CardTitle className="text-3xl tracking-[-0.04em]">Welcome back</CardTitle>
+            <CardDescription className="text-muted-foreground mt-1 max-w-sm text-center">
               Manage clients, scripts, and videos from one place.
             </CardDescription>
           </CardHeader>
@@ -45,7 +41,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           </CardContent>
         </Card>
 
-        <p className="mt-5 text-center text-xs text-slate-500">Secure passwordless access · Built for the production team</p>
+        <p className="text-muted-foreground mt-5 text-center text-xs">Secure passwordless access · Built for the production team</p>
       </div>
     </main>
   );

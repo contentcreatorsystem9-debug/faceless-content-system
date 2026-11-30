@@ -77,5 +77,5 @@ function BrandSummary({ brand, preview }: { brand: NonNullable<Awaited<ReturnTyp
 }
 
 function PreviewCard({ text }: { text: string }) {
-  return <Card className="border-amber-300/20 bg-amber-300/[0.08]"><CardContent className="py-6"><p className="text-sm text-amber-100"><strong>Preview mode:</strong> {text}</p></CardContent></Card>;
+  return <Card className="notice"><CardContent className="py-6"><p className="text-sm"><strong>Preview mode:</strong> {text}</p></CardContent></Card>;
 }

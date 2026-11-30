@@ -86,7 +86,7 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
       </Card>
 
       <div className="flex flex-wrap gap-2">
-        <Link href={`/admin/clients/${brand.id}/preview`} className="rounded-xl bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-[0_0_22px_rgba(139,92,246,0.25)] hover:bg-primary/85">
+        <Link href={`/admin/clients/${brand.id}/preview`} className="rounded-xl bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/85">
           Preview client dashboard →
         </Link>
       </div>

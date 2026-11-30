@@ -117,7 +117,7 @@ function ScriptPreview({ post }: { post: CustomerPost }) {
 }
 
 function PreviewNotice() {
-  return <div className="rounded-xl border border-amber-600/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-900"><strong>Preview mode:</strong> You are viewing the client portal as an admin. Client actions are disabled.</div>;
+  return <div className="notice rounded-xl px-4 py-3 text-sm"><strong>Preview mode:</strong> You are viewing the client portal as an admin. Client actions are disabled.</div>;
 }
 function EmptyPlan() {
   return <Card><CardContent className="flex flex-col items-center px-6 py-16 text-center"><h1 className="text-2xl font-semibold">Your content plan is being prepared</h1><p className="text-muted-foreground mt-2 max-w-md text-sm">Your team will add topics here after the brand onboarding is complete.</p></CardContent></Card>;

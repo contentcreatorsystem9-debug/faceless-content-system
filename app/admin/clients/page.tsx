@@ -41,7 +41,7 @@ async function ClientList() {
       {brands.map((brand) => (
         <Link key={brand.id} href={`/admin/clients/${brand.id}`} className="group rounded-2xl border border-white/10 bg-white/[0.035] p-4 transition hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/[0.08]">
           <div className="flex items-start justify-between gap-3">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-400/80 to-fuchsia-700/80 text-sm font-semibold text-white shadow-[0_0_24px_rgba(139,92,246,0.25)]">
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-primary text-sm font-semibold text-primary-foreground">
               {brand.name.slice(0, 1).toUpperCase()}
             </span>
             <span className="text-muted-foreground text-xs transition group-hover:text-primary">Open →</span>

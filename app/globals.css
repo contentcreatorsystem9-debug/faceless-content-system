@@ -129,226 +129,465 @@
   }
 }
 
-/* Premium dark operations UI. These variables are scoped to the admin shell so
-   the public site and auth screens can keep their own visual language. */
+/* ---------------------------------------------------------------------------
+   App theme (admin, client portal, login).
+   Palette (owner's choice): 6E7F9A slate blue · 93B5C6 soft blue ·
+   C9CCD5 grey · E4D8DC soft pink, on white. Blue is used sparingly: the main
+   button, the active menu item and focus rings only.
+   Light is the default. Dark mode: html[data-admin-theme="dark"] (+ .dark),
+   set by components/admin/theme-toggle.tsx and the early script in app/layout.tsx.
+   --------------------------------------------------------------------------- */
+
 .admin-shell {
-  --background: oklch(0.105 0.025 285);
-  --foreground: oklch(0.97 0.012 285);
-  --card: oklch(0.145 0.032 282 / 82%);
-  --card-foreground: oklch(0.97 0.012 285);
-  --popover: oklch(0.15 0.035 282);
-  --popover-foreground: oklch(0.97 0.012 285);
-  --primary: oklch(0.68 0.22 292);
-  --primary-foreground: oklch(0.98 0.01 285);
-  --secondary: oklch(0.19 0.04 282);
-  --secondary-foreground: oklch(0.93 0.025 285);
-  --muted: oklch(0.19 0.035 282);
-  --muted-foreground: oklch(0.69 0.035 282);
-  --accent: oklch(0.25 0.085 286);
-  --accent-foreground: oklch(0.97 0.012 285);
-  --destructive: oklch(0.7 0.19 25);
-  --border: oklch(0.8 0.08 285 / 16%);
-  --input: oklch(0.8 0.08 285 / 18%);
-  --ring: oklch(0.68 0.22 292 / 70%);
-  color-scheme: dark;
-  background:
-    radial-gradient(circle at 78% -12%, oklch(0.32 0.15 292 / 30%), transparent 32rem),
-    radial-gradient(circle at 12% 22%, oklch(0.23 0.11 275 / 24%), transparent 28rem),
-    var(--background);
+  /* Palette */
+  --brand-slate: #6e7f9a;
+  --brand-slate-strong: #56657e; /* 6E7F9A darkened so white text on it is easy to read (WCAG AA) */
+  --brand-blue: #93b5c6;
+  --brand-grey: #c9ccd5;
+  --brand-pink: #e4d8dc;
+
+  --background: #ffffff;
+  --foreground: #1f2633;
+  --card: #ffffff;
+  --card-foreground: #1f2633;
+  --popover: #ffffff;
+  --popover-foreground: #1f2633;
+  --primary: var(--brand-slate-strong);
+  --primary-foreground: #ffffff;
+  --secondary: #f4f5f8;
+  --secondary-foreground: #2b3342;
+  --muted: #f4f5f8;
+  --muted-foreground: #5d6677;
+  --accent: #eef4f7; /* a whisper of 93B5C6 */
+  --accent-foreground: #2b3342;
+  --destructive: #c2413a;
+  --border: #e1e3e9; /* C9CCD5, lightened for hairlines */
+  --input: var(--brand-grey);
+  --ring: var(--brand-blue);
+  --notice: #f7f1f3; /* E4D8DC, lightened */
+  --notice-border: var(--brand-pink);
+  --notice-foreground: #6b4552;
+  color-scheme: light;
+  background: var(--background);
   color: var(--foreground);
 }
 
 .admin-shell .admin-sidebar {
-  background: linear-gradient(180deg, oklch(0.13 0.03 285 / 96%), oklch(0.095 0.02 285 / 98%));
+  background: #fafbfc;
 }
 
 .admin-shell .admin-topbar {
-  background: oklch(0.105 0.025 285 / 74%);
+  background: rgb(255 255 255 / 88%);
 }
 
 .admin-shell [data-slot="card"] {
-  border: 1px solid oklch(0.8 0.08 285 / 14%);
-  background: linear-gradient(145deg, oklch(0.17 0.04 282 / 84%), oklch(0.12 0.026 282 / 78%));
-  box-shadow: 0 18px 50px oklch(0.04 0.02 285 / 34%), inset 0 1px 0 oklch(1 0 0 / 4%);
-  backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(31 38 51 / 4%), 0 4px 14px rgb(31 38 51 / 4%);
 }
 
 .admin-shell .admin-search:focus {
-  border-color: oklch(0.68 0.22 292 / 65%);
-  box-shadow: 0 0 0 3px oklch(0.68 0.22 292 / 14%);
-}
-
-.admin-shell .admin-page-heading h1 {
-  text-shadow: 0 0 28px oklch(0.68 0.22 292 / 16%);
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgb(147 181 198 / 25%);
 }
 
 .admin-shell ::selection {
-  background: oklch(0.68 0.22 292 / 35%);
+  background: rgb(147 181 198 / 40%);
 }
 
-html[data-admin-theme="light"] .admin-shell {
-  --background: oklch(0.97 0.015 285);
-  --foreground: oklch(0.19 0.025 285);
-  --card: oklch(1 0 0 / 88%);
-  --card-foreground: oklch(0.19 0.025 285);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.19 0.025 285);
-  --primary: oklch(0.53 0.22 292);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.94 0.025 285);
-  --secondary-foreground: oklch(0.24 0.03 285);
-  --muted: oklch(0.94 0.02 285);
-  --muted-foreground: oklch(0.48 0.035 285);
-  --accent: oklch(0.93 0.055 292);
-  --accent-foreground: oklch(0.27 0.09 292);
-  --border: oklch(0.35 0.08 285 / 15%);
-  --input: oklch(0.35 0.08 285 / 16%);
-  --ring: oklch(0.53 0.22 292 / 55%);
-  color-scheme: light;
-  background: radial-gradient(circle at 78% -12%, oklch(0.78 0.12 292 / 30%), transparent 32rem), var(--background);
-  color: var(--foreground);
+/* Older screens use a few "on dark glass" utility classes. In the light theme
+   they map to the palette, so nothing turns invisible on white. */
+.admin-shell .border-white\/10,
+.admin-shell .border-white\/20 {
+  border-color: var(--border);
 }
 
-html[data-admin-theme="light"] .admin-shell .admin-sidebar {
-  background: linear-gradient(180deg, oklch(0.99 0.008 285), oklch(0.93 0.018 285));
+.admin-shell .bg-white\/\[0\.03\],
+.admin-shell .bg-white\/\[0\.04\],
+.admin-shell .bg-white\/\[0\.05\],
+.admin-shell .bg-white\/\[0\.07\],
+.admin-shell .bg-black\/10 {
+  background-color: var(--secondary);
 }
 
-html[data-admin-theme="light"] .admin-shell .admin-topbar {
-  background: oklch(0.97 0.015 285 / 82%);
+.admin-shell .hover\:bg-white\/\[0\.06\]:hover {
+  background-color: var(--secondary);
 }
 
-html[data-admin-theme="light"] .admin-shell [data-slot="card"] {
-  border-color: oklch(0.35 0.08 285 / 14%);
-  background: linear-gradient(145deg, oklch(1 0 0 / 92%), oklch(0.96 0.018 285 / 88%));
-  box-shadow: 0 18px 45px oklch(0.35 0.08 285 / 10%), inset 0 1px 0 oklch(1 0 0 / 80%);
-}
-
-html[data-admin-theme="light"] .admin-shell .admin-search,
-html[data-admin-theme="light"] .admin-shell .bg-white\/\[0\.04\] {
-  background: oklch(1 0 0 / 72%);
-  border-color: oklch(0.35 0.08 285 / 15%);
-}
-
-html[data-admin-theme="light"] .admin-shell .border-white\/10 {
-  border-color: oklch(0.35 0.08 285 / 15%);
-}
-
-html[data-admin-theme="light"] .admin-shell .text-slate-300,
-html[data-admin-theme="light"] .admin-shell .text-slate-400,
-html[data-admin-theme="light"] .admin-shell .text-slate-500 {
+.admin-shell .text-slate-300,
+.admin-shell .text-slate-400,
+.admin-shell .text-slate-500 {
   color: var(--muted-foreground);
 }
 
-/* Auth screen inspired by the supplied blue-glow reference. */
+/* Notices (preview mode, waiting states): soft pink from the palette. */
+.admin-shell .notice {
+  border: 1px solid var(--notice-border);
+  background: var(--notice);
+  color: var(--notice-foreground);
+}
+
+/* --------------------------- Light mode effects --------------------------- */
+/* The same ideas as dark mode, kept soft so the page still reads as white:
+   faint blue/pink light in the corners, cards that lift on hover, slate
+   gradient buttons and headings, coloured stat tiles and edge lights. Dark
+   mode below overrides each of these with its own stronger version. */
+
+.admin-shell {
+  background:
+    radial-gradient(56rem 32rem at 100% -12%, rgb(147 181 198 / 16%), transparent 60%),
+    radial-gradient(46rem 30rem at -12% 112%, rgb(228 216 220 / 32%), transparent 60%),
+    var(--background);
+  background-attachment: fixed;
+}
+
+.admin-shell .admin-sidebar {
+  background: linear-gradient(180deg, #fbfcfd, #f4f6f9);
+}
+
+.admin-shell .admin-topbar {
+  position: sticky;
+  backdrop-filter: blur(12px);
+}
+
+/* A thin blue-to-pink line under the top bar. */
+.admin-shell .admin-topbar::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(147 181 198 / 70%), rgb(228 216 220 / 90%), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.admin-shell [data-slot="card"] {
+  background: linear-gradient(165deg, #ffffff 55%, #f7f9fb);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.admin-shell [data-slot="card"]:hover {
+  border-color: rgb(147 181 198 / 55%);
+  box-shadow: 0 1px 2px rgb(31 38 51 / 4%), 0 10px 28px rgb(110 127 154 / 12%);
+  transform: translateY(-1px);
+}
+
+/* Main buttons: a slate gradient (6E7F9A into its deeper shade) with a soft shadow. */
+.admin-shell .bg-primary {
+  background-image: linear-gradient(135deg, #7a8ca8, #5e6e88 55%, #4f5d75);
+  box-shadow: 0 4px 14px rgb(86 101 126 / 22%);
+}
+
+.admin-shell .bg-primary:hover {
+  box-shadow: 0 6px 20px rgb(86 101 126 / 30%);
+}
+
+/* Active menu item and tinted tiles: soft blue. */
+.admin-shell .bg-primary\/15,
+.admin-shell .bg-primary\/20,
+.admin-shell .bg-primary\/10 {
+  background-image: linear-gradient(135deg, rgb(147 181 198 / 30%), rgb(110 127 154 / 12%));
+  box-shadow: inset 0 0 0 1px rgb(147 181 198 / 35%);
+  color: #45546c;
+}
+
+/* Stat cards: a light along the top edge and a faint corner glow (blue / pink in turn). */
+.admin-shell .grid > [data-slot="card"] {
+  position: relative;
+  overflow: hidden;
+}
+
+.admin-shell .grid > [data-slot="card"]::before {
+  position: absolute;
+  top: 0;
+  right: 8%;
+  left: 8%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgb(147 181 198 / 85%), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.admin-shell .grid > [data-slot="card"]:nth-child(even)::before {
+  background: linear-gradient(90deg, transparent, rgb(214 190 199 / 95%), transparent);
+}
+
+.admin-shell .grid > [data-slot="card"]::after {
+  position: absolute;
+  top: -40%;
+  right: -20%;
+  width: 70%;
+  height: 90%;
+  background: radial-gradient(circle, rgb(147 181 198 / 16%), transparent 65%);
+  content: "";
+  pointer-events: none;
+}
+
+.admin-shell .grid > [data-slot="card"]:nth-child(even)::after {
+  background: radial-gradient(circle, rgb(228 216 220 / 35%), transparent 65%);
+}
+
+.admin-shell .grid > [data-slot="card"]:nth-child(even) .bg-primary\/15,
+.admin-shell .grid > [data-slot="card"]:nth-child(even) .bg-primary\/10,
+.admin-shell .grid > [data-slot="card"]:nth-child(even) .bg-muted {
+  background-image: linear-gradient(135deg, rgb(228 216 220 / 85%), rgb(228 216 220 / 40%));
+  box-shadow: inset 0 0 0 1px rgb(214 190 199 / 70%);
+  color: #7a5262;
+}
+
+.admin-shell .grid > [data-slot="card"]:nth-child(odd) .bg-muted {
+  background-image: linear-gradient(135deg, rgb(147 181 198 / 30%), rgb(110 127 154 / 12%));
+  box-shadow: inset 0 0 0 1px rgb(147 181 198 / 35%);
+  color: #45546c;
+}
+
+/* Big headings: deep slate easing into the palette's slate blue. */
+.admin-shell h1 {
+  background: linear-gradient(100deg, #1f2633 20%, #4f5d75 65%, #6e7f9a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.admin-shell .notice {
+  border-left: 3px solid #d6bec7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell [data-slot="card"] {
+    transition: none;
+  }
+  .admin-shell [data-slot="card"]:hover {
+    transform: none;
+  }
+}
+
+/* ------------------------------- Dark mode ------------------------------- */
+/* Deep slate-blue built from the palette: 6E7F9A and 93B5C6 for the glow and
+   accents, E4D8DC as a soft pink counter-light. Effects stay subtle: soft
+   background light, glassy cards that lift on hover, gradient buttons and
+   headings, a thin accent line under the top bar. */
+
+html[data-admin-theme="dark"] .admin-shell {
+  --background: #10141b;
+  --foreground: #e9eef3;
+  --card: #161c25;
+  --card-foreground: #e9eef3;
+  --popover: #171d27;
+  --popover-foreground: #e9eef3;
+  --primary: #93b5c6;
+  --primary-foreground: #0f141b;
+  --secondary: #1c2430;
+  --secondary-foreground: #e9eef3;
+  --muted: #1c2430;
+  --muted-foreground: #a3b0c0;
+  --accent: #1f2b38;
+  --accent-foreground: #e9eef3;
+  --destructive: #f08a83;
+  --border: rgb(147 181 198 / 14%);
+  --input: rgb(147 181 198 / 22%);
+  --ring: #93b5c6;
+  --notice: rgb(228 216 220 / 9%);
+  --notice-border: rgb(228 216 220 / 26%);
+  --notice-foreground: #f0e2e7;
+  --glow-blue: rgb(147 181 198 / 16%);
+  --glow-slate: rgb(110 127 154 / 18%);
+  --glow-pink: rgb(228 216 220 / 8%);
+  color-scheme: dark;
+  background:
+    radial-gradient(60rem 36rem at 100% -10%, var(--glow-blue), transparent 60%),
+    radial-gradient(48rem 32rem at -10% 110%, var(--glow-pink), transparent 60%),
+    radial-gradient(40rem 28rem at 45% 40%, var(--glow-slate), transparent 70%),
+    var(--background);
+  background-attachment: fixed;
+}
+
+html[data-admin-theme="dark"] .admin-shell .admin-sidebar {
+  background: linear-gradient(180deg, rgb(22 29 40 / 92%), rgb(13 17 23 / 96%));
+  border-color: rgb(147 181 198 / 12%);
+}
+
+html[data-admin-theme="dark"] .admin-shell .admin-topbar {
+  background: rgb(16 20 27 / 72%);
+  backdrop-filter: blur(14px);
+}
+
+/* A thin blue-to-pink light line under the top bar. */
+html[data-admin-theme="dark"] .admin-shell .admin-topbar::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(147 181 198 / 55%), rgb(228 216 220 / 45%), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+/* Glass cards that lift a little on hover. */
+html[data-admin-theme="dark"] .admin-shell [data-slot="card"] {
+  border-color: rgb(147 181 198 / 13%);
+  background: linear-gradient(160deg, rgb(110 127 154 / 14%), rgb(22 28 37 / 92%) 45%, rgb(18 23 31 / 96%));
+  box-shadow: 0 1px 0 rgb(255 255 255 / 4%) inset, 0 10px 30px rgb(0 0 0 / 28%);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+html[data-admin-theme="dark"] .admin-shell [data-slot="card"]:hover {
+  border-color: rgb(147 181 198 / 28%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 5%) inset, 0 14px 38px rgb(0 0 0 / 32%), 0 0 0 1px rgb(147 181 198 / 6%), 0 8px 34px rgb(147 181 198 / 8%);
+  transform: translateY(-1px);
+}
+
+/* Main buttons and filled badges: a soft blue gradient with a gentle glow. */
+html[data-admin-theme="dark"] .admin-shell .bg-primary {
+  background-image: linear-gradient(135deg, #b4d0dc, #93b5c6 45%, #7d93b2);
+  box-shadow: 0 6px 20px rgb(147 181 198 / 18%);
+}
+
+html[data-admin-theme="dark"] .admin-shell .bg-primary:hover {
+  box-shadow: 0 8px 26px rgb(147 181 198 / 28%);
+}
+
+/* Active menu item and soft tinted tiles. */
+html[data-admin-theme="dark"] .admin-shell .bg-primary\/15,
+html[data-admin-theme="dark"] .admin-shell .bg-primary\/20,
+html[data-admin-theme="dark"] .admin-shell .bg-primary\/10 {
+  background-image: linear-gradient(135deg, rgb(147 181 198 / 55%), rgb(110 127 154 / 40%));
+  box-shadow: inset 0 0 0 1px rgb(180 208 220 / 40%), 0 6px 20px rgb(147 181 198 / 22%);
+  color: #f2f8fb;
+}
+
+/* Stat cards: icon tiles alternate palette blue and soft pink, and each card
+   gets a thin coloured light along its top edge. */
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"] {
+  position: relative;
+  overflow: hidden;
+}
+
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]::before {
+  position: absolute;
+  top: 0;
+  right: 8%;
+  left: 8%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgb(147 181 198 / 95%), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]:nth-child(even)::before {
+  background: linear-gradient(90deg, transparent, rgb(228 216 220 / 90%), transparent);
+}
+
+/* A soft coloured light in each stat card's top corner (blue / pink). */
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]::after {
+  position: absolute;
+  top: -40%;
+  right: -20%;
+  width: 70%;
+  height: 90%;
+  background: radial-gradient(circle, rgb(147 181 198 / 16%), transparent 65%);
+  content: "";
+  pointer-events: none;
+}
+
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]:nth-child(even)::after {
+  background: radial-gradient(circle, rgb(228 216 220 / 12%), transparent 65%);
+}
+
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]:nth-child(even) .bg-primary\/15,
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]:nth-child(even) .bg-primary\/10,
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]:nth-child(even) .bg-muted {
+  background-image: linear-gradient(135deg, rgb(228 216 220 / 48%), rgb(150 120 135 / 32%));
+  box-shadow: inset 0 0 0 1px rgb(228 216 220 / 40%), 0 6px 20px rgb(228 216 220 / 14%);
+  color: #fff6f9;
+}
+
+html[data-admin-theme="dark"] .admin-shell .grid > [data-slot="card"]:nth-child(odd) .bg-muted {
+  background-image: linear-gradient(135deg, rgb(147 181 198 / 30%), rgb(110 127 154 / 18%));
+  box-shadow: inset 0 0 0 1px rgb(147 181 198 / 24%);
+  color: #cfe2ea;
+}
+
+/* Big headings: white fading into the palette blue, then a touch of pink. */
+html[data-admin-theme="dark"] .admin-shell h1 {
+  background: linear-gradient(100deg, #f5f8fb 15%, #a9c8d6 70%, #e4d8dc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html[data-admin-theme="dark"] .admin-shell .border-white\/10,
+html[data-admin-theme="dark"] .admin-shell .border-white\/20 {
+  border-color: var(--border);
+}
+
+html[data-admin-theme="dark"] .admin-shell .bg-white\/\[0\.03\],
+html[data-admin-theme="dark"] .admin-shell .bg-white\/\[0\.04\],
+html[data-admin-theme="dark"] .admin-shell .bg-white\/\[0\.05\],
+html[data-admin-theme="dark"] .admin-shell .bg-white\/\[0\.07\],
+html[data-admin-theme="dark"] .admin-shell .bg-black\/10,
+html[data-admin-theme="dark"] .admin-shell .hover\:bg-white\/\[0\.06\]:hover {
+  background-color: rgb(147 181 198 / 7%);
+}
+
+html[data-admin-theme="dark"] .admin-shell .notice {
+  border-left: 3px solid rgb(228 216 220 / 55%);
+  backdrop-filter: blur(6px);
+}
+
+html[data-admin-theme="dark"] .admin-shell .admin-search:focus,
+html[data-admin-theme="dark"] .admin-shell input:focus-visible,
+html[data-admin-theme="dark"] .admin-shell textarea:focus-visible {
+  box-shadow: 0 0 0 3px rgb(147 181 198 / 22%);
+}
+
+html[data-admin-theme="dark"] .admin-shell ::selection {
+  background: rgb(147 181 198 / 32%);
+}
+
+html[data-admin-theme="dark"] .admin-shell .text-amber-900 {
+  color: #f3e3b5;
+}
+
+/* Scrollbars that match. */
+html[data-admin-theme="dark"] .admin-shell {
+  scrollbar-color: rgb(147 181 198 / 25%) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-admin-theme="dark"] .admin-shell [data-slot="card"] {
+    transition: none;
+  }
+  html[data-admin-theme="dark"] .admin-shell [data-slot="card"]:hover {
+    transform: none;
+  }
+}
+
+/* --------------------------------- Login --------------------------------- */
+
 .login-shell {
   background:
-    radial-gradient(circle at 72% 30%, rgba(20, 50, 180, 0.28), transparent 28rem),
-    radial-gradient(circle at 18% 78%, rgba(24, 22, 130, 0.32), transparent 30rem),
-    #02030a;
-  color: #f8fafc;
-}
-
-.login-shell::before {
-  position: absolute;
-  inset: 0;
-  background-image: linear-gradient(rgba(80, 88, 180, 0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(80, 88, 180, 0.04) 1px, transparent 1px);
-  background-size: 56px 56px;
-  content: "";
-  mask-image: linear-gradient(to bottom, transparent, black 24%, black 76%, transparent);
-}
-
-.login-orb {
-  position: absolute;
-  border: 18px solid rgba(20, 116, 255, 0.92);
-  border-radius: 999px;
-  filter: blur(0.2px);
-  opacity: 0.95;
-  pointer-events: none;
-  box-shadow: 0 0 26px rgba(15, 108, 255, 0.85), 0 0 120px rgba(23, 66, 255, 0.28), inset 0 0 80px rgba(35, 80, 255, 0.32);
-}
-
-.login-orb-top {
-  width: 760px;
-  height: 760px;
-  right: -250px;
-  top: -420px;
-  background: radial-gradient(circle at 45% 55%, rgba(12, 15, 76, 0.42), rgba(4, 7, 28, 0.96) 62%);
-}
-
-.login-orb-bottom {
-  width: 740px;
-  height: 740px;
-  left: -400px;
-  bottom: -430px;
-  background: radial-gradient(circle at 60% 40%, rgba(12, 15, 76, 0.48), rgba(4, 7, 28, 0.96) 64%);
-}
-
-.login-line {
-  position: absolute;
-  height: 2px;
-  width: 480px;
-  background: linear-gradient(90deg, transparent, rgba(45, 48, 255, 0.8), transparent);
-  opacity: 0.65;
-  pointer-events: none;
-  transform: rotate(38deg);
-  box-shadow: 0 0 20px rgba(41, 35, 255, 0.75);
-}
-
-.login-line-one {
-  left: -130px;
-  top: 28%;
-}
-
-.login-line-two {
-  right: -120px;
-  bottom: 28%;
-  transform: rotate(38deg);
+    radial-gradient(circle at 85% 10%, rgb(147 181 198 / 22%), transparent 26rem),
+    radial-gradient(circle at 10% 90%, rgb(228 216 220 / 45%), transparent 26rem),
+    var(--background);
 }
 
 .login-card {
-  border: 1px solid rgba(138, 156, 255, 0.32) !important;
-  background: linear-gradient(145deg, rgba(10, 16, 48, 0.78), rgba(13, 17, 58, 0.54)) !important;
-  box-shadow: 0 26px 90px rgba(4, 7, 35, 0.72), 0 0 70px rgba(26, 58, 255, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
-  backdrop-filter: blur(22px);
+  border: 1px solid var(--border) !important;
+  background: var(--card) !important;
+  box-shadow: 0 1px 2px rgb(31 38 51 / 5%), 0 12px 32px rgb(31 38 51 / 7%) !important;
 }
 
-.login-card::after {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(120deg, rgba(255, 255, 255, 0.07), transparent 25%, transparent 70%, rgba(72, 97, 255, 0.08));
-  content: "";
-  pointer-events: none;
+html[data-admin-theme="dark"] .login-shell {
+  background:
+    radial-gradient(circle at 85% 10%, rgb(147 181 198 / 20%), transparent 28rem),
+    radial-gradient(circle at 10% 90%, rgb(228 216 220 / 10%), transparent 28rem),
+    radial-gradient(circle at 50% 50%, rgb(110 127 154 / 14%), transparent 34rem),
+    var(--background);
 }
 
-.login-card [data-slot="card-header"],
-.login-card [data-slot="card-content"] {
-  position: relative;
-  z-index: 1;
-}
-
-.login-submit:hover {
-  box-shadow: 0 10px 34px rgba(64, 92, 255, 0.45);
-}
-
-.login-email-chip {
-  box-shadow: 0 0 24px rgba(56, 189, 248, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-
-@media (max-width: 640px) {
-  .login-orb-top {
-    width: 520px;
-    height: 520px;
-    right: -270px;
-    top: -250px;
-    border-width: 12px;
-  }
-
-  .login-orb-bottom {
-    width: 520px;
-    height: 520px;
-    left: -320px;
-    bottom: -260px;
-    border-width: 12px;
-  }
+html[data-admin-theme="dark"] .login-card {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 30%) !important;
 }

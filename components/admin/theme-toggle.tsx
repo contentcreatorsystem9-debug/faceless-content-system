@@ -2,19 +2,26 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
+import { applyTheme, THEME_STORAGE_KEY } from "@/lib/theme";
 
-const STORAGE_KEY = "creator-tool-admin-theme";
+// Light (white) is the default; dark only when the person chose it. The choice
+// is saved in this browser. app/layout.tsx applies it before the first paint,
+// so the page never flashes the wrong colours.
 
 export function ThemeToggle() {
-  const light = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const dark = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
-    document.documentElement.dataset.adminTheme = light ? "light" : "dark";
-  }, [light]);
+    applyTheme(document.documentElement, dark ? "dark" : "light");
+  }, [dark]);
 
   function toggle() {
-    const nextLight = !light;
-    window.localStorage.setItem(STORAGE_KEY, nextLight ? "light" : "dark");
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, dark ? "light" : "dark");
+    } catch {
+      // Private mode / blocked storage: the switch still works for this page.
+      applyTheme(document.documentElement, dark ? "light" : "dark");
+    }
     window.dispatchEvent(new Event("creator-tool-theme-change"));
   }
 
@@ -22,11 +29,11 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggle}
-      aria-label={light ? "Switch to dark mode" : "Switch to light mode"}
-      title={light ? "Switch to dark mode" : "Switch to light mode"}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl border border-white/10 p-2.5 transition"
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+      title={dark ? "Switch to light mode" : "Switch to dark mode"}
+      className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl border border-border p-2.5 transition"
     >
-      {light ? <Moon className="size-4" /> : <Sun className="size-4" />}
+      {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </button>
   );
 }
@@ -41,7 +48,11 @@ function subscribe(onChange: () => void) {
 }
 
 function getSnapshot() {
-  return window.localStorage.getItem(STORAGE_KEY) === "light";
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === "dark";
+  } catch {
+    return document.documentElement.dataset.adminTheme === "dark";
+  }
 }
 
 function getServerSnapshot() {

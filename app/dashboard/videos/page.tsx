@@ -23,7 +23,7 @@ async function VideosContent() {
   const videos = workspace.videos.filter((video) => video.status !== "failed");
   return (
     <div className="space-y-6">
-      {preview ? <div className="rounded-xl border border-amber-600/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-900"><strong>Preview mode:</strong> Read-only client view.</div> : null}
+      {preview ? <div className="notice rounded-xl px-4 py-3 text-sm"><strong>Preview mode:</strong> Read-only client view.</div> : null}
       <div>
         <p className="text-primary text-xs font-semibold tracking-[0.18em] uppercase">Production library</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">Videos</h1>

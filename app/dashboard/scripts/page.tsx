@@ -16,4 +16,4 @@ async function ScriptsContent() {
 }
 
 function StatusPill({ status }: { status: string }) { return <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] text-primary">{status}</span>; }
-function PreviewNotice() { return <div className="rounded-xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-sm text-amber-100"><strong>Preview mode:</strong> Read-only client view.</div>; }
+function PreviewNotice() { return <div className="notice rounded-xl px-4 py-3 text-sm"><strong>Preview mode:</strong> Read-only client view.</div>; }

@@ -19,7 +19,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
       <aside className="admin-sidebar border-border w-full shrink-0 border-b md:sticky md:top-0 md:flex md:h-screen md:w-64 md:flex-col md:border-r md:border-b-0">
         <div className="flex items-center justify-between px-5 py-5 md:px-6">
           <Link href="/admin" className="flex items-center gap-3">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-primary/20 text-primary shadow-[0_0_24px_rgba(139,92,246,0.35)]">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-primary/20 text-primary">
               <Sparkles className="size-4" />
             </span>
             <span>
@@ -33,12 +33,12 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
         <div className="mt-auto hidden border-t border-white/10 p-4 md:block">
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
             <div className="flex items-center gap-3">
-              <span className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-violet-400 to-fuchsia-600 text-xs font-semibold text-white">AD</span>
+              <span className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">AD</span>
               <div className="min-w-0">
                 <p className="truncate text-xs font-medium">Admin workspace</p>
                 <p className="text-muted-foreground truncate text-[11px]">Operations team</p>
               </div>
-              <span className="ml-auto size-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+              <span className="ml-auto size-2 rounded-full bg-emerald-400" />
             </div>
           </div>
         </div>
@@ -52,12 +52,12 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
               <input readOnly placeholder="Search clients, scripts, videos..." className="admin-search h-10 w-full rounded-xl border bg-white/[0.04] pl-10 pr-4 text-sm outline-none placeholder:text-muted-foreground/70" />
             </div>
             <div className="flex items-center gap-2 md:ml-auto">
-              <Link href="/admin/clients/new" className="hidden items-center gap-2 rounded-xl bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-[0_0_22px_rgba(139,92,246,0.28)] transition hover:bg-primary/85 sm:flex">
+              <Link href="/admin/clients/new" className="hidden items-center gap-2 rounded-xl bg-primary px-3 py-2 text-xs font-medium text-primary-foreground transition hover:bg-primary/85 sm:flex">
                 <Plus className="size-4" /> New client
               </Link>
               <button type="button" aria-label="Notifications" className="text-muted-foreground hover:bg-muted relative rounded-xl border border-white/10 p-2.5 transition">
                 <Bell className="size-4" />
-                <span className="absolute right-2 top-2 size-1.5 rounded-full bg-fuchsia-400" />
+                <span className="absolute right-2 top-2 size-1.5 rounded-full bg-[var(--brand-pink)]" />
               </button>
               <ThemeToggle />
               <Link href="/admin" className="text-muted-foreground hover:text-foreground rounded-xl border border-white/10 px-3 py-2 text-xs transition">Admin home</Link>
@@ -74,7 +74,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
           </div>
         ) : null}
         {isLocalAuthBypassEnabled() ? (
-          <div className="border-b border-amber-400/20 bg-amber-400/10 px-4 py-2 text-center text-xs text-amber-200">
+          <div className="notice border-x-0 border-t-0 px-4 py-2 text-center text-xs">
             Temporary admin bypass active · authentication is disabled until this switch is turned off
           </div>
         ) : null}

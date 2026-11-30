@@ -107,7 +107,7 @@ function SummaryCard({ label, value, icon: Icon }: { label: string; value: numbe
           <p className="mt-2 text-3xl font-semibold tracking-tight">{value}</p>
           <p className="text-muted-foreground mt-1 text-[11px]">Across your workspace</p>
         </div>
-        <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-[0_0_24px_rgba(139,92,246,0.2)]">
+        <span className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
           <Icon className="size-5" strokeWidth={1.8} />
         </span>
       </CardContent>
