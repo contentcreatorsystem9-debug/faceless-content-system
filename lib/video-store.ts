@@ -220,9 +220,11 @@ export type AdminVideoSummary = {
   heygen_video_id: string | null;
   late_heygen_video_id: string | null;
   error: string | null;
+  /** Audit fix 29: when the client approved it in the portal. */
+  customer_approved_at: string | null;
   created_at: string;
 };
-const ADMIN_VIDEO_COLUMNS = "id, brand_id, kind, status, engine, heygen_video_id, late_heygen_video_id, error, created_at";
+const ADMIN_VIDEO_COLUMNS = "id, brand_id, kind, status, engine, heygen_video_id, late_heygen_video_id, error, customer_approved_at, created_at";
 
 export type ClientVideoSummary = AdminVideoSummary & { post_title: string | null };
 
@@ -269,8 +271,8 @@ export function createVideoFiles(): VideoFiles {
       const { error } = await bucket.upload(path, bytes, { contentType, upsert: true });
       if (error) fail("upload video", error);
     },
-    async signedUrl(path, seconds) {
-      const { data, error } = await bucket.createSignedUrl(path, seconds);
+    async signedUrl(path, seconds, downloadName) {
+      const { data, error } = await bucket.createSignedUrl(path, seconds, downloadName ? { download: downloadName } : undefined);
       if (error || !data) fail("create playback URL", error);
       return data.signedUrl;
     },

@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { Bell, Command, Plus, Sparkles } from "lucide-react";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { ThemeToggle } from "@/components/admin/theme-toggle";
-import { isLocalAuthBypassEnabled } from "@/lib/config";
+import { SignOutButton } from "@/components/sign-out-button";
+import { isLocalAuthBypassEnabled, isMockAllowedInProduction, mocksOnInProduction } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "Admin · Creator Tool",
@@ -60,9 +61,18 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
               </button>
               <ThemeToggle />
               <Link href="/admin" className="text-muted-foreground hover:text-foreground rounded-xl border border-white/10 px-3 py-2 text-xs transition">Admin home</Link>
+              <SignOutButton />
             </div>
           </div>
         </header>
+        {mocksOnInProduction().length > 0 ? (
+          <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-center text-xs text-red-700">
+            Live site in sample (mock) mode: {mocksOnInProduction().join(", ")}.{" "}
+            {isMockAllowedInProduction()
+              ? "ALLOW_MOCK_IN_PRODUCTION=true, so testing works, but nothing real is made or sent. Do not use with real clients."
+              : "These steps are refused until you set them to false in the hosting settings."}
+          </div>
+        ) : null}
         {isLocalAuthBypassEnabled() ? (
           <div className="border-b border-amber-400/20 bg-amber-400/10 px-4 py-2 text-center text-xs text-amber-200">
             Temporary admin bypass active · authentication is disabled until this switch is turned off

@@ -37,7 +37,10 @@ async function VideoDetail({ params }: Pick<PageProps<"/admin/videos/[id]">, "pa
           <dt className="text-muted-foreground">Type</dt>
           <dd>{video.kind === "likeness_test" ? "Likeness test" : "Post video"}</dd>
           <dt className="text-muted-foreground">Status</dt>
-          <dd>{video.status}</dd>
+          <dd>
+            {video.status}
+            {video.customer_approved_at ? ` · client approved ${new Date(video.customer_approved_at).toLocaleDateString("en-GB")}` : ""}
+          </dd>
           <dt className="text-muted-foreground">Client</dt>
           <dd>
             <Link href={`/admin/clients/${video.brand_id}`} className="underline">

@@ -1,9 +1,10 @@
 import "server-only";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { isLocalAuthBypassEnabled } from "@/lib/config";
+import { isReadOnlyPortal } from "@/lib/customer-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { isPreviewBrandId, previewBrandId } from "@/lib/customer-preview";
+import { adminPortalRedirect, isPreviewBrandId, previewBrandId } from "@/lib/customer-preview";
 
 export type CustomerPost = {
   id: string;
@@ -11,8 +12,10 @@ export type CustomerPost = {
   pillar: string | null;
   title: string;
   status: string;
-  status_reason: string | null;
-  scripts: Array<{ id: string; version: number; display_text: string | null; spoken_text: string | null; qa_status: string }>;
+  /** Audit fix 27: when the client approved the plan for this post (null = not approved / changed since). */
+  plan_approved_at: string | null;
+  /** Customer-safe columns only (migration 20261130010000): no status_reason, spoken_text or qa_status. */
+  scripts: Array<{ id: string; version: number; display_text: string | null }>;
 };
 
 export type CustomerVideo = {
@@ -20,6 +23,8 @@ export type CustomerVideo = {
   post_id: string | null;
   status: string;
   duration_s: number | null;
+  /** Audit fix 29: set when the client pressed Approve. */
+  customer_approved_at: string | null;
   created_at: string;
 };
 
@@ -38,7 +43,10 @@ export type CustomerWorkspace = {
 export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
   const user = await requireUser("/dashboard");
   const requestedPreview = await previewBrandId();
-  const preview = isLocalAuthBypassEnabled() || (user.isAdmin && isPreviewBrandId(requestedPreview));
+  const elsewhere = adminPortalRedirect(user, requestedPreview);
+  if (elsewhere) redirect(elsewhere);
+  // Admins (the laptop bypass user is an admin too) only ever get the read-only preview.
+  const preview = isReadOnlyPortal(user);
   const db = preview ? createAdminClient() : await createClient();
   let brandQuery = db.from("brands").select("id, owner_id, name, niche, posts_per_week, autopilot_level").order("created_at", { ascending: true }).limit(1);
   if (preview && isPreviewBrandId(requestedPreview)) brandQuery = brandQuery.eq("id", requestedPreview);
@@ -52,10 +60,10 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
   const { owner_id: _ownerId, ...brand } = brandRecord;
 
   const [postsResult, videosResult, consentResult, reviewedResult] = await Promise.all([
-    db.from("posts").select("id, scheduled_for, pillar, title, status, status_reason, scripts(id, version, display_text, spoken_text, qa_status)").eq("brand_id", brand.id).order("scheduled_for", { ascending: true }).limit(120),
+    db.from("posts").select("id, scheduled_for, pillar, title, status, plan_approved_at, scripts(id, version, display_text)").eq("brand_id", brand.id).order("scheduled_for", { ascending: true }).limit(120),
     // These are the customer-granted columns only. Storage paths stay server-only;
     // the signed URL route verifies ownership before reading final_path.
-    db.from("videos").select("id, post_id, status, duration_s, created_at").eq("brand_id", brand.id).eq("kind", "post").order("created_at", { ascending: false }).limit(100),
+    db.from("videos").select("id, post_id, status, duration_s, customer_approved_at, created_at").eq("brand_id", brand.id).eq("kind", "post").order("created_at", { ascending: false }).limit(100),
     db.from("consents").select("admin_status, heygen_consent_status").eq("brand_id", brand.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     // The emergency preview bypass has no Supabase auth session, so an RPC
     // granted only to authenticated would correctly reject it. Keep the
@@ -105,6 +113,19 @@ export function customerStatus(status: string): string {
     failed: "Needs attention",
   };
   return labels[status] ?? "In progress";
+}
+
+/** Audit fix 29/31: what the client sees for one of their videos. */
+export function customerVideoState(video: Pick<CustomerVideo, "status" | "customer_approved_at">): "approved" | "needs_review" | "in_progress" | "skipped" {
+  if (video.status === "skipped") return "skipped";
+  if (video.status !== "ready") return "in_progress";
+  return video.customer_approved_at ? "approved" : "needs_review";
+}
+
+/** Audit fix 27: every upcoming planned post approved by the client (and at least one exists). */
+export function planFullyApproved(posts: Pick<CustomerPost, "status" | "plan_approved_at">[]): boolean {
+  const planned = posts.filter((post) => ["planned", "scripting", "script_review"].includes(post.status));
+  return planned.length > 0 && planned.every((post) => post.plan_approved_at !== null);
 }
 
 export function dateLabel(iso: string): string {

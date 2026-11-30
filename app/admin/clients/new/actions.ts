@@ -10,6 +10,8 @@ import {
   brandInputToRow,
   type BrandFormState,
 } from "@/lib/brand-input";
+import { resolveBrandOwnerId } from "@/lib/brand-owner";
+import { PlainError } from "@/lib/plain-error";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -34,18 +36,25 @@ export async function createManagedBrand(_prev: BrandFormState, formData: FormDa
 
   let brandId: string;
   try {
-    const { data, error } = await createAdminClient()
+    const db = createAdminClient();
+    // With the laptop auth bypass the admin is not a real user: use a real admin profile.
+    const ownerId = await resolveBrandOwnerId(admin.id, async (emails) => {
+      const { data, error } = await db.from("profiles").select("id").in("email", emails).order("created_at").limit(1).maybeSingle();
+      if (error) throw error;
+      return (data?.id as string | undefined) ?? null;
+    });
+    const { data, error } = await db
       .from("brands")
-      .insert(brandInputToRow(parsed.data, { ownerId: admin.id, isManaged: true }))
+      .insert(brandInputToRow(parsed.data, { ownerId, isManaged: true }))
       .select("id")
       .single();
     if (error || !data) throw new Error(error?.message ?? "no row returned");
     brandId = data.id as string;
   } catch (error) {
-    console.error("[admin] could not save brand:", error instanceof Error ? error.message : error);
+    if (!(error instanceof PlainError)) console.error("[admin] could not save brand:", error instanceof Error ? error.message : error);
     return {
       status: "error",
-      message: "Couldn't save the client. Check that Supabase is set up, then try again.",
+      message: error instanceof PlainError ? error.message : "Couldn't save the client. Check that Supabase is set up, then try again.",
       values,
       attempt,
     };

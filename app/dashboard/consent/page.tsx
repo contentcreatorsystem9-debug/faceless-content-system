@@ -7,13 +7,13 @@ import { StartConsentForm } from "@/components/admin/consent-forms";
 import { ClientFeedbackForm } from "@/components/customer/client-feedback-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSupabasePublicConfig } from "@/lib/config";
-import { clipCheckStatusLine } from "@/lib/clip-check-status";
 import { clipPlaybackUrl } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore } from "@/lib/consent-store";
 import { wordsExpired } from "@/lib/consent-words";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCustomerWorkspace } from "@/lib/customer-dashboard";
+import { customerClipCheckLine, customerConsentStatus, customerHeygenConsentStatus } from "@/lib/customer-labels";
 import {
   confirmCustomerConsentUploadAction,
   newCustomerConsentWordsAction,
@@ -46,7 +46,7 @@ async function ConsentContent() {
   if (consentError) throw new Error("Could not load your consent status.");
 
   if (!consentRow) {
-    return <div className="max-w-2xl space-y-6"><Intro /><BrandSummary brand={brand} preview={workspace.preview} />{workspace.preview ? <PreviewCard text="Invite the client first, then they can complete their consent recording from their own dashboard." /> : <Card><CardHeader><CardTitle>Start your consent recording</CardTitle></CardHeader><CardContent><StartConsentForm action={startCustomerConsentAction} /></CardContent></Card>}<RecordingGuide /></div>;
+    return <div className="max-w-2xl space-y-6"><Intro /><BrandSummary brand={brand} preview={workspace.preview} />{workspace.preview ? <PreviewCard text="Invite the client first, then they can complete their consent recording from their own dashboard." /> : <Card><CardHeader><CardTitle>Start your consent recording</CardTitle></CardHeader><CardContent><StartConsentForm action={startCustomerConsentAction} showClientEmail={false} /></CardContent></Card>}<RecordingGuide /></div>;
   }
 
   const fullConsent = await createConsentStore().getConsent(consentRow.id);
@@ -56,12 +56,14 @@ async function ConsentContent() {
   const checks = fullConsent.clip_checks?.clip_path === fullConsent.clip_path ? fullConsent.clip_checks : null;
   const videoUrl = fullConsent.clip_path ? await clipPlaybackUrl(fullConsent, createClipStorage()) : null;
   const pending = fullConsent.admin_status === "pending";
+  // Customer wording only: never the raw status, the admin note or internal error text.
+  const status = customerConsentStatus(fullConsent.admin_status);
 
-  return <div className="max-w-3xl space-y-6"><Intro /><BrandSummary brand={brand} preview={workspace.preview} /><Card><CardHeader><CardTitle>Consent status: {fullConsent.admin_status}</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p className="text-muted-foreground">Your recording is used only to set up your approved digital twin.</p>{fullConsent.admin_note ? <p>{fullConsent.admin_note}</p> : null}<p className="text-muted-foreground">HeyGen consent: {fullConsent.heygen_consent_status ?? "Not started"}</p></CardContent></Card>
+  return <div className="max-w-3xl space-y-6"><Intro /><BrandSummary brand={brand} preview={workspace.preview} /><Card><CardHeader><CardTitle>Consent status: {status.title}</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>{status.detail}</p><p className="text-muted-foreground">Your recording is used only to set up your approved digital twin.</p><p className="text-muted-foreground">HeyGen consent: {customerHeygenConsentStatus(fullConsent.heygen_consent_status)}</p></CardContent></Card>
     {pending ? <Card><CardHeader><CardTitle>Say these 3 words first</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-2xl font-semibold tracking-wide">{fullConsent.words.join(" · ")}</p><p className="text-muted-foreground text-sm">{expired ? "These words have expired. Get fresh words before recording." : `Valid until ${new Date(fullConsent.words_expire_at).toLocaleTimeString("en-GB")}.`}</p>{workspace.preview ? <p className="text-muted-foreground text-sm">Preview only — the client records these words from their own account.</p> : <div className="flex flex-wrap gap-3"><ActionForm action={newCustomerConsentWordsAction} hidden={{ consent_id: fullConsent.id }} label="New words" pendingLabel="Picking…" variant="outline" size="sm" /></div>}</CardContent></Card> : null}
     {pending && !workspace.preview && !expired && supabase ? <Card><CardHeader><CardTitle>Record or upload your clip</CardTitle></CardHeader><CardContent><ConsentUpload consentId={fullConsent.id} supabaseUrl={supabase.url} supabaseKey={supabase.publishableKey} prepare={prepareCustomerConsentUploadAction} confirm={confirmCustomerConsentUploadAction} /></CardContent></Card> : null}
     {videoUrl ? <Card><CardHeader><CardTitle>Your recording</CardTitle></CardHeader><CardContent><video src={videoUrl} controls playsInline className="aspect-[9/16] w-full max-w-[320px] rounded-xl bg-black" /></CardContent></Card> : null}
-    {fullConsent.clip_path ? <Card><CardHeader><CardTitle>Automatic recording checks {checks ? (checks.passed ? "— passed" : "— reshoot needed") : "— pending"}</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-muted-foreground text-sm">{clipCheckStatusLine(fullConsent)}</p>{checks ? <ul className="space-y-1 text-sm">{checks.checks.map((check) => <li key={check.code} className={check.passed ? "" : "text-destructive"}>{check.passed ? "✓" : "✗"} {check.label}: {check.value}{check.tip ? ` — ${check.tip}` : ""}</li>)}</ul> : null}{pending && !workspace.preview && fullConsent.clip_path ? <ActionForm action={recheckCustomerConsentAction} hidden={{ consent_id: fullConsent.id }} label="Run checks again" pendingLabel="Checking…" variant="outline" size="sm" /> : null}</CardContent></Card> : null}
+    {fullConsent.clip_path ? <Card><CardHeader><CardTitle>Automatic recording checks {checks ? (checks.passed ? "— passed" : "— reshoot needed") : "— pending"}</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-muted-foreground text-sm">{customerClipCheckLine(fullConsent.clip_check_status)}</p>{checks ? <ul className="space-y-1 text-sm">{checks.checks.map((check) => <li key={check.code} className={check.passed ? "" : "text-destructive"}>{check.passed ? "✓" : "✗"} {check.label}: {check.value}{check.tip ? ` — ${check.tip}` : ""}</li>)}</ul> : null}{pending && !workspace.preview && fullConsent.clip_path ? <ActionForm action={recheckCustomerConsentAction} hidden={{ consent_id: fullConsent.id }} label="Run checks again" pendingLabel="Checking…" variant="outline" size="sm" /> : null}</CardContent></Card> : null}
     <RecordingGuide />
   </div>;
 }

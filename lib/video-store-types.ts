@@ -126,5 +126,6 @@ export interface VideoStore {
 export interface VideoFiles {
   /** Overwrites (upsert): the same video always lands on the same path. */
   upload(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
-  signedUrl(path: string, seconds: number): Promise<string>;
+  /** downloadName: the browser saves the file under this name instead of playing it. */
+  signedUrl(path: string, seconds: number, downloadName?: string): Promise<string>;
 }

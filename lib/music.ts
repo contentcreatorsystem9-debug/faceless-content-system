@@ -145,6 +145,7 @@ export function fixtureMusicLibrary(dir: string = MOCK_MUSIC_DIR): MusicLibrary 
   };
 }
 
+/** The test-tone set (tests and the laptop). The editor uses pickMusicBed (lib/music-store.ts), which also knows the real Storage set. */
 export function getMusicLibrary(): MusicLibrary {
   return fixtureMusicLibrary();
 }

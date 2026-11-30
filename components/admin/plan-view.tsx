@@ -73,6 +73,7 @@ export function PlanList({
                 </td>
                 <td className="max-w-sm px-4 py-4">
                   <p className="font-medium">{post.title}</p>
+                  {post.plan_approved_at ? <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">Client approved this topic</p> : null}
                   {post.hook ? <p className="text-muted-foreground mt-1 line-clamp-2 text-xs">“{post.hook}”</p> : null}
                   {script ? (
                     <details className="mt-2 text-xs">

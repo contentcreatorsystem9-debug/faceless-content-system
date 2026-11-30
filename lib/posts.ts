@@ -54,6 +54,8 @@ export type PostRow = {
   format: "talking" | "story";
   status: string;
   status_reason?: string | null;
+  /** Audit fix 27: when the client approved this post in the content plan. */
+  plan_approved_at?: string | null;
 };
 
 export type PostWithScript = PostRow & {
@@ -80,7 +82,7 @@ export async function listPosts(brandId: string): Promise<PostWithScript[]> {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const { data, error } = await createAdminClient()
     .from("posts")
-    .select("id, brand_id, scheduled_for, pillar, title, hook, format, status, status_reason, scripts(id, version, qa_status, est_seconds, display_text, spoken_text, hashtags), videos(kind, status), human_reviews(decision, reason, note, admin, created_at), script_reviews(id, post_id, script_id, decision, note, admin, created_at)")
+    .select("id, brand_id, scheduled_for, pillar, title, hook, format, status, status_reason, plan_approved_at, scripts(id, version, qa_status, est_seconds, display_text, spoken_text, hashtags), videos(kind, status), human_reviews(decision, reason, note, admin, created_at), script_reviews(id, post_id, script_id, decision, note, admin, created_at)")
     .eq("brand_id", brandId)
     .gte("scheduled_for", since)
     .order("scheduled_for", { ascending: true })

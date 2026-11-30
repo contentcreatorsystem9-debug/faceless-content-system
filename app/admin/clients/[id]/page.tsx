@@ -16,7 +16,9 @@ import {
 import { getBrand, listBrandVersions } from "@/lib/brands";
 import { timezoneFor } from "@/lib/posting-times";
 import { listPosts } from "@/lib/posts";
-import { feedbackLabel, listClientFeedback } from "@/lib/client-feedback-store";
+import { feedbackLabel, listClientFeedback, needsAction } from "@/lib/client-feedback-store";
+import { ActionButton } from "@/components/admin/action-button";
+import { resolveClientFeedbackAction } from "./feedback-actions";
 import { generateBrandProfile, saveProfileEdit } from "./actions";
 import { inviteClientAction } from "./invite-actions";
 import { ClientInviteForm } from "@/components/admin/client-invite-form";
@@ -79,7 +81,7 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
           <p className="text-muted-foreground text-sm">Approvals and change requests submitted from the client portal.</p>
         </CardHeader>
         <CardContent>
-          {clientFeedback.length === 0 ? <p className="text-muted-foreground text-sm">No client requests yet.</p> : <ul className="divide-y divide-border">{clientFeedback.map((item) => <li key={item.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{feedbackLabel(item.kind)}</span><span className={item.status === "open" ? "rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" : "rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"}>{item.status}</span></div>{item.message ? <p className="text-muted-foreground mt-1 whitespace-pre-wrap">{item.message}</p> : null}</div><time className="text-muted-foreground shrink-0 text-xs" dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time></li>)}</ul>}
+          {clientFeedback.length === 0 ? <p className="text-muted-foreground text-sm">No client requests yet.</p> : <ul className="divide-y divide-border">{clientFeedback.map((item) => <li key={item.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{feedbackLabel(item.kind)}</span><span className={item.status === "open" ? "rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" : "rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"}>{item.status}</span></div>{item.message ? <p className="text-muted-foreground mt-1 whitespace-pre-wrap">{item.message}</p> : null}</div><div className="flex shrink-0 flex-col items-start gap-2 sm:items-end"><time className="text-muted-foreground text-xs" dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time>{item.status === "open" && needsAction(item.kind) ? <ActionButton action={resolveClientFeedbackAction.bind(null, item.id)} label="Resolve" pendingLabel="Saving…" variant="outline" size="sm" /> : null}{item.resolved_by ? <span className="text-muted-foreground text-[11px]">Resolved by {item.resolved_by}</span> : null}</div></li>)}</ul>}
         </CardContent>
       </Card>
 

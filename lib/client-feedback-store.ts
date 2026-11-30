@@ -2,22 +2,28 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
+export type ClientFeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change" | "video_redo";
+
 export type ClientFeedbackRow = {
   id: string;
   brand_id: string;
   post_id: string | null;
   script_id: string | null;
   customer_id: string;
-  kind: "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change";
+  kind: ClientFeedbackKind;
   message: string | null;
   status: "open" | "resolved";
+  resolved_at: string | null;
+  resolved_by: string | null;
   created_at: string;
 };
+
+const COLUMNS = "id, brand_id, post_id, script_id, customer_id, kind, message, status, resolved_at, resolved_by, created_at";
 
 export async function listClientFeedback(brandId: string): Promise<ClientFeedbackRow[]> {
   const { data, error } = await createAdminClient()
     .from("client_feedback")
-    .select("id, brand_id, post_id, script_id, customer_id, kind, message, status, created_at")
+    .select(COLUMNS)
     .eq("brand_id", brandId)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -25,13 +31,49 @@ export async function listClientFeedback(brandId: string): Promise<ClientFeedbac
   return (data ?? []) as ClientFeedbackRow[];
 }
 
-export function feedbackLabel(kind: ClientFeedbackRow["kind"]): string {
-  const labels: Record<ClientFeedbackRow["kind"], string> = {
+/** Audit fix 28: every open request across all clients, newest first (the admin dashboard inbox). */
+export async function listOpenClientFeedback(limit = 30): Promise<(ClientFeedbackRow & { brand_name: string | null })[]> {
+  const { data, error } = await createAdminClient()
+    .from("client_feedback")
+    .select(`${COLUMNS}, brands(name)`)
+    .eq("status", "open")
+    .neq("kind", "plan_approved")
+    .neq("kind", "script_approved")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`Could not load client requests: ${error.message}`);
+  return ((data ?? []) as (ClientFeedbackRow & { brands: { name: string } | { name: string }[] | null })[]).map(({ brands, ...row }) => ({
+    ...row,
+    brand_name: (Array.isArray(brands) ? brands[0]?.name : brands?.name) ?? null,
+  }));
+}
+
+/** Marks one open request done. Returns false when it was not open (already resolved, or unknown). */
+export async function resolveClientFeedback(id: string, adminEmail: string): Promise<{ resolved: boolean; brandId: string | null }> {
+  const { data, error } = await createAdminClient()
+    .from("client_feedback")
+    .update({ status: "resolved", resolved_at: new Date().toISOString(), resolved_by: adminEmail })
+    .eq("id", id)
+    .eq("status", "open")
+    .select("brand_id")
+    .maybeSingle();
+  if (error) throw new Error(`Could not resolve the request: ${error.message}`);
+  return { resolved: Boolean(data), brandId: (data?.brand_id as string | undefined) ?? null };
+}
+
+/** Approvals are just a record; requests need someone to act on them. */
+export function needsAction(kind: ClientFeedbackKind): boolean {
+  return kind !== "plan_approved" && kind !== "script_approved";
+}
+
+export function feedbackLabel(kind: ClientFeedbackKind): string {
+  const labels: Record<ClientFeedbackKind, string> = {
     plan_approved: "Plan approved",
     plan_change: "Plan change requested",
     script_approved: "Script approved",
     script_change: "Script changes requested",
     profile_change: "Profile update requested",
+    video_redo: "Video redo requested",
   };
   return labels[kind];
 }

@@ -105,8 +105,8 @@ export function memoryConsentStore() {
     async insertOutbox(row) {
       outbox.push({ ...row, status: "mocked" });
     },
-    async hasOutbox(consentId, kind) {
-      return outbox.some((o) => o.consent_id === consentId && o.kind === kind);
+    async hasOutbox(consentId, kind, toEmail) {
+      return outbox.some((o) => o.consent_id === consentId && o.kind === kind && (!toEmail || o.to_email === toEmail));
     },
   };
   const setContactEmail = (email: string | null) => {

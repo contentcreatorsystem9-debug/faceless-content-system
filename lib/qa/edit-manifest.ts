@@ -34,6 +34,18 @@ export const editManifestSchema = z.object({
   not_applied: z.array(z.string()),
   /** p5-b2: b-roll clips Gate 5 rejected (never used again in this video's edits). Older manifests: none. */
   avoid_clips: z.array(z.string()).default([]),
+  /** Audit fix 22: credit for each stock clip used (Pexels). Older manifests: none. */
+  broll_credits: z
+    .array(
+      z.object({
+        clip: z.string(),
+        provider: z.literal("Pexels"),
+        video_url: z.string(),
+        author: z.string().nullable(),
+        author_url: z.string().nullable(),
+      }),
+    )
+    .default([]),
 });
 
 export type EditManifest = z.infer<typeof editManifestSchema>;

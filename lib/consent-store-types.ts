@@ -127,7 +127,12 @@ export interface ConsentStore {
   claimTwinCreate(id: string, at: string): Promise<AvatarRow | null>;
   /** Mocked email: stored, never sent. */
   insertOutbox(row: OutboxRow): Promise<void>;
-  hasOutbox(consentId: string, kind: OutboxRow["kind"]): Promise<boolean>;
+  /**
+   * Audit fix 24: true only when an email of this kind for this consent (to this address, when
+   * given) was really delivered: status "sent", or "mocked" in mock mode. A "failed" or stuck
+   * "queued" row does not count, so a retry sends it again.
+   */
+  hasOutbox(consentId: string, kind: OutboxRow["kind"], toEmail?: string): Promise<boolean>;
 }
 
 /** The private consent-clips bucket. */

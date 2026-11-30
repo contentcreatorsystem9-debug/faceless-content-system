@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { ffprobeBin, probeArgs } from "@/lib/clip-checks/media";
 import { runFfmpeg, type FfmpegRunner } from "@/lib/edit-flow";
-import { audioFilterGraph, getMusicLibrary, type MusicLibrary } from "@/lib/music";
+import { audioFilterGraph, type MusicLibrary } from "@/lib/music";
+import { pickMusicBed } from "@/lib/music-store";
 import { PlainError } from "@/lib/plain-error";
 import { EDIT, TECH_QA } from "@/lib/qa/config";
 import { editManifestSchema } from "@/lib/qa/edit-manifest";
@@ -46,7 +47,7 @@ export type TechnicalGateDeps = {
   ffmpeg?: FfmpegRunner;
   /** ffprobe -show_format -show_streams JSON. Default: the local ffprobe. */
   probeJson?: (file: string) => Promise<string>;
-  /** Default: getMusicLibrary() (the mock set). The same seed (video id) picks the same bed as the edit. */
+  /** Default: pickMusicBed() (test tones or the Storage set). The same seed (video id) picks the same bed as the edit. */
   music?: MusicLibrary;
   tmpRoot?: string;
 };
@@ -153,7 +154,7 @@ export async function runTechnicalGate(videoId: string, deps: TechnicalGateDeps)
       let stems: { voice: number; music: number } | null = null;
       const extra: QaIssue[] = [];
       if (manifest.data.music && video.raw_path) {
-        const bed = (deps.music ?? getMusicLibrary()).pick(video.id);
+        const bed = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir);
         if (bed.id === manifest.data.music.bed_id) {
           const rawFile = path.join(workDir, "raw.mp4");
           await writeFile(rawFile, await deps.files.download(video.raw_path));

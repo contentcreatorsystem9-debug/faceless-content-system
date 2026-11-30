@@ -1,42 +1,59 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
+import { inviteClient, inviteMessage } from "@/lib/client-invite";
 import { getSiteUrl } from "@/lib/config";
-import { isAdminEmail } from "@/lib/admin";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const schema = z.object({ email: z.email().max(254) });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Admin → client → "Invite client". All rules live in lib/client-invite.ts.
 export async function inviteClientAction(brandId: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
-  const parsed = schema.safeParse(String(formData.get("email") ?? "").trim().toLowerCase());
-  if (!parsed.success) return { status: "error", message: "Enter the client’s valid email address." };
-  if (isAdminEmail(parsed.data.email)) return { status: "error", message: "Use a non-admin email for the client account." };
+  if (!UUID.test(brandId)) return { status: "error", message: "Client not found." };
 
   try {
     const db = createAdminClient();
-    const { data: brand, error: brandError } = await db.from("brands").select("id, name").eq("id", brandId).maybeSingle();
-    if (brandError || !brand) throw new PlainError("Client not found.");
-    const { data, error } = await db.auth.admin.inviteUserByEmail(parsed.data.email, {
-      redirectTo: `${getSiteUrl()}/auth/callback?next=${encodeURIComponent("/dashboard")}`,
+    const result = await inviteClient(brandId, formData.get("email"), {
+      async getBrand(id) {
+        const { data, error } = await db.from("brands").select("id, owner_id").eq("id", id).maybeSingle();
+        if (error) throw error;
+        return data as { id: string; owner_id: string } | null;
+      },
+      async getProfile(id) {
+        const { data, error } = await db.from("profiles").select("id, email").eq("id", id).maybeSingle();
+        if (error) throw error;
+        return data as { id: string; email: string } | null;
+      },
+      async findProfileByEmail(email) {
+        const { data, error } = await db.from("profiles").select("id, email").eq("email", email).limit(1).maybeSingle();
+        if (error) throw error;
+        return data as { id: string; email: string } | null;
+      },
+      async inviteUser(email) {
+        const { data, error } = await db.auth.admin.inviteUserByEmail(email, {
+          redirectTo: `${getSiteUrl()}/auth/callback?next=${encodeURIComponent("/dashboard")}`,
+        });
+        if (error) throw error;
+        if (!data.user) throw new Error("No invited user returned.");
+        return data.user.id;
+      },
+      async saveCustomerProfile(id, email) {
+        // Keeps the brand's owner foreign key valid even if the sign-up trigger is late.
+        const { error } = await db.from("profiles").upsert({ id, email, role: "customer" }, { onConflict: "id", ignoreDuplicates: true });
+        if (error) throw error;
+      },
+      async linkBrand(id, ownerId, email) {
+        const { error } = await db.from("brands").update({ owner_id: ownerId, contact_email: email }).eq("id", id);
+        if (error) throw error;
+      },
     });
-    if (error || !data.user) throw new Error(error?.message ?? "No invited user returned.");
-
-    // Keep the FK valid even if the profile trigger is delayed, then make this
-    // brand visible only to the invited customer after they sign in.
-    const { error: profileError } = await db.from("profiles").upsert(
-      { id: data.user.id, email: parsed.data.email, role: "customer" },
-      { onConflict: "id" },
-    );
-    if (profileError) throw profileError;
-    const { error: linkError } = await db.from("brands").update({ owner_id: data.user.id, contact_email: parsed.data.email }).eq("id", brandId);
-    if (linkError) throw linkError;
     revalidatePath(`/admin/clients/${brandId}`);
-    return { status: "ok", message: `Invite sent to ${parsed.data.email}. They can open the client dashboard from the email.` };
+    return { status: "ok", message: inviteMessage(result) };
   } catch (error) {
+    if (error instanceof PlainError) return { status: "error", message: error.message };
     console.error("[admin] client invite failed:", error instanceof Error ? error.message : error);
     return { status: "error", message: "The invite could not be sent. Check the email provider and try again." };
   }

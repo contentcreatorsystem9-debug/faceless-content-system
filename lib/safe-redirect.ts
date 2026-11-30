@@ -15,6 +15,17 @@ export function safeNextPath(value: unknown): string {
   return path;
 }
 
+/**
+ * Where to send someone right after login. Admins go where they asked
+ * (default /admin). A client (not an admin) asking for an /admin page would
+ * only get "Not found", so they go to their own dashboard instead.
+ */
+export function afterLoginPath(next: unknown, isAdmin: boolean): string {
+  const path = safeNextPath(next);
+  if (!isAdmin && isAdminPath(path.split("?")[0])) return "/dashboard";
+  return path;
+}
+
 export function isProtectedPath(path: string): boolean {
   return isUnder(path, "/dashboard") || isUnder(path, "/admin");
 }

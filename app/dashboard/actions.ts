@@ -10,6 +10,8 @@ import { readEnv } from "@/lib/config";
 import { confirmUpload, newWords, prepareUpload, runClipCheckJob, startConsent } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore } from "@/lib/consent-store";
 import { PlainError, type ActionState } from "@/lib/plain-error";
+import { notifyAdmins } from "@/lib/admin-notify";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isClientPreview } from "@/lib/customer-preview";
 import type { checkClipTask } from "@/trigger/check-clip";
@@ -80,9 +82,11 @@ export async function reviewVideoAction(_previous: ActionState, formData: FormDa
       not_authenticated: { status: "error", message: "Please sign in again." },
     };
     const result = messages[outcome ?? ""] ?? { status: "error", message: idleFailure };
+    if (outcome === "redo_requested") await alertRedo(parsed.data.video_id, parsed.data.reason ?? "other", parsed.data.note);
     if (result.status === "ok") {
       revalidatePath("/dashboard");
       revalidatePath("/dashboard/review");
+      revalidatePath("/dashboard/videos");
       revalidatePath("/dashboard/library");
       revalidatePath("/dashboard/calendar");
     }
@@ -126,6 +130,9 @@ export async function submitClientFeedbackAction(_previous: ActionState, formDat
       not_authenticated: { status: "error", message: "Please sign in again." },
     };
     const result = messages[outcome ?? ""] ?? { status: "error", message: idleFailure };
+    if (outcome === "saved" && CHANGE_KINDS.includes(parsed.data.kind)) {
+      await alertChangeRequest(parsed.data.brand_id, parsed.data.kind, parsed.data.post_id ?? null, parsed.data.message ?? "");
+    }
     if (result.status === "ok") {
       revalidatePath("/dashboard");
       revalidatePath("/dashboard/calendar");
@@ -135,6 +142,62 @@ export async function submitClientFeedbackAction(_previous: ActionState, formDat
     return result;
   } catch {
     return { status: "error", message: idleFailure };
+  }
+}
+
+const CHANGE_KINDS: string[] = ["plan_change", "script_change", "profile_change"];
+const CHANGE_LABELS: Record<string, string> = {
+  plan_change: "asked to change a planned topic",
+  script_change: "asked for script changes",
+  profile_change: "asked for a brand profile update",
+};
+
+/** Audit fix 30: the team hears about a Redo at once (the RPC already put it in the admin inbox). */
+async function alertRedo(videoId: string, reason: string, note: string | undefined): Promise<void> {
+  try {
+    const db = createAdminClient();
+    const { data: video } = await db.from("videos").select("brand_id, post_id").eq("id", videoId).maybeSingle();
+    if (!video) return;
+    const [{ data: brand }, { data: post }] = await Promise.all([
+      db.from("brands").select("name").eq("id", video.brand_id).maybeSingle(),
+      video.post_id ? db.from("posts").select("title").eq("id", video.post_id).maybeSingle() : Promise.resolve({ data: null }),
+    ]);
+    await notifyAdmins({
+      brandId: video.brand_id as string,
+      subject: `Redo requested: ${brand?.name ?? "a client"}`,
+      lines: [
+        `${brand?.name ?? "A client"} asked for a new version of a video.`,
+        `Post: ${post?.title ?? "(unknown)"}`,
+        `Reason: ${reason.replaceAll("_", " ")}`,
+        ...(note ? [`Note: ${note}`] : []),
+        "",
+        "The post is back to approved. Open Scripts and press Create video when ready.",
+      ],
+    });
+  } catch (error) {
+    console.error("[dashboard] redo alert failed:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Audit fix 28: plan, script and profile change requests also reach the team by email. */
+async function alertChangeRequest(brandId: string, kind: string, postId: string | null, message: string): Promise<void> {
+  try {
+    const db = createAdminClient();
+    const [{ data: brand }, { data: post }] = await Promise.all([
+      db.from("brands").select("name").eq("id", brandId).maybeSingle(),
+      postId ? db.from("posts").select("title").eq("id", postId).maybeSingle() : Promise.resolve({ data: null }),
+    ]);
+    await notifyAdmins({
+      brandId,
+      subject: `Client request: ${brand?.name ?? "a client"}`,
+      lines: [
+        `${brand?.name ?? "A client"} ${CHANGE_LABELS[kind] ?? "sent a request"}.`,
+        ...(post?.title ? [`Post: ${post.title}`] : []),
+        `Message: ${message}`,
+      ],
+    });
+  } catch (error) {
+    console.error("[dashboard] request alert failed:", error instanceof Error ? error.message : error);
   }
 }
 

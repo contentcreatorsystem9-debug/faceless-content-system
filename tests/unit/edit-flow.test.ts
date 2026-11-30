@@ -180,6 +180,35 @@ describe("runEditJob", () => {
     expect(await readdir(tmpRoot)).toEqual([]); // temp files cleaned up
   });
 
+  it("audit fixes 21 + 22: every downloaded clip is cleaned up (used or not); the used clip's credit is in the manifest", async () => {
+    const m = memory();
+    const cleaned: string[] = [];
+    const credit = { provider: "Pexels" as const, video_url: "https://www.pexels.com/video/7/", author: "Sara", author_url: null };
+    const clip = (id: string) => ({
+      id,
+      keyword: "k",
+      file: path.join(process.cwd(), "tests", "fixtures", "broll", "cafe-green.mp4"),
+      width: 540,
+      height: 960,
+      duration_s: 8,
+      source: "pexels" as const,
+      credit: { ...credit, video_url: `https://www.pexels.com/video/${id}/` },
+      cleanup: async () => {
+        cleaned.push(id);
+      },
+    });
+    const both = [clip("pexels:7"), clip("pexels:8")];
+    const broll = { search: vi.fn(async () => both) };
+    await runEditJob(job, { ...m, broll, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+    expect(broll.search).toHaveBeenCalled();
+    // Both files go, even the one the edit never used; each only once.
+    expect([...cleaned].sort()).toEqual(["pexels:7", "pexels:8"]);
+    const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+    const used = manifest.broll.map((c) => c.clip);
+    expect(manifest.broll_credits.map((c) => c.clip).sort()).toEqual([...new Set(used)].sort());
+    expect(manifest.broll_credits[0]).toMatchObject({ provider: "Pexels", author: "Sara" });
+  });
+
   it("p5-a2: the finished edit saves what it built (videos.edit_manifest) for Gate 4", async () => {
     const m = memory();
     await runEditJob(job, { ...m, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });

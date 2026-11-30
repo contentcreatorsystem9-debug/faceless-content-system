@@ -35,7 +35,7 @@ import { splitSamples } from "@/lib/brand-input";
 import { mockClipFaceCheck } from "@/lib/clip-checks/face-mock";
 import { mockKeyTermCheck } from "@/lib/qa/key-term-mock";
 import { mockVisualQa } from "@/lib/qa/visual-mock";
-import { isMockClaude, readEnv } from "@/lib/config";
+import { assertMockAllowed, isMockClaude, readEnv } from "@/lib/config";
 import { PlainError } from "@/lib/plain-error";
 import { loadPrompt } from "@/lib/prompts";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -691,6 +691,8 @@ export async function runClaudeTask<T extends ClaudeTaskName>(
   }
 
   if (deps.mock) {
+    // Audit fix 26: never sample scripts/QA on the live site by accident.
+    if (!("mock" in overrides)) assertMockAllowed("MOCK_CLAUDE");
     const answer = def.output.parse(mockAnswer(task, ctx.brand, input, deps.mockScenario ?? "good"));
     await deps.logUsage({
       brand_id: ctx.brand.id,

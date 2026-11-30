@@ -22,7 +22,7 @@ import { heygen } from "@/lib/heygen";
 import { createSpendStore } from "@/lib/heygen-spend-store";
 import type { ActionState } from "@/lib/plain-error";
 import { PlainError } from "@/lib/plain-error";
-import { createTwin, pollTwinOnce, pollTwinUntilReady } from "@/lib/twin";
+import { createTwin, pollTwinOnce, pollTwinUntilReady, TWIN_TASK_KEY_TTL } from "@/lib/twin";
 import type { checkClipTask } from "@/trigger/check-clip";
 import type { createTwinTask } from "@/trigger/create-twin";
 
@@ -187,8 +187,11 @@ async function startTwin(consentId: string): Promise<ActionState> {
     return { status: "error", message: "No twin before the consent clip is approved." };
   }
   if (readEnv("TRIGGER_SECRET_KEY")) {
+    // Audit fix 16: the key only blocks a double click (10 minutes). After that, "Create twin"
+    // starts a new run, so a run that failed for good can be tried again. A second paid twin is
+    // still impossible: createTwin skips a saved twin and refuses a claim without an id (lib/twin.ts).
     const idempotencyKey = await idempotencyKeys.create(consentId, { scope: "global" });
-    await tasks.trigger<typeof createTwinTask>("create-twin", { consentId }, { idempotencyKey });
+    await tasks.trigger<typeof createTwinTask>("create-twin", { consentId }, { idempotencyKey, idempotencyKeyTTL: TWIN_TASK_KEY_TTL });
     return { status: "ok", message: "Approved. Creating the twin in the background." };
   }
   if (!isMockHeygen()) {

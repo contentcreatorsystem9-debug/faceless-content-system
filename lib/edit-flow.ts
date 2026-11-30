@@ -11,7 +11,8 @@ import { getBrollProvider, planBroll, type BrollProvider } from "@/lib/broll";
 import { CAPTION_STYLES, CAPTION_STYLE_NAMES, alignWords, buildAss, groupPages } from "@/lib/captions";
 import { ffprobeBin, ffmpegBin, parseProbe, probeArgs } from "@/lib/clip-checks/media";
 import { buildEditArgs, buildLoudnessMeasureArgs, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
-import { getMusicLibrary, parseLoudnormJson, type MusicLibrary } from "@/lib/music";
+import { parseLoudnormJson, type MusicLibrary } from "@/lib/music";
+import { pickMusicBed } from "@/lib/music-store";
 import { PlainError } from "@/lib/plain-error";
 import { EDIT, MUSIC } from "@/lib/qa/config";
 import type { EditManifest } from "@/lib/qa/edit-manifest";
@@ -138,7 +139,7 @@ export type EditDeps = {
   runToken?: string;
   /** Default: getBrollProvider() (the mock unless MOCK_PEXELS is exactly "false"). */
   broll?: BrollProvider;
-  /** Default: getMusicLibrary() (the mock set). */
+  /** Default: pickMusicBed() (test tones, or the Storage set with MOCK_MUSIC=false). */
   music?: MusicLibrary;
   /** The raw video's length in seconds. Default: ffprobe. */
   probeDurationS?: (file: string) => Promise<number>;
@@ -367,17 +368,22 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     const provider = deps.broll ?? getBrollProvider();
     const broll: BrollCut[] = [];
     const brollClips: string[] = [];
+    const brollCredits: EditManifest["broll_credits"] = [];
     const usedClips = new Set<string>();
     // p5-b2: clips Gate 5 rejected (stray text/logo) are never picked again for this video.
     const avoided = new Set(job.avoidBrollClips);
     for (const cut of plan.cuts) {
-      const clips = (await provider.search(cut.keyword, { orientation: "portrait", minDuration_s: cut.duration_s })).filter((c) => !avoided.has(c.id));
+      const found = await provider.search(cut.keyword, { orientation: "portrait", minDuration_s: cut.duration_s });
+      // Audit fix 21: every downloaded file is removed after the edit, used or not.
+      for (const c of found) if (c.cleanup && !brollCleanups.includes(c.cleanup)) brollCleanups.push(c.cleanup);
+      const clips = found.filter((c) => !avoided.has(c.id));
       const clip = clips.find((c) => !usedClips.has(c.id)) ?? clips[0];
       if (!clip) continue;
       usedClips.add(clip.id);
-      if (clip.cleanup) brollCleanups.push(clip.cleanup);
       broll.push({ path: clip.file, start_s: cut.start_s, duration_s: cut.duration_s });
       brollClips.push(clip.id);
+      // Audit fix 22: credit for every stock clip in the video.
+      if (clip.credit && !brollCredits.some((c) => c.clip === clip.id)) brollCredits.push({ clip: clip.id, ...clip.credit });
     }
     console.info(
       `[edit] broll video=${video.id} cuts=${broll.length} coverage=${plan.coverage_s}s/${plan.max_coverage_s}s skipped=${plan.skipped.map((s) => s.why).join(",") || "none"}`,
@@ -395,7 +401,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             : BROLL_TEAM_REASONS.none_fit;
 
     stage = "music";
-    const bed = (deps.music ?? getMusicLibrary()).pick(video.id);
+    const bed = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir);
 
     // p4-b2: loudness pass 1 (the same audio chain, measure only); pass 2 is in the final command.
     stage = "loudness";
@@ -438,6 +444,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       watermark: extras.watermark === true,
       not_applied: notApplied,
       avoid_clips: job.avoidBrollClips,
+      broll_credits: brollCredits,
     };
     if (notApplied.length > 0 || brollProblem) {
       const reason = [notApplied.length > 0 ? missingExtrasMessage(notApplied) : null, brollProblem].filter(Boolean).join(" ");

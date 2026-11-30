@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const ADMIN_ID = "11111111-1111-4111-8111-111111111111";
 const requireAdmin = vi.fn();
 const insert = vi.fn();
+const profileLookup = vi.fn();
 const redirect = vi.fn((url: string) => {
   throw new Error(`REDIRECT ${url}`);
 });
@@ -12,6 +14,12 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => ({
+      // Only used for the bypass admin: profiles.select("id").in("email", emails).order().limit(1).maybeSingle()
+      select: () => ({
+        in: (_column: string, emails: string[]) => ({
+          order: () => ({ limit: () => ({ maybeSingle: () => profileLookup(emails) }) }),
+        }),
+      }),
       insert: (row: unknown) => {
         insert(table, row);
         return {
@@ -52,6 +60,7 @@ const idle = { status: "idle" as const, message: "" };
 beforeEach(() => {
   requireAdmin.mockReset();
   insert.mockReset();
+  profileLookup.mockReset();
   redirect.mockClear();
 });
 
@@ -76,11 +85,33 @@ describe("New client action", () => {
   });
 
   it("saves a managed brand owned by the admin and opens its page", async () => {
-    requireAdmin.mockResolvedValue({ id: "admin-1", email: "a@x.com", isAdmin: true });
+    // A real Supabase user id is always a uuid.
+    requireAdmin.mockResolvedValue({ id: ADMIN_ID, email: "a@x.com", isAdmin: true });
     await expect(createManagedBrand(idle, validForm())).rejects.toThrow("REDIRECT /admin/clients/brand-123");
     expect(insert).toHaveBeenCalledWith(
       "brands",
-      expect.objectContaining({ is_managed: true, owner_id: "admin-1", name: "Test Brand", audience_countries: ["PK"] }),
+      expect.objectContaining({ is_managed: true, owner_id: ADMIN_ID, name: "Test Brand", audience_countries: ["PK"] }),
     );
+    expect(profileLookup).not.toHaveBeenCalled();
+  });
+
+  it("audit fix 2: the laptop bypass admin (not a real user) → owned by a real ADMIN_EMAILS profile", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "a@x.com");
+    profileLookup.mockResolvedValue({ data: { id: ADMIN_ID }, error: null });
+    requireAdmin.mockResolvedValue({ id: "local-preview-admin", email: "local-preview@localhost", isAdmin: true });
+    await expect(createManagedBrand(idle, validForm())).rejects.toThrow("REDIRECT /admin/clients/brand-123");
+    expect(profileLookup).toHaveBeenCalledWith(["a@x.com"]);
+    expect(insert).toHaveBeenCalledWith("brands", expect.objectContaining({ owner_id: ADMIN_ID }));
+    vi.unstubAllEnvs();
+  });
+
+  it("audit fix 2: bypass with no admin profile yet → a plain message, nothing saved", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "a@x.com");
+    profileLookup.mockResolvedValue({ data: null, error: null });
+    requireAdmin.mockResolvedValue({ id: "local-preview-admin", email: "local-preview@localhost", isAdmin: true });
+    const state = await createManagedBrand(idle, validForm());
+    expect(state).toMatchObject({ status: "error", message: expect.stringMatching(/No admin profile found/) });
+    expect(insert).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { isMockHeygen, readEnv } from "@/lib/config";
+import { assertMockAllowed, isMockHeygen, readEnv } from "@/lib/config";
 import { PlainError } from "@/lib/plain-error";
 import { RENDER } from "@/lib/qa/config";
 import { SafeDownloadError, safeDownload, systemResolver, type Resolver, type Transport } from "@/lib/safe-download";
@@ -606,5 +606,7 @@ export type HeygenClient = ReturnType<typeof createHeygenClient>;
  * Background tasks: heygen(). Pages, Server Actions and routes: heygen({ forPage: true }).
  */
 export function heygen(opts: { forPage?: boolean } = {}): HeygenClient {
+  // Audit fix 26: no fixture twins or fixture videos on the live site by accident.
+  if (isMockHeygen()) assertMockAllowed("MOCK_HEYGEN");
   return createHeygenClient(opts.forPage ? { maxWaitS: HEYGEN_PAGE_MAX_WAIT_S } : {});
 }

@@ -1,6 +1,8 @@
 // Reads settings from environment variables (.env.local on your laptop,
 // project settings on Vercel and Trigger.dev). Never put real keys in code.
 
+import { PlainError } from "@/lib/plain-error";
+
 /** Returns the value of an env var, or undefined when it is missing or blank. */
 export function readEnv(name: string): string | undefined {
   const value = process.env[name];
@@ -8,11 +10,14 @@ export function readEnv(name: string): string | undefined {
 }
 
 /**
- * Temporary auth bypass. This is intentionally an explicit emergency switch:
- * when enabled, every admin request is treated as the local preview admin.
- * Set it to false/remove it as soon as Supabase login is ready.
+ * Temporary auth bypass for testing on the laptop (`npm run dev`): every
+ * visitor is treated as the local preview admin.
+ * It can NEVER turn on in a production build (`next build` / Vercel set
+ * NODE_ENV=production), even if ADMIN_AUTH_BYPASS or DEV_AUTH_BYPASS is
+ * left at "true" by mistake. Set both to false before going live anyway.
  */
 export function isLocalAuthBypassEnabled(): boolean {
+  if (process.env.NODE_ENV === "production") return false;
   return process.env.ADMIN_AUTH_BYPASS?.trim() === "true" || process.env.DEV_AUTH_BYPASS?.trim() === "true";
 }
 
@@ -49,6 +54,57 @@ export function isMockEmail(): boolean {
 /** Claude follows the same rule: sample answers, no API calls, unless exactly "false". */
 export function isMockClaude(): boolean {
   return process.env.MOCK_CLAUDE?.trim() !== "false";
+}
+
+/**
+ * Music beds: the test tones in tests/fixtures/music unless MOCK_MUSIC is
+ * exactly "false"; then the real royalty-free set in Supabase Storage
+ * (bucket "assets", folder "music/", lib/music-store.ts).
+ */
+export function isMockMusic(): boolean {
+  return process.env.MOCK_MUSIC?.trim() !== "false";
+}
+
+/**
+ * Audit fix 26: a production build (Vercel, a Trigger.dev deploy) must never
+ * quietly hand clients sample scripts, fixture videos, test music or "sent"
+ * emails that were never sent. In production every mock switch is refused
+ * with a plain message, unless ALLOW_MOCK_IN_PRODUCTION is exactly "true"
+ * (only while testing the live site before real clients).
+ */
+export type MockSwitch = "MOCK_HEYGEN" | "MOCK_STT" | "MOCK_CLAUDE" | "MOCK_PEXELS" | "MOCK_EMAIL" | "MOCK_MUSIC";
+
+export const MOCK_SWITCHES: { name: MockSwitch; isMock: () => boolean }[] = [
+  { name: "MOCK_HEYGEN", isMock: isMockHeygen },
+  { name: "MOCK_STT", isMock: isMockStt },
+  { name: "MOCK_CLAUDE", isMock: isMockClaude },
+  { name: "MOCK_PEXELS", isMock: isMockPexels },
+  { name: "MOCK_EMAIL", isMock: isMockEmail },
+  { name: "MOCK_MUSIC", isMock: isMockMusic },
+];
+
+export function isMockAllowedInProduction(): boolean {
+  return process.env.ALLOW_MOCK_IN_PRODUCTION?.trim() === "true";
+}
+
+/** Mock switches that are on in a production build (empty on the laptop and in tests). */
+export function mocksOnInProduction(): MockSwitch[] {
+  if (process.env.NODE_ENV !== "production") return [];
+  return MOCK_SWITCHES.filter((s) => s.isMock()).map((s) => s.name);
+}
+
+/** A PlainError, so admin pages show its sentence as it is. */
+export class MockInProductionError extends PlainError {
+  constructor(readonly switchName: MockSwitch) {
+    super(
+      `${switchName} is on (sample mode) on the live site, so nothing real would happen. Set ${switchName}=false in the hosting settings, or ALLOW_MOCK_IN_PRODUCTION=true only while testing.`,
+    );
+  }
+}
+
+/** Throws a plain error when this mock would run in production without ALLOW_MOCK_IN_PRODUCTION=true. */
+export function assertMockAllowed(switchName: MockSwitch): void {
+  if (process.env.NODE_ENV === "production" && !isMockAllowedInProduction()) throw new MockInProductionError(switchName);
 }
 
 /**

@@ -1,7 +1,7 @@
 import "server-only";
 import type { ClipStorage, ConsentRow, ConsentStore, AvatarRow } from "@/lib/consent-store-types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isMockEmail } from "@/lib/config";
+import { assertMockAllowed, isMockEmail } from "@/lib/config";
 import { sendResendEmail } from "@/lib/resend";
 
 // Supabase versions of ConsentStore and ClipStorage. They use the SECRET key,
@@ -116,6 +116,8 @@ export function createConsentStore(): ConsentStore {
       return (data as AvatarRow | null) ?? null;
     },
     async insertOutbox(row) {
+      // Audit fix 26: on the live site a "mocked" consent link would never reach the client.
+      if (isMockEmail()) assertMockAllowed("MOCK_EMAIL");
       const status = isMockEmail() ? "mocked" : "queued";
       const { data, error } = await db.from("email_outbox").insert({ ...row, status }).select("id").single();
       if (error || !data) fail("save email", error);
@@ -128,12 +130,15 @@ export function createConsentStore(): ConsentStore {
         throw sendError;
       }
     },
-    async hasOutbox(consentId, kind) {
-      const { count, error } = await db
+    async hasOutbox(consentId, kind, toEmail) {
+      let query = db
         .from("email_outbox")
         .select("id", { count: "exact", head: true })
         .eq("consent_id", consentId)
-        .eq("kind", kind);
+        .eq("kind", kind)
+        .in("status", ["sent", "mocked"]);
+      if (toEmail) query = query.eq("to_email", toEmail);
+      const { count, error } = await query;
       if (error) fail("check mocked email", error);
       return (count ?? 0) > 0;
     },

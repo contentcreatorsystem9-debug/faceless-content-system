@@ -189,7 +189,12 @@ describe("customers only see their own rows", () => {
 // the label column itself is server only (videos, SF2).
 const OWNED_TABLES: { table: string; label: string; read?: string }[] = [
   { table: "consents", label: "person_legal_name" },
-  { table: "avatars", label: "heygen_group_id" },
+  // Audit fix 9: heygen_group_id is server only now, so customers tell the rows apart by brand.
+  {
+    table: "avatars",
+    label: "heygen_group_id",
+    read: `case brand_id when '${BRAND_A}' then 'Avatar A' when '${BRAND_B}' then 'Avatar B' end`,
+  },
   { table: "pronunciations", label: "written" },
   {
     table: "videos",
@@ -577,7 +582,7 @@ describe("renders: videos.kind, the render claim and the 10-at-once cap", () => 
 // claims, transcript, plan bookkeeping) stays server only. Likeness-test rows
 // are admin-only, so customers don't see those rows at all.
 describe("SF2: customers read only the safe columns of their own post videos", () => {
-  const CUSTOMER_COLUMNS = ["id", "brand_id", "post_id", "script_id", "status", "duration_s", "ai_label", "created_at"];
+  const CUSTOMER_COLUMNS = ["id", "brand_id", "post_id", "script_id", "status", "duration_s", "ai_label", "customer_approved_at", "created_at"];
   const INTERNAL_COLUMNS = [
     "avatar_id",
     "engine",
@@ -659,6 +664,206 @@ describe("SF2: customers read only the safe columns of their own post videos", (
       expect(rows.rows).toEqual([]);
     });
     await asRole("service_role", null, () => db.query("delete from public.videos where id = $1", [id]));
+  });
+});
+
+// Audit fix 9 (migration 20261130010000): customers read only the safe columns of
+// their own brands, posts, scripts, consents and avatars. Internal team data
+// (admin notes, clip errors, IP, HeyGen ids, QA status, edit plans, status
+// reasons) is server only. Every column must be classified on purpose.
+describe("audit fix 9: customer-safe columns on brands, posts, scripts, consents, avatars", () => {
+  const COLUMNS: Record<string, { customer: string[]; internal: string[] }> = {
+    brands: {
+      customer: [
+        "id", "owner_id", "name", "niche", "audience", "offers", "tone", "sound_answers", "samples", "banned_words",
+        "language", "pillars", "posting_days", "posts_per_week", "audience_countries", "posting_times_override",
+        "autopilot_level", "profile_md", "current_version", "contact_email", "created_at",
+      ],
+      internal: ["engine", "words_per_second", "is_managed", "paused"],
+    },
+    posts: {
+      customer: ["id", "brand_id", "scheduled_for", "pillar", "title", "hook", "format", "status", "plan_approved_at", "created_at"],
+      internal: ["status_reason"],
+    },
+    scripts: {
+      customer: ["id", "post_id", "version", "display_text", "hook", "body", "cta", "captions", "hashtags", "approved_at", "created_at"],
+      internal: ["spoken_text", "est_seconds", "broll_keywords", "edit_plan", "qa_status"],
+    },
+    consents: {
+      customer: [
+        "id", "brand_id", "person_legal_name", "checkbox_at", "words", "words_expire_at", "admin_status",
+        "heygen_consent_status", "heygen_consent_url", "clip_check_status", "created_at",
+      ],
+      internal: ["clip_path", "clip_checks", "clip_check_error", "admin_note", "ip", "user_agent"],
+    },
+    avatars: {
+      customer: ["id", "brand_id", "status", "created_at"],
+      internal: [
+        "consent_id", "heygen_group_id", "heygen_look_id", "voice_id", "supported_engines", "chosen_engine",
+        "likeness_test", "error", "create_started_at",
+      ],
+    },
+  };
+  const canSelect = async (role: string, table: string, column: string) =>
+    (
+      await db.query<{ ok: boolean }>("select has_column_privilege($1, $2, $3, 'SELECT') as ok", [role, `public.${table}`, column])
+    ).rows[0].ok;
+
+  for (const [table, { customer, internal }] of Object.entries(COLUMNS)) {
+    it(`${table}: every column is classified (a new column must be decided on purpose)`, async () => {
+      const columns = await names(
+        `select column_name as name from information_schema.columns where table_schema = 'public' and table_name = '${table}'`,
+      );
+      expect(columns).toEqual([...customer, ...internal].sort());
+    });
+
+    it(`${table}: authenticated reads the customer columns and none of the internal ones; anon none; service_role all`, async () => {
+      for (const column of customer) expect([column, await canSelect("authenticated", table, column)]).toEqual([column, true]);
+      for (const column of internal) expect([column, await canSelect("authenticated", table, column)]).toEqual([column, false]);
+      for (const column of [...customer, ...internal]) {
+        expect([column, await canSelect("anon", table, column)]).toEqual([column, false]);
+        expect([column, await canSelect("service_role", table, column)]).toEqual([column, true]);
+      }
+    });
+
+    it(`${table}: a customer query on internal columns or select * is refused`, async () => {
+      await asUser(USER_A, async () => {
+        await expect(db.query(`select * from public.${table}`)).rejects.toThrow(/permission denied/);
+        for (const column of internal) {
+          await expect(db.query(`select ${column} from public.${table}`)).rejects.toThrow(/permission denied/);
+        }
+      });
+    });
+  }
+
+  it("the customer dashboard queries still work and stay on the customer's own rows", async () => {
+    await asUser(USER_A, async () => {
+      const brands = await db.query<{ id: string }>(
+        `select id, owner_id, name, niche, posts_per_week, autopilot_level from public.brands where owner_id = '${USER_A}'`,
+      );
+      expect(brands.rows.map((r) => r.id)).toEqual([BRAND_A]);
+      const posts = await db.query<{ brand_id: string }>(
+        "select p.id, p.brand_id, p.scheduled_for, p.pillar, p.title, p.status, s.id as script_id, s.version, s.display_text from public.posts p left join public.scripts s on s.post_id = p.id",
+      );
+      expect(posts.rows.length).toBeGreaterThan(0);
+      expect(posts.rows.every((r) => r.brand_id === BRAND_A)).toBe(true);
+      const consents = await db.query<{ brand_id: string }>(
+        "select id, brand_id, admin_status, heygen_consent_status, created_at from public.consents",
+      );
+      expect(consents.rows.every((r) => r.brand_id === BRAND_A)).toBe(true);
+    });
+    await asUser(USER_B, async () => {
+      const scripts = await db.query<{ display_text: string }>("select display_text from public.scripts");
+      expect(scripts.rows.map((r) => r.display_text)).toEqual(["Script B"]);
+    });
+  });
+});
+
+// Audit fixes 27-30 (migration 20261130020000): client approvals change state, requests land
+// in the team inbox, and every RPC stays on the caller's own brand.
+describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
+  const PLAN_POST_A = "21000000-0000-0000-0000-00000000000a";
+  const FAR_POST_A = "21000000-0000-0000-0000-0000000000fa";
+  const REDO_POST_A = "21000000-0000-0000-0000-0000000000ab";
+  const VIDEO_A = "31000000-0000-0000-0000-00000000000a";
+  const VIDEO_A2 = "31000000-0000-0000-0000-0000000000a2";
+
+  beforeAll(async () => {
+    await db.exec(`
+      insert into public.posts (id, brand_id, scheduled_for, title, status) values
+        ('${PLAN_POST_A}', '${BRAND_A}', now() + interval '3 days', 'Plan A', 'planned'),
+        ('${FAR_POST_A}', '${BRAND_A}', now() + interval '5 days', 'Ready A', 'ready'),
+        ('${REDO_POST_A}', '${BRAND_A}', now() + interval '6 days', 'Redo A', 'ready');
+      insert into public.videos (id, brand_id, kind, status, final_path, post_id) values
+        ('${VIDEO_A}', '${BRAND_A}', 'post', 'ready', 'final/a.mp4', '${FAR_POST_A}'),
+        ('${VIDEO_A2}', '${BRAND_A}', 'post', 'ready', 'final/a2.mp4', '${REDO_POST_A}');
+    `);
+  });
+
+  const call = async (sql: string, params: unknown[]) => (await db.query<{ r: { outcome: string } }>(sql, params)).rows[0].r.outcome;
+  const feedback = (brand: string, kind: string, post: string | null = null, message: string | null = null) =>
+    call("select public.customer_submit_feedback($1, $2, null, $3, $4) as r", [brand, post, kind, message]);
+  const review = (video: string, decision: string, reason: string | null = null, note: string | null = null) =>
+    call("select public.customer_review_video($1, $2, $3, $4) as r", [video, decision, reason, note]);
+
+  it("27: Approve plan stamps the brand's upcoming planned posts only; another brand is refused", async () => {
+    await asUser(USER_B, async () => {
+      expect(await feedback(BRAND_A, "plan_approved")).toBe("not_allowed");
+    });
+    await asUser(USER_A, async () => {
+      expect(await feedback(BRAND_A, "plan_approved")).toBe("saved");
+      const rows = await db.query<{ title: string; approved: boolean }>(
+        "select title, plan_approved_at is not null as approved from public.posts where id = any($1) order by title",
+        [[PLAN_POST_A, FAR_POST_A]],
+      );
+      expect(rows.rows).toEqual([{ title: "Plan A", approved: true }, { title: "Ready A", approved: false }]);
+    });
+    const other = await db.query<{ n: number }>(`select count(*)::int as n from public.posts where brand_id = '${BRAND_B}' and plan_approved_at is not null`);
+    expect(other.rows[0].n).toBe(0);
+    // An approval is a record only: saved as resolved, never in the open inbox.
+    const fb = await db.query<{ status: string }>(`select status from public.client_feedback where brand_id = '${BRAND_A}' and kind = 'plan_approved'`);
+    expect(fb.rows.map((r) => r.status)).toEqual(["resolved"]);
+  });
+
+  it("27: Suggest a change on a post clears that post's approval and opens a request", async () => {
+    await asUser(USER_A, async () => {
+      expect(await feedback(BRAND_A, "plan_change", PLAN_POST_A, "Different topic please")).toBe("saved");
+      const row = await db.query<{ approved: boolean }>("select plan_approved_at is not null as approved from public.posts where id = $1", [PLAN_POST_A]);
+      expect(row.rows[0].approved).toBe(false);
+    });
+    const fb = await db.query<{ status: string }>(`select status from public.client_feedback where post_id = '${PLAN_POST_A}' and kind = 'plan_change'`);
+    expect(fb.rows.map((r) => r.status)).toEqual(["open"]);
+  });
+
+  it("29: Approve stamps customer_approved_at, which the client can read; another client cannot approve it", async () => {
+    await asUser(USER_B, async () => {
+      expect(await review(VIDEO_A, "approve")).toBe("not_allowed");
+    });
+    await asUser(USER_A, async () => {
+      expect(await review(VIDEO_A, "approve")).toBe("approved");
+      const row = await db.query<{ status: string; approved: boolean }>(
+        "select status, customer_approved_at is not null as approved from public.videos where id = $1",
+        [VIDEO_A],
+      );
+      expect(row.rows[0]).toEqual({ status: "ready", approved: true });
+    });
+  });
+
+  it("30: Redo fails the video, sends the post back and opens a video_redo request for the team", async () => {
+    await asUser(USER_A, async () => {
+      expect(await review(VIDEO_A2, "redo", "captions", "Text too small")).toBe("redo_requested");
+    });
+    const fb = await db.query<{ kind: string; status: string; message: string }>(
+      `select kind, status, message from public.client_feedback where brand_id = '${BRAND_A}' and kind = 'video_redo'`,
+    );
+    expect(fb.rows).toEqual([{ kind: "video_redo", status: "open", message: "Redo requested (captions): Text too small" }]);
+    const video = await db.query<{ status: string; approved: boolean }>(
+      "select status, customer_approved_at is not null as approved from public.videos where id = $1",
+      [VIDEO_A2],
+    );
+    expect(video.rows[0]).toEqual({ status: "failed", approved: false });
+  });
+
+  it("28: customers still cannot read, write or resolve client_feedback; the server can resolve it", async () => {
+    await asUser(USER_A, async () => {
+      await expect(db.query("select * from public.client_feedback")).rejects.toThrow(/permission denied/);
+      await expect(db.exec("update public.client_feedback set status = 'resolved'")).rejects.toThrow(/permission denied/);
+    });
+    await asRole("service_role", null, async () => {
+      const done = await db.query(
+        "update public.client_feedback set status = 'resolved', resolved_at = now(), resolved_by = 'boss@example.com' where kind = 'video_redo' and status = 'open' returning id",
+      );
+      expect(done.rows).toHaveLength(1);
+    });
+  });
+
+  it("30: email_outbox accepts client_request alerts (server only)", async () => {
+    await db.exec(
+      `insert into public.email_outbox (brand_id, to_email, kind, subject, body, status) values ('${BRAND_A}', 'boss@example.com', 'client_request', 'Redo', 'x', 'mocked')`,
+    );
+    await expect(
+      db.exec(`insert into public.email_outbox (to_email, kind, subject, body) values ('x@example.com', 'not_a_kind', 's', 'b')`),
+    ).rejects.toThrow(/check constraint/);
   });
 });
 
@@ -1137,7 +1342,7 @@ describe("table privileges for anon and authenticated", () => {
 
   // SF2: tables where customers get SELECT on some COLUMNS only, never the
   // whole table (column lists are tested in the SF2 block above).
-  const COLUMN_GRANT_TABLES = ["videos"];
+  const COLUMN_GRANT_TABLES = ["videos", "brands", "posts", "scripts", "consents", "avatars"];
 
   it("authenticated has SELECT only on every customer table, nothing on internal ones", async () => {
     const seen: Record<string, string[]> = {};
@@ -1149,7 +1354,7 @@ describe("table privileges for anon and authenticated", () => {
       ]),
     );
     expect(seen).toEqual(expected);
-    expect(seen.scripts).toEqual(["SELECT"]);
+    expect(seen.scripts).toEqual([]);
     expect(seen.brand_versions).toEqual(["SELECT"]);
     expect(seen.videos).toEqual([]);
   });
@@ -2290,9 +2495,11 @@ describe("p5-b4: Gate 6 reject is admin-only, back to approved; usage rule; scri
       expect(p.status_reason).not.toMatch(/lip_sync|QA queue|reject/i);
       return { post, video };
     });
-    // The owner sees only the neutral sentence on their own post.
+    // The owner sees only the post status. Audit fix 9 (20261130010000): status_reason is
+    // server only, so not even the neutral sentence is readable from the customer's session.
     await asUser(USER_A, async () => {
-      expect(await one("select status, status_reason from public.posts where id = $1", [post])).toEqual({ status: "approved", status_reason: REJECT_CUSTOMER_REASON });
+      expect(await one("select status from public.posts where id = $1", [post])).toEqual({ status: "approved" });
+      await expect(db.query("select status_reason from public.posts where id = $1", [post])).rejects.toThrow(/permission denied/);
     });
     // Nobody but the server can read human_reviews: the owner, a second account, logged-out visitors.
     for (const [role, user] of [["authenticated", USER_A], ["authenticated", USER_B], ["anon", null]] as const) {

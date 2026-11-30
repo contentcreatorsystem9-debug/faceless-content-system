@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { normalizeToken } from "@/lib/captions";
-import { isMockPexels, readEnv } from "@/lib/config";
+import { assertMockAllowed, isMockPexels, readEnv } from "@/lib/config";
 import { PlainError } from "@/lib/plain-error";
 import { BROLL } from "@/lib/qa/config";
 import { safeDownload, systemResolver } from "@/lib/safe-download";
@@ -33,9 +33,13 @@ export type BrollClip = {
   height: number;
   duration_s: number;
   source: "mock" | "pexels";
-  /** Real provider cleanup; edit-flow calls it after ffmpeg is done. */
+  /** Audit fix 22: who made the clip (Pexels asks for credit where possible). Saved in the edit manifest. */
+  credit?: BrollCredit;
+  /** Real provider cleanup; edit-flow calls it after ffmpeg is done (for every downloaded clip, used or not). */
   cleanup?: () => Promise<void>;
 };
+
+export type BrollCredit = { provider: "Pexels"; video_url: string; author: string | null; author_url: string | null };
 
 export type BrollSearchOptions = { orientation: "portrait"; minDuration_s: number };
 
@@ -101,78 +105,151 @@ type PexelsVideo = {
   duration: number;
   width: number;
   height: number;
+  url?: string;
+  user?: { name?: string; url?: string };
   video_files?: { link?: string; file_type?: string; width?: number; height?: number; quality?: string }[];
 };
 
-/** Searches Pexels and downloads selected portrait MP4s into a temporary folder. */
-export function pexelsBrollProvider(): BrollProvider {
-  return {
-    async search(keyword, options) {
-      const apiKey = readEnv("PEXELS_API_KEY");
-      if (!apiKey) throw new PlainError(BROLL_NOT_SET_UP);
-      const url = new URL("https://api.pexels.com/videos/search");
-      url.searchParams.set("query", keyword);
-      url.searchParams.set("orientation", options.orientation);
-      url.searchParams.set("per_page", "12");
+/** Audit fixes 20-22: how much one Pexels search may download. */
+export const PEXELS_LIMITS = {
+  /** Clips downloaded per keyword (2 = a different clip for a second cut with the same keyword). */
+  downloads_per_keyword: 2,
+  /** Per clip. A 3-second portrait cut-in never needs more; a bigger file is skipped. */
+  max_bytes: 40 * 1024 * 1024,
+  /** Prefer files no wider than this (the output is 1080x1920). */
+  target_width: 1080,
+} as const;
 
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          headers: { Authorization: apiKey },
-          signal: AbortSignal.timeout(30_000),
-        });
-      } catch (error) {
-        throw new PlainError("Pexels could not be reached. Try the edit again.", { cause: error });
-      }
-      if (!response.ok) {
-        console.error(`[broll] Pexels returned HTTP ${response.status}`);
-        throw new PlainError(`Pexels search failed (${response.status}). Check the API key or rate limit.`);
-      }
-      const payload = (await response.json()) as { videos?: PexelsVideo[] };
-      const candidates = (payload.videos ?? [])
-        .filter((video) => video.height > video.width && video.duration >= options.minDuration_s)
-        .map((video) => {
-          const files = (video.video_files ?? [])
-            .filter((file) => file.file_type === "video/mp4" && file.link && (file.height ?? 0) > (file.width ?? 0))
-            .sort((a, b) => (Math.abs((a.width ?? 0) - 1080) - Math.abs((b.width ?? 0) - 1080)));
-          return { video, file: files[0] };
-        })
-        .filter((item): item is { video: PexelsVideo; file: { link: string; width?: number; height?: number } } => Boolean(item.file?.link))
-        .slice(0, 5);
+export type PexelsDeps = {
+  fetch: typeof globalThis.fetch;
+  download: (url: string) => Promise<Uint8Array>;
+  apiKey: () => string | undefined;
+  tmpRoot?: string;
+};
 
-      const clips: BrollClip[] = [];
-      for (const { video, file } of candidates) {
-        const downloaded = await safeDownload(file.link, {
+type PexelsFile = NonNullable<PexelsVideo["video_files"]>[number];
+
+/** The smallest portrait MP4 that is 720-1080 wide (sharp enough, not huge); else the one closest to 1080. */
+export function choosePexelsFile(files: PexelsFile[]): { link: string; width?: number; height?: number } | null {
+  const portrait = files.filter((f) => f.file_type === "video/mp4" && f.link && (f.height ?? 0) > (f.width ?? 0));
+  if (portrait.length === 0) return null;
+  const fits = portrait
+    .filter((f) => (f.width ?? 0) >= 720 && (f.width ?? 0) <= PEXELS_LIMITS.target_width)
+    .sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
+  const closest = [...portrait].sort(
+    (a, b) => Math.abs((a.width ?? 0) - PEXELS_LIMITS.target_width) - Math.abs((b.width ?? 0) - PEXELS_LIMITS.target_width),
+  );
+  const best = fits[0] ?? closest[0];
+  return { link: best.link!, width: best.width, height: best.height };
+}
+
+/**
+ * Searches Pexels and downloads portrait MP4s into a temp folder.
+ * Audit fixes: at most 2 downloads per keyword, 40 MB per clip (a bigger or failed one is
+ * skipped), one search per keyword per edit job (cached), every downloaded file has a cleanup
+ * (edit-flow runs them all, used or not), and every clip carries its Pexels credit.
+ */
+export function pexelsBrollProvider(overrides: Partial<PexelsDeps> = {}): BrollProvider {
+  const deps: PexelsDeps = {
+    fetch: (...args) => globalThis.fetch(...args),
+    download: async (link) =>
+      (
+        await safeDownload(link, {
           resolve: systemResolver,
           allowedHosts: [".pexels.com"],
-          maxBytes: 80 * 1024 * 1024,
+          maxBytes: PEXELS_LIMITS.max_bytes,
           maxRedirects: 3,
           timeoutMs: 120_000,
-        });
-        const filePath = path.join(os.tmpdir(), `pexels-${video.id}-${randomUUID()}.mp4`);
-        await writeFile(filePath, downloaded.bytes);
-        clips.push({
-          id: `pexels:${video.id}`,
-          keyword,
-          file: filePath,
-          width: file.width ?? video.width,
-          height: file.height ?? video.height,
-          duration_s: video.duration,
-          source: "pexels",
-          cleanup: async () => {
-            const { unlink } = await import("node:fs/promises");
-            await unlink(filePath).catch(() => null);
-          },
-        });
+        })
+      ).bytes,
+    apiKey: () => readEnv("PEXELS_API_KEY"),
+    ...overrides,
+  };
+  const cache = new Map<string, Promise<BrollClip[]>>();
+
+  async function searchOnce(keyword: string, options: BrollSearchOptions): Promise<BrollClip[]> {
+    const apiKey = deps.apiKey();
+    if (!apiKey) throw new PlainError(BROLL_NOT_SET_UP);
+    const url = new URL("https://api.pexels.com/videos/search");
+    url.searchParams.set("query", keyword);
+    url.searchParams.set("orientation", options.orientation);
+    url.searchParams.set("per_page", "12");
+
+    let response: Response;
+    try {
+      response = await deps.fetch(url, { headers: { Authorization: apiKey }, signal: AbortSignal.timeout(30_000) });
+    } catch (error) {
+      throw new PlainError("Pexels could not be reached. Try the edit again.", { cause: error });
+    }
+    if (!response.ok) {
+      console.error(`[broll] Pexels returned HTTP ${response.status}`);
+      throw new PlainError(`Pexels search failed (${response.status}). Check the API key or rate limit.`);
+    }
+    const payload = (await response.json()) as { videos?: PexelsVideo[] };
+    const candidates = (payload.videos ?? [])
+      .filter((video) => video.height > video.width && video.duration >= options.minDuration_s)
+      .map((video) => ({ video, file: choosePexelsFile(video.video_files ?? []) }))
+      .filter((item): item is { video: PexelsVideo; file: { link: string; width?: number; height?: number } } => item.file !== null);
+
+    const dir = await mkdtemp(path.join(deps.tmpRoot ?? os.tmpdir(), "pexels-"));
+    const clips: BrollClip[] = [];
+    for (const { video, file } of candidates) {
+      if (clips.length >= PEXELS_LIMITS.downloads_per_keyword) break;
+      let bytes: Uint8Array;
+      try {
+        bytes = await deps.download(file.link);
+      } catch (error) {
+        console.warn(`[broll] skipped pexels:${video.id}: ${error instanceof Error ? error.message.slice(0, 120) : "download failed"}`);
+        continue;
       }
-      return clips;
+      const filePath = path.join(dir, `pexels-${video.id}-${randomUUID()}.mp4`);
+      await writeFile(filePath, bytes);
+      clips.push({
+        id: `pexels:${video.id}`,
+        keyword,
+        file: filePath,
+        width: file.width ?? video.width,
+        height: file.height ?? video.height,
+        duration_s: video.duration,
+        source: "pexels",
+        credit: {
+          provider: "Pexels",
+          video_url: video.url ?? `https://www.pexels.com/video/${video.id}/`,
+          author: video.user?.name ?? null,
+          author_url: video.user?.url ?? null,
+        },
+        cleanup: async () => {
+          await rm(filePath, { force: true });
+          // The folder goes once its last clip is gone (rmdir fails while it still has files).
+          await rmdir(dir).catch(() => null);
+        },
+      });
+    }
+    if (clips.length === 0) await rm(dir, { recursive: true, force: true });
+    return clips;
+  }
+
+  return {
+    search(keyword, options) {
+      const key = `${keyword.trim().toLowerCase()}|${options.minDuration_s}`;
+      let found = cache.get(key);
+      if (!found) {
+        found = searchOnce(keyword, options);
+        // A failed search may be tried again by a later cut.
+        found.catch(() => cache.delete(key));
+        cache.set(key, found);
+      }
+      return found;
     },
   };
 }
 
 /** The mock unless MOCK_PEXELS is exactly "false"; real mode uses Pexels. */
 export function getBrollProvider(): BrollProvider {
-  if (isMockPexels()) return mockBrollProvider();
+  if (isMockPexels()) {
+    assertMockAllowed("MOCK_PEXELS");
+    return mockBrollProvider();
+  }
   return pexelsBrollProvider();
 }
 

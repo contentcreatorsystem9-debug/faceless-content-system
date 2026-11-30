@@ -259,16 +259,17 @@ describe("decision 7: input checks and plain errors on every consent action", ()
 });
 
 describe("approve starts the twin", () => {
-  it("with TRIGGER_SECRET_KEY: starts create-twin with idempotency key = consent id (global)", async () => {
+  it("with TRIGGER_SECRET_KEY: starts create-twin with idempotency key = consent id (global, 10-minute TTL)", async () => {
     process.env.TRIGGER_SECRET_KEY = "tr_dev_dummy";
     const consent = await checkedConsent();
     const state = await actions.approveConsentAction(consent.id, idle, form({ note: "Words clear" }));
     expect(state).toEqual({ status: "ok", message: "Approved. Creating the twin in the background." });
     expect(createKey).toHaveBeenCalledWith(consent.id, { scope: "global" });
+    // Audit fix 16: the key blocks a double click only, so "Create twin" can retry a run that failed for good.
     expect(trigger).toHaveBeenCalledWith(
       "create-twin",
       { consentId: consent.id },
-      { idempotencyKey: `key:${consent.id}:{"scope":"global"}` },
+      { idempotencyKey: `key:${consent.id}:{"scope":"global"}`, idempotencyKeyTTL: "10m" },
     );
     expect(mem.avatars).toHaveLength(1);
     expect(mem.avatars[0].heygen_group_id).toBeNull();

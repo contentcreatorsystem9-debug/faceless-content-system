@@ -22,6 +22,13 @@ import { TWIN_POLL } from "@/lib/qa/config";
 //   reshoot_needed   HeyGen could not train from this clip
 //   failed           HeyGen consent rejected, or the group failed
 
+/**
+ * Audit fix 16: how long the create-twin task's idempotency key (the consent id) blocks a second
+ * run. Long enough to stop a double click; short enough that "Create twin" can retry a run that
+ * failed for good. The database claim (create_started_at) still stops a second paid twin.
+ */
+export const TWIN_TASK_KEY_TTL = "10m";
+
 /** The poll's waits now live in lib/qa/config.ts (p4-b1: the twin claim wait is derived from them). */
 export { TWIN_POLL };
 
@@ -129,11 +136,14 @@ export async function createTwin(
       consent.heygen_consent_url = started.consentUrl;
     }
 
-    // Decision 6: the client's own email + a copy for each admin (mock outbox only).
-    if (consent.heygen_consent_url && !(await deps.store.hasOutbox(consent.id, "consent_link"))) {
+    // Decision 6: the client's own email + a copy for each admin.
+    // Audit fix 24: checked per recipient, and only a really delivered email counts, so a retry
+    // (Trigger.dev, or "Create twin" again) re-sends exactly the ones that failed.
+    if (consent.heygen_consent_url) {
       const admins = deps.adminEmails ?? parseAdminEmails(process.env.ADMIN_EMAILS);
       const email = consentEmail(brand.name, consent.heygen_consent_url);
       for (const { to, copy } of consentLinkRecipients(clientEmailFor(brand, admins), admins)) {
+        if (await deps.store.hasOutbox(consent.id, "consent_link", to)) continue;
         await deps.store.insertOutbox({
           brand_id: brand.id,
           consent_id: consent.id,
