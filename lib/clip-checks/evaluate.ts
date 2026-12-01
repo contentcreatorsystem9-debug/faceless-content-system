@@ -35,8 +35,8 @@ export type ClipChecksResult = {
 };
 
 export const TIPS = {
-  too_short: "Record one continuous take of about 2 minutes (at least 15 seconds).",
-  too_long: "Keep the clip under 10 minutes. About 2 minutes is best.",
+  too_short: "Record one continuous take of about 1 to 1½ minutes (at least 15 seconds).",
+  too_long: "Keep the clip under 10 minutes. About 1 to 1½ minutes is best.",
   resolution: "Film at 1080p or 4K with the phone's back camera.",
   fps: "Set the camera to 30 frames per second.",
   quiet: "Speak up, or keep the phone within an arm's length. A clip-on microphone is best.",

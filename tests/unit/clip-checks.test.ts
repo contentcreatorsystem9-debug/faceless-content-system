@@ -46,8 +46,8 @@ describe("evaluateClip", () => {
   });
 
   it.each([
-    ["duration", { durationS: 9 }, "Record one continuous take of about 2 minutes (at least 15 seconds)."],
-    ["duration", { durationS: 700 }, "Keep the clip under 10 minutes. About 2 minutes is best."],
+    ["duration", { durationS: 9 }, "Record one continuous take of about 1 to 1½ minutes (at least 15 seconds)."],
+    ["duration", { durationS: 700 }, "Keep the clip under 10 minutes. About 1 to 1½ minutes is best."],
     ["resolution", { width: 720, height: 1280 }, "Film at 1080p or 4K with the phone's back camera."],
     ["fps", { fps: 15 }, "Set the camera to 30 frames per second."],
     ["loudness", { loudnessLufs: -45 }, "Speak up, or keep the phone within an arm's length. A clip-on microphone is best."],

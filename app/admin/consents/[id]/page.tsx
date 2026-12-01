@@ -96,6 +96,7 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
               supabaseKey={supabase.publishableKey}
               prepare={prepareUploadAction}
               confirm={confirmUploadAction}
+              words={consent.words}
             />
           </CardContent>
         </Card>

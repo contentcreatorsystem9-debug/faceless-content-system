@@ -4,13 +4,14 @@ This page is shown to customers before they record, and sent by email when a res
 
 ## Before you start
 
-- **Length:** about 2 minutes of you talking, in one continuous take. (The app tells you the exact minimum and maximum it accepts.)
+- **Length:** about 1 to 1½ minutes of you talking, in one continuous take. When you record in the app, a timer shows when it is long enough and stops by itself at 1½ minutes.
 - **Same look as your videos:** wear what you want to appear in. Solid colours work best. Avoid fine stripes, small checks and big logos.
 - **Face fully visible:** keep hair off your face. No hat, sunglasses or tinted glasses.
 
 ## Camera
 
-- Use your phone's **back camera**, at **1080p or 4K, 30 fps**.
+- **Easiest:** press **Turn on camera** in the app, on your laptop or your phone. The app checks your camera is sharp enough (1080p) and shows you what to say while you record. Most laptop cameras that are not 1080p will be refused; then use your phone.
+- **Or film it yourself** with your phone's **back camera**, at **1080p, 30 fps**, and upload the file (up to 50 MB).
 - Hold the phone **upright (vertical)**, on a tripod or a stack of books, **at eye level**.
 - Frame from **the top of your head to the middle of your chest**, centred, with a little space above your head.
 - Turn **off** beauty mode, filters, portrait/blur mode and auto-zoom.
@@ -53,7 +54,7 @@ This page is shown to customers before they record, and sent by email when a res
 - [ ] My face is bright and sharp the whole time
 - [ ] There is no echo or background noise
 - [ ] Nobody else appears in the clip
-- [ ] It is one continuous take of about 2 minutes
+- [ ] It is one continuous take of about 1 to 1½ minutes
 
 ## What happens next
 

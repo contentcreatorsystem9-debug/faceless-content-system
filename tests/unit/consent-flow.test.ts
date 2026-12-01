@@ -17,7 +17,7 @@ import { validateUpload as browserValidateUpload } from "@/lib/consent-upload-ru
 import { CONSENT_WORD_LIST } from "@/lib/consent-words";
 
 const BIG_TIP =
-  "The clip is too big (over 50 MB). To make it smaller: record at 1080p and 30 fps (not 4K or 60 fps), keep it to about 2 minutes, or on iPhone choose Settings → Camera → Formats → Most Compatible.";
+  "The clip is too big (over 50 MB). To make it smaller: record at 1080p and 30 fps (not 4K or 60 fps), keep it to about 1 to 1½ minutes, or on iPhone choose Settings → Camera → Formats → Most Compatible.";
 import { BRAND_ID, memoryClipStorage, memoryConsentStore } from "@/tests/helpers/consent-memory";
 
 const NOW = new Date("2026-11-22T10:00:00.000Z");
@@ -139,10 +139,10 @@ describe("upload into the private bucket", () => {
     );
     expect(validateUpload({ name: "clip.mp4", type: "video/mp4", size: 201 * MB })).toBe(BIG_TIP);
     expect(validateUpload({ name: "clip.mp4", type: "video/mp4", size: 10_000 })).toBe(
-      "The clip is too small to be a real recording. Record about 2 minutes.",
+      "The clip is too small to be a real recording. Record about 1 to 1½ minutes.",
     );
     expect(validateUpload({ name: "clip.mp4", type: "video/mp4", size: Number.NaN })).toBe(
-      "The clip is too small to be a real recording. Record about 2 minutes.",
+      "The clip is too small to be a real recording. Record about 1 to 1½ minutes.",
     );
   });
 
