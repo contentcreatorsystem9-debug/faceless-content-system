@@ -591,3 +591,58 @@ html[data-admin-theme="dark"] .login-shell {
 html[data-admin-theme="dark"] .login-card {
   box-shadow: 0 1px 2px rgb(0 0 0 / 30%) !important;
 }
+
+/* Sidebar open / closed (components/sidebar-toggle.tsx). Wide screens: an icon rail, the page
+   takes the room. Phones: the menu strip hides. Labels carry .sidebar-label; extras (the ⌘K
+   hint, the account card) carry .sidebar-extra. */
+.sidebar-panel {
+  transition: width 180ms ease;
+}
+
+@media (min-width: 768px) {
+  html[data-sidebar="collapsed"] .admin-layout .sidebar-panel {
+    width: 4.75rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  html[data-sidebar="collapsed"] .client-layout .sidebar-panel {
+    width: 4.75rem;
+  }
+}
+
+@media (min-width: 768px) {
+  html[data-sidebar="collapsed"] .admin-layout .sidebar-panel .sidebar-label,
+  html[data-sidebar="collapsed"] .admin-layout .sidebar-panel .sidebar-extra {
+    display: none;
+  }
+  html[data-sidebar="collapsed"] .admin-layout .sidebar-panel .sidebar-row {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  html[data-sidebar="collapsed"] .client-layout .sidebar-panel .sidebar-label,
+  html[data-sidebar="collapsed"] .client-layout .sidebar-panel .sidebar-extra {
+    display: none;
+  }
+  html[data-sidebar="collapsed"] .client-layout .sidebar-panel .sidebar-row {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  html[data-sidebar="collapsed"] .admin-layout .sidebar-mobile-menu {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  html[data-sidebar="collapsed"] .client-layout .sidebar-mobile-menu {
+    display: none;
+  }
+}

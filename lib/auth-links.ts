@@ -1,5 +1,6 @@
 import "server-only";
 import { getSiteUrl } from "@/lib/config";
+import { renderEmailHtml } from "@/lib/email-template";
 import { sendResendEmail } from "@/lib/resend";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -19,16 +20,35 @@ export function authLinkUrl(site: string, tokenHash: string, type: LinkType, nex
   return url.toString();
 }
 
-export function loginEmail(link: string): { subject: string; body: string } {
+type LinkEmail = { subject: string; body: string; html: string };
+
+export function loginEmail(link: string): LinkEmail {
   return {
     subject: "Your login link",
+    html: renderEmailHtml({
+      heading: "Your login link",
+      lines: ["Press the button to log in to your content dashboard."],
+      button: { label: "Log in", url: link },
+      smallPrint: "The link works once and expires in about an hour. If you did not ask for it, you can ignore this email.",
+      preheader: "Your one-time login link",
+    }),
     body: ["Hi,", "", "Open this link to log in (it works once and expires in about an hour):", link, "", "If you did not ask for it, you can ignore this email."].join("\n"),
   };
 }
 
-export function inviteEmail(link: string): { subject: string; body: string } {
+export function inviteEmail(link: string): LinkEmail {
   return {
     subject: "You're invited to your content dashboard",
+    html: renderEmailHtml({
+      heading: "Your content dashboard is ready",
+      lines: [
+        "Your content team has set up your own dashboard. Here you fill in your brand form, approve your content plan and scripts, and watch your videos.",
+        "Press the button to sign in for the first time.",
+      ],
+      button: { label: "Open my dashboard", url: link },
+      smallPrint: "The link works once. Next time, log in with your email on the login page.",
+      preheader: "Your content team has set up your dashboard",
+    }),
     body: [
       "Hi,",
       "",
@@ -43,7 +63,7 @@ export function inviteEmail(link: string): { subject: string; body: string } {
 export type AuthLinkDeps = {
   generate(type: LinkType, email: string): Promise<{ tokenHash: string; userId: string }>;
   createConfirmedUser(email: string): Promise<void>;
-  send(input: { to: string; subject: string; body: string }): Promise<void>;
+  send(input: { to: string; subject: string; body: string; html?: string }): Promise<void>;
   site?: string;
 };
 

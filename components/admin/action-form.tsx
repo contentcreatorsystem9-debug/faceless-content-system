@@ -30,7 +30,7 @@ export function ActionForm({
   /** Another required "I checked…" box (value "yes"); the Server Action checks it again. */
   confirmCheck?: { name: string; label: string };
   /** One required short text box (e.g. a reason); the Server Action checks it again with zod. */
-  textField?: { name: string; label: string; minLength: number; maxLength: number };
+  textField?: { name: string; label: string; minLength: number; maxLength: number; defaultValue?: string; multiline?: boolean; placeholder?: string };
   variant?: "default" | "outline";
   size?: "default" | "sm" | "lg";
 }) {
@@ -43,14 +43,29 @@ export function ActionForm({
       {textField && (
         <label className="block space-y-1 text-sm">
           <span>{textField.label}</span>
-          <input
-            type="text"
-            name={textField.name}
-            required
-            minLength={textField.minLength}
-            maxLength={textField.maxLength}
-            className="border-input block w-full rounded-md border px-2 py-1"
-          />
+          {textField.multiline ? (
+            <textarea
+              name={textField.name}
+              required
+              minLength={textField.minLength}
+              maxLength={textField.maxLength}
+              defaultValue={textField.defaultValue}
+              placeholder={textField.placeholder}
+              rows={3}
+              className="border-input bg-background block w-full rounded-md border px-2 py-1.5 text-sm"
+            />
+          ) : (
+            <input
+              type="text"
+              name={textField.name}
+              required
+              minLength={textField.minLength}
+              maxLength={textField.maxLength}
+              defaultValue={textField.defaultValue}
+              placeholder={textField.placeholder}
+              className="border-input bg-background block w-full rounded-md border px-2 py-1"
+            />
+          )}
         </label>
       )}
       {confirmSpend && (

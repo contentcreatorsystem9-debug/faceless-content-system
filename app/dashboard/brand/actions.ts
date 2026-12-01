@@ -32,7 +32,7 @@ export async function submitClientBrandAction(prev: BrandFormState, formData: Fo
   const db = createAdminClient();
   const { data: brand, error } = await db
     .from("brands")
-    .select("id, name, profile_approved_at")
+    .select("id, name, profile_approved_at, client_form_submitted_at")
     .eq("owner_id", user.id)
     .order("created_at", { ascending: true })
     .limit(1)
@@ -70,9 +70,9 @@ export async function submitClientBrandAction(prev: BrandFormState, formData: Fo
   await notifyAdmins({
     brandId: brand.id,
     kind: "admin_notice",
-    subject: `Brand form received: ${parsed.data.name}`,
+    subject: `${brand.client_form_submitted_at ? "Brand form updated" : "Brand form received"}: ${parsed.data.name}`,
     lines: [
-      `${parsed.data.name} filled in their brand form.`,
+      `${parsed.data.name} ${brand.client_form_submitted_at ? "changed their brand form answers" : "filled in their brand form"}.`,
       drafted ? "A brand profile draft is ready." : "The profile draft could not be written: press Write profile.",
       "",
       "Next: check the profile, edit it if needed, then press Send profile to client.",
@@ -81,5 +81,6 @@ export async function submitClientBrandAction(prev: BrandFormState, formData: Fo
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/brand");
-  redirect("/dashboard/brand?sent=1");
+  // The page shows a pop-up from this: "first" = sent for the first time, "updated" = answers changed.
+  redirect(`/dashboard/brand?sent=${brand.client_form_submitted_at ? "updated" : "first"}`);
 }

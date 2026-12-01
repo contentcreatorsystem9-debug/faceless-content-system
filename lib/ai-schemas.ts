@@ -124,6 +124,22 @@ export const pronunciationOutput = z.object({
  * decides whether it is the same sound (a spelling variant, common in Roman Urdu / Hinglish) or a
  * real mispronunciation, and suggests a respelling for the voice when it is wrong.
  */
+/**
+ * Client emails (1 Dec 2026): one short, warm sentence for this client, written by FAST, set above
+ * the message. A nice extra only: when it fails, the email goes without it.
+ */
+export const emailLineInput = z.object({
+  client_name: z.string().min(1),
+  subject: z.string().min(1),
+  message: z.array(z.string()),
+});
+
+export const emailLineOutput = z.object({
+  line: z.string().min(1).max(240),
+});
+
+export type EmailLineOutput = z.infer<typeof emailLineOutput>;
+
 export const keyTermInput = z.object({
   /** brands.language: en | roman_urdu | hinglish. */
   language: z.string().min(2).max(20),

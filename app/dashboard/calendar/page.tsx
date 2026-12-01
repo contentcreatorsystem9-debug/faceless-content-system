@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ClientFeedbackForm } from "@/components/customer/client-feedback-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { customerStatus, dateLabel, getCustomerWorkspace, latestCustomerScript, planFullyApproved, type CustomerPost } from "@/lib/customer-dashboard";
+import { customerStatus, customerStatusClass, dateLabel, getCustomerWorkspace, hasOpenRequest, latestCustomerScript, planFullyApproved, topicApproved, AFTER_SCRIPT_APPROVAL, type CustomerPost } from "@/lib/customer-dashboard";
 
 export const metadata: Metadata = { title: "Calendar · Creator Tool" };
 
@@ -11,7 +11,7 @@ export default function CalendarPage() {
 }
 
 async function CalendarContent() {
-  const { brand, posts, preview } = await getCustomerWorkspace();
+  const { brand, posts, preview, openRequests } = await getCustomerWorkspace();
   if (!brand) return <EmptyPlan />;
   // Audit fix 27: "Approve plan" now really stamps the plan; show it.
   const approved = planFullyApproved(posts);
@@ -49,11 +49,11 @@ async function CalendarContent() {
                     </p>
                     <p className="mt-1 font-medium">{post.title}</p>
                   </div>
-                  <StatusPill post={post} />
+                  <StatusPill post={post} requested={hasOpenRequest(openRequests, post.id, "plan_change")} />
                 </div>
                 <ScriptPreview post={post} />
                 <div className="mt-3">
-                  <ClientFeedbackForm brandId={brand.id} postId={post.id} kind="plan_change" label="Suggest a change" pendingLabel="Sending…" placeholder="What should we change about this topic?" disabled={preview} />
+                  <PlanAction post={post} brandId={brand.id} preview={preview} requested={hasOpenRequest(openRequests, post.id, "plan_change")} />
                 </div>
               </li>
             ))}
@@ -79,10 +79,10 @@ async function CalendarContent() {
                     </td>
                     <td className="text-muted-foreground px-3 py-4 whitespace-nowrap">{post.pillar ?? "General"}</td>
                     <td className="px-3 py-4 whitespace-nowrap">
-                      <StatusPill post={post} />
+                      <StatusPill post={post} requested={hasOpenRequest(openRequests, post.id, "plan_change")} />
                     </td>
                     <td className="min-w-[230px] px-3 py-4">
-                      <ClientFeedbackForm brandId={brand.id} postId={post.id} kind="plan_change" label="Suggest a change" pendingLabel="Sending…" placeholder="What should we change about this topic?" disabled={preview} />
+                      <PlanAction post={post} brandId={brand.id} preview={preview} requested={hasOpenRequest(openRequests, post.id, "plan_change")} />
                     </td>
                   </tr>
                 ))}
@@ -95,13 +95,37 @@ async function CalendarContent() {
   );
 }
 
-function StatusPill({ post }: { post: CustomerPost }) {
+/** The post's state: where it is in production, plus the client's own decision on the topic. */
+function StatusPill({ post, requested }: { post: CustomerPost; requested: boolean }) {
   return (
-    <span className="flex shrink-0 flex-col items-end gap-1">
-      <span className="rounded-full border px-2.5 py-1 text-xs">{customerStatus(post.status)}</span>
-      {post.plan_approved_at ? <span className="text-[11px] text-emerald-700 dark:text-emerald-300">Approved by you</span> : null}
+    <span className="flex shrink-0 flex-col items-start gap-1.5">
+      <span className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-xs ${customerStatusClass(post.status)}`}>{customerStatus(post.status)}</span>
+      {requested ? (
+        <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">Change requested</span>
+      ) : topicApproved(post) ? (
+        <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">Approved by you ✓</span>
+      ) : null}
     </span>
   );
+}
+
+/**
+ * What the client can do on a topic. After a change request: nothing to do, the team is on it.
+ * After approving: a small "Suggest a change" link (a topic can still change). Otherwise the form.
+ */
+function PlanAction({ post, brandId, preview, requested }: { post: CustomerPost; brandId: string; preview: boolean; requested: boolean }) {
+  const form = <ClientFeedbackForm brandId={brandId} postId={post.id} kind="plan_change" label="Suggest a change" pendingLabel="Sending…" placeholder="What should we change about this topic?" disabled={preview} />;
+  if (requested) return <p className="text-muted-foreground text-xs">The team is updating this topic. You will see the new one here.</p>;
+  if (AFTER_SCRIPT_APPROVAL.includes(post.status)) return <p className="text-muted-foreground text-xs">Nothing to do: the video is on its way.</p>;
+  if (topicApproved(post)) {
+    return (
+      <details>
+        <summary className="text-muted-foreground cursor-pointer text-xs hover:text-foreground">Suggest a change</summary>
+        <div className="mt-2">{form}</div>
+      </details>
+    );
+  }
+  return form;
 }
 
 function ScriptPreview({ post }: { post: CustomerPost }) {

@@ -1,12 +1,30 @@
-import Link from "next/link";
 import { ClientSwitcher } from "@/components/admin/client-switcher";
+import { WorkspaceTabs, type WorkspaceTab } from "@/components/admin/workspace-tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { listBrands, type BrandListItem, type BrandRow } from "@/lib/brands";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+/** Open client requests that need the team (approvals are only a record). 0 when it can't be read. */
+async function openRequestCount(brandId: string): Promise<number> {
+  try {
+    const { count, error } = await createAdminClient()
+      .from("client_feedback")
+      .select("id", { count: "exact", head: true })
+      .eq("brand_id", brandId)
+      .eq("status", "open")
+      .not("kind", "in", "(plan_approved,script_approved,profile_approved)");
+    return error ? 0 : (count ?? 0);
+  } catch {
+    return 0;
+  }
+}
 
 export async function ClientWorkspace({ brand, children }: { brand: BrandRow; children: React.ReactNode }) {
-  const clients = await listBrands();
-  const tabs = [
+  const [clients, openRequests] = await Promise.all([listBrands(), openRequestCount(brand.id)]);
+  const tabs: WorkspaceTab[] = [
     { href: `/admin/clients/${brand.id}`, label: "Overview", exact: true },
+    { href: `/admin/clients/${brand.id}/profile`, label: "Profile" },
+    { href: `/admin/clients/${brand.id}/requests`, label: "Requests", badge: openRequests },
     { href: `/admin/clients/${brand.id}/plans`, label: "Content plans" },
     { href: `/admin/clients/${brand.id}/scripts`, label: "Scripts" },
     { href: `/admin/clients/${brand.id}/videos`, label: "Videos" },
@@ -25,20 +43,7 @@ export async function ClientWorkspace({ brand, children }: { brand: BrandRow; ch
             </div>
             <ClientSwitcher clients={clients} selectedId={brand.id} />
           </div>
-          <nav aria-label={`${brand.name} workspace`} className="-mb-1 overflow-x-auto">
-            <ul className="flex min-w-max gap-1 border-b">
-              {tabs.map((tab) => (
-                <li key={tab.href}>
-                  <Link
-                    href={tab.href}
-                    className="text-muted-foreground hover:text-foreground inline-flex border-b-2 border-transparent px-3 py-2 text-sm hover:border-foreground/30"
-                  >
-                    {tab.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <WorkspaceTabs tabs={tabs} label={`${brand.name} workspace`} />
         </CardContent>
       </Card>
       {children}

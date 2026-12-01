@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ProfileEditForm, WriteProfileButton } from "@/components/admin/brand-profile-forms";
 import { pillarSchema } from "@/lib/ai-schemas";
 import {
   AUTOPILOT_LEVELS,
@@ -13,25 +12,21 @@ import {
   splitSamples,
   WEEKDAYS,
 } from "@/lib/brand-input";
-import { getBrand, listBrandVersions, type BrandRow } from "@/lib/brands";
+import { getBrand, type BrandRow } from "@/lib/brands";
 import { timezoneFor } from "@/lib/posting-times";
 import { listPosts } from "@/lib/posts";
-import { feedbackLabel, listClientFeedback, needsAction } from "@/lib/client-feedback-store";
-import { ActionButton } from "@/components/admin/action-button";
-import { resolveClientFeedbackAction } from "./feedback-actions";
-import { generateBrandProfile, saveProfileEdit } from "./actions";
 import { inviteClientAction } from "./invite-actions";
 import { ClientInviteForm } from "@/components/admin/client-invite-form";
 import { StyleKitForm } from "@/components/admin/style-kit-form";
 import { isStyleKitName, kitForBrand, kitNameForBrand, VIDEO_LAYOUTS } from "@/lib/style-kits";
 import { saveStyleKitAction } from "./style-actions";
-import { StepButton } from "@/components/admin/client-steps";
+import { ClientStepsButtons } from "@/components/admin/client-steps";
 import { brandStep } from "@/lib/customer-onboarding";
 import { emailClientReadyAction, sendProfileToClientAction } from "./client-steps-actions";
 
 export default function BrandPage({ params }: PageProps<"/admin/clients/[id]">) {
   return (
-    <AdminPage title="Overview" description="Client profile, current plan and production shortcuts.">
+    <AdminPage title="Overview" description="Where the client is, their style and production shortcuts.">
       <BrandDetail params={params} />
     </AdminPage>
   );
@@ -47,12 +42,10 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
 
   const parsedPillars = pillarSchema.array().safeParse(brand.pillars);
   const pillars = parsedPillars.success ? parsedPillars.data : [];
-  const versions = await listBrandVersions(brand.id);
   const hasProfile = brand.current_version > 0 && Boolean(brand.profile_md);
   const samples = splitSamples(brand.samples);
   const timezone = timezoneFor(brand.audience_countries);
   const posts = await listPosts(brand.id);
-  const clientFeedback = await listClientFeedback(brand.id);
   const scriptCount = posts.reduce((count, post) => count + post.scripts.length, 0);
   const inProduction = posts.filter((post) => post.videos?.some((video) => ["queued", "rendering", "editing", "technical_qa", "audio_qa", "visual_qa"].includes(video.status))).length;
   const approved = posts.filter((post) => ["approved", "delivered"].includes(post.status)).length;
@@ -100,16 +93,6 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Client requests</CardTitle>
-          <p className="text-muted-foreground text-sm">Approvals and change requests submitted from the client portal.</p>
-        </CardHeader>
-        <CardContent>
-          {clientFeedback.length === 0 ? <p className="text-muted-foreground text-sm">No client requests yet.</p> : <ul className="divide-y divide-border">{clientFeedback.map((item) => <li key={item.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{feedbackLabel(item.kind)}</span><span className={item.status === "open" ? "rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" : "rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"}>{item.status}</span></div>{item.message ? <p className="text-muted-foreground mt-1 whitespace-pre-wrap">{item.message}</p> : null}</div><div className="flex shrink-0 flex-col items-start gap-2 sm:items-end"><time className="text-muted-foreground text-xs" dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time>{item.status === "open" && needsAction(item.kind) ? <ActionButton action={resolveClientFeedbackAction.bind(null, item.id)} label="Resolve" pendingLabel="Saving…" variant="outline" size="sm" /> : null}{item.resolved_by ? <span className="text-muted-foreground text-[11px]">Resolved by {item.resolved_by}</span> : null}</div></li>)}</ul>}
-        </CardContent>
-      </Card>
-
       <div className="flex flex-wrap gap-2">
         <Link href={`/admin/clients/${brand.id}/preview`} className="rounded-xl bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/85">
           Preview client dashboard →
@@ -117,66 +100,16 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Brand profile {hasProfile ? `· version ${brand.current_version}` : ""}</CardTitle>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle>Brand profile {hasProfile ? `· version ${brand.current_version}` : ""}</CardTitle>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {hasProfile ? `${pillars.length} pillars: ${pillars.map((p) => p.name).join(", ")}.` : "No profile yet."} Edit it, add or remove pillars and send it on the Profile tab.
+            </p>
+          </div>
+          <QuickLink href={`/admin/clients/${brand.id}/profile`} label="Open profile" />
         </CardHeader>
-        <CardContent className="space-y-4">
-          {hasProfile ? (
-            <>
-              <div className="bg-muted/40 rounded-lg p-3 text-sm break-words whitespace-pre-wrap">{brand.profile_md}</div>
-              <div>
-                <h3 className="text-sm font-medium">Pillars</h3>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-                  {pillars.map((pillar) => (
-                    <li key={pillar.name}>
-                      <span className="font-medium">{pillar.name}:</span> {pillar.description}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          ) : (
-            <p className="text-muted-foreground text-sm">No profile yet. Claude writes one from the answers below.</p>
-          )}
-          <WriteProfileButton action={generateBrandProfile.bind(null, brand.id)} hasProfile={hasProfile} />
-        </CardContent>
       </Card>
-
-      {hasProfile && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Edit profile</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ProfileEditForm
-              key={brand.current_version}
-              action={saveProfileEdit.bind(null, brand.id)}
-              profileMd={brand.profile_md ?? ""}
-              pillars={pillars}
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {versions.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Profile history</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-border divide-y text-sm">
-              {versions.map((v) => (
-                <li key={v.id} className="flex justify-between py-1.5">
-                  <span>
-                    Version {v.version} · {v.source === "generated" ? "written by Claude" : "edited"}
-                  </span>
-                  <span className="text-muted-foreground">{new Date(v.created_at).toISOString().slice(0, 10)}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
 
       <Card>
         <CardHeader>
@@ -299,19 +232,23 @@ function ClientSteps({ brand, hasProfile }: { brand: BrandRow; hasProfile: boole
           <div><dt className="text-muted-foreground text-xs">Profile sent</dt><dd>{when(brand.profile_sent_at)}</dd></div>
           <div><dt className="text-muted-foreground text-xs">Profile approved</dt><dd>{when(brand.profile_approved_at)}</dd></div>
         </dl>
-        <div className="flex flex-wrap gap-4">
-          {hasProfile ? (
-            <StepButton
-              action={sendProfileToClientAction.bind(null, brand.id)}
-              label={brand.profile_sent_at ? "Send profile again" : "Send profile to client"}
-              variant={step === "waiting_profile" || step === "none" ? "default" : "outline"}
-            />
-          ) : (
-            <p className="text-muted-foreground text-sm">Write the profile first (Brand profile below).</p>
-          )}
-          <StepButton action={emailClientReadyAction.bind(null, brand.id, "plan")} label="Email client: plan ready" />
-          <StepButton action={emailClientReadyAction.bind(null, brand.id, "scripts")} label="Email client: scripts ready" />
-        </div>
+        {hasProfile ? null : <p className="text-muted-foreground text-sm">Write the profile first (Profile tab), then send it to the client.</p>}
+        <ClientStepsButtons
+          items={[
+            ...(hasProfile
+              ? [
+                  {
+                    key: "profile",
+                    label: brand.profile_sent_at ? "Send profile again" : "Send profile to client",
+                    action: sendProfileToClientAction.bind(null, brand.id),
+                    primary: step === "waiting_profile" || step === "none",
+                  },
+                ]
+              : []),
+            { key: "plan", label: "Email client: plan ready", action: emailClientReadyAction.bind(null, brand.id, "plan"), primary: step === "approved" },
+            { key: "scripts", label: "Email client: scripts ready", action: emailClientReadyAction.bind(null, brand.id, "scripts") },
+          ]}
+        />
       </CardContent>
     </Card>
   );

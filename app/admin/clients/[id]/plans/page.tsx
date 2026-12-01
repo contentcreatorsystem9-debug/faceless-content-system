@@ -3,14 +3,16 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { ActionButton } from "@/components/admin/action-button";
 import { PlanList } from "@/components/admin/plan-view";
 import { ActionForm } from "@/components/admin/action-form";
-import { ScriptReviewActions } from "@/components/admin/script-review-actions";
+import { RewriteWithAi, ScriptReviewActions } from "@/components/admin/script-review-actions";
+import { TopicEditForm } from "@/components/admin/topic-edit-form";
+import { listClientFeedback } from "@/lib/client-feedback-store";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getBrand } from "@/lib/brands";
 import { isMockHeygen } from "@/lib/config";
 import { listPosts } from "@/lib/posts";
 import { canOfferRewriteAnyway } from "@/lib/qa/script-override";
 import { canRunChecks, latestScript } from "@/lib/qa/can-run-checks";
-import { checkScript, planNextFourWeeks, reviewScriptAction, rewriteAnyway, writeScript } from "../actions";
+import { checkScript, editTopicAction, planNextFourWeeks, reviewScriptAction, rewriteAnyway, writeScript } from "../actions";
 import { makeVideoAction } from "../render-actions";
 
 export default function PlansPage({ params }: PageProps<"/admin/clients/[id]/plans">) {
@@ -26,6 +28,9 @@ async function Plans({ params }: Pick<PageProps<"/admin/clients/[id]/plans">, "p
   const brand = await getBrand(id);
   if (!brand) notFound();
   const posts = await listPosts(brand.id);
+  // The client's open change notes, newest first: shown beside the post and pre-filled for the AI.
+  const open = (await listClientFeedback(brand.id)).filter((r) => r.status === "open");
+  const noteFor = (postId: string, kind: "plan_change" | "script_change") => open.find((r) => r.post_id === postId && r.kind === kind)?.message ?? null;
 
   return (
     <Card>
@@ -39,29 +44,38 @@ async function Plans({ params }: Pick<PageProps<"/admin/clients/[id]/plans">, "p
             <PlanList
               posts={posts}
               timezone="Asia/Karachi"
+              requests={Object.fromEntries(posts.map((post) => [post.id, noteFor(post.id, "plan_change") ?? noteFor(post.id, "script_change")]))}
               actions={(post) => {
                 const latest = latestScript(post.scripts);
                 if (post.status === "planned" && post.scripts.length === 0) {
-                  return <ActionButton action={writeScript.bind(null, post.id)} label="Write script" pendingLabel="Writing…" variant="outline" size="sm" />;
+                  const topicNote = noteFor(post.id, "plan_change");
+                  return (
+                    <div className="space-y-3">
+                      <ActionButton action={writeScript.bind(null, post.id)} label="Write script" pendingLabel="Writing…" variant="outline" size="sm" />
+                      <details open={Boolean(topicNote)} className="text-sm">
+                        <summary className="text-primary cursor-pointer text-xs">Edit topic</summary>
+                        <div className="mt-2">
+                          <TopicEditForm action={editTopicAction.bind(null, post.id)} title={post.title} hook={post.hook} clientNote={topicNote} />
+                        </div>
+                      </details>
+                    </div>
+                  );
                 }
                 if (post.status === "script_review" && latest?.qa_status === "passed") {
+                  const topicNote = noteFor(post.id, "plan_change");
                   return (
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       <ScriptReviewActions
                         approve={reviewScriptAction.bind(null, latest.id, "approve")}
-                        requestChanges={reviewScriptAction.bind(null, latest.id, "changes_requested")}
+                        rewrite={canOfferRewriteAnyway(post) ? rewriteAnyway.bind(null, latest.id) : undefined}
+                        clientNote={noteFor(post.id, "script_change")}
                       />
-                      {canOfferRewriteAnyway(post) ? (
-                        <ActionForm
-                          action={rewriteAnyway.bind(null, latest.id)}
-                          label="Rewrite script"
-                          pendingLabel="Rewriting…"
-                          textField={{ name: "reason", label: "Why rewrite it?", minLength: 5, maxLength: 300 }}
-                          confirmCheck={{ name: "confirm", label: "I want a new script version." }}
-                          variant="outline"
-                          size="sm"
-                        />
-                      ) : null}
+                      <details open={Boolean(topicNote)} className="border-t pt-3 text-sm">
+                        <summary className="text-primary cursor-pointer text-xs">Edit topic</summary>
+                        <div className="mt-2">
+                          <TopicEditForm action={editTopicAction.bind(null, post.id)} title={post.title} hook={post.hook} clientNote={topicNote} />
+                        </div>
+                      </details>
                     </div>
                   );
                 }
@@ -69,17 +83,7 @@ async function Plans({ params }: Pick<PageProps<"/admin/clients/[id]/plans">, "p
                   return <ActionForm action={makeVideoAction.bind(null, post.id)} label="Create video" pendingLabel="Starting…" confirmSpend={!isMockHeygen()} variant="outline" size="sm" />;
                 }
                 if (latest && canOfferRewriteAnyway(post)) {
-                  return (
-                    <ActionForm
-                      action={rewriteAnyway.bind(null, latest.id)}
-                      label="Rewrite script"
-                      pendingLabel="Rewriting…"
-                      textField={{ name: "reason", label: "Why rewrite it?", minLength: 5, maxLength: 300 }}
-                      confirmCheck={{ name: "confirm", label: "I want a new script version." }}
-                      variant="outline"
-                      size="sm"
-                    />
-                  );
+                  return <RewriteWithAi action={rewriteAnyway.bind(null, latest.id)} clientNote={noteFor(post.id, "script_change")} />;
                 }
                 return latest && canRunChecks(post.scripts, post) ? (
                   <ActionButton action={checkScript.bind(null, latest.id)} label="Run checks" pendingLabel="Checking…" variant="outline" size="sm" />

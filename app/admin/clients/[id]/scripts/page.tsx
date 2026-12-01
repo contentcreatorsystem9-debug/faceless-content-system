@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScriptReviewActions } from "@/components/admin/script-review-actions";
 import { ScriptReviewHistory } from "@/components/admin/script-review-history";
 import { getBrand } from "@/lib/brands";
+import { listClientFeedback } from "@/lib/client-feedback-store";
 import { isMockHeygen } from "@/lib/config";
 import { listPosts } from "@/lib/posts";
 import { canOfferRewriteAnyway } from "@/lib/qa/script-override";
@@ -37,6 +38,11 @@ async function ScriptsList({ params }: Pick<PageProps<"/admin/clients/[id]/scrip
   const brand = await getBrand(id);
   if (!brand) notFound();
   const posts = await listPosts(brand.id);
+  // The client's open "change this script" notes, pre-filled for Rewrite with AI.
+  const scriptNotes = new Map<string, string | null>();
+  for (const r of await listClientFeedback(brand.id)) {
+    if (r.status === "open" && r.kind === "script_change" && r.post_id && !scriptNotes.has(r.post_id)) scriptNotes.set(r.post_id, r.message);
+  }
 
   return (
     <Card>
@@ -73,22 +79,12 @@ async function ScriptsList({ params }: Pick<PageProps<"/admin/clients/[id]/scrip
                       <ActionButton action={checkScript.bind(null, script.id)} label="Run checks" pendingLabel="Checking…" variant="outline" size="sm" />
                     ) : null}
                     {script && post.status === "script_review" && script.qa_status === "passed" ? (
-                      <div className="space-y-2">
+                      <div className="w-72">
                         <ScriptReviewActions
                           approve={reviewScriptAction.bind(null, script.id, "approve")}
-                          requestChanges={reviewScriptAction.bind(null, script.id, "changes_requested")}
+                          rewrite={canOfferRewriteAnyway(post) ? rewriteAnyway.bind(null, script.id) : undefined}
+                          clientNote={scriptNotes.get(post.id) ?? null}
                         />
-                        {canOfferRewriteAnyway(post) ? (
-                          <ActionForm
-                            action={rewriteAnyway.bind(null, script.id)}
-                            label="Rewrite script"
-                            pendingLabel="Rewriting…"
-                            textField={{ name: "reason", label: "Why rewrite it?", minLength: 5, maxLength: 300 }}
-                            confirmCheck={{ name: "confirm", label: "I want a new script version." }}
-                            variant="outline"
-                            size="sm"
-                          />
-                        ) : null}
                       </div>
                     ) : null}
                     {post.status === "approved" ? (

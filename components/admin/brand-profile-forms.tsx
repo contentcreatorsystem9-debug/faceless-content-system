@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,7 +38,14 @@ export function WriteProfileButton({
   );
 }
 
-/** Edit the profile and pillars. Saving creates a new version. */
+/** At least this many pillars (the profile check in lib/brand-versions.ts asks for 4 to 6). */
+const MIN_PILLARS = 4;
+type PillarRow = Pillar & { key: number };
+
+/**
+ * Edit the profile text and its pillars (add or remove, 4 to 6). Saving creates a new version,
+ * and the client sees that same version on Your brand.
+ */
 export function ProfileEditForm({
   action,
   profileMd,
@@ -52,34 +59,109 @@ export function ProfileEditForm({
   // After an error, refill with what was typed (React clears the form on submit).
   const values = state.status === "error" && state.values ? state.values : { profile_md: profileMd, pillars };
   return (
-    <form key={state.attempt ?? 0} action={formAction} className="space-y-4">
+    <form key={state.attempt ?? 0} action={formAction} className="space-y-5">
       <div className="space-y-1.5">
-        <Label htmlFor="profile_md">Profile (Markdown)</Label>
-        <Textarea id="profile_md" name="profile_md" defaultValue={values.profile_md} rows={14} />
+        <Label htmlFor="profile_md">Profile text</Label>
+        <p className="text-muted-foreground text-xs">Simple Markdown: ## for a heading, - for a point, **bold**. 200 to 8,000 characters.</p>
+        <Textarea id="profile_md" name="profile_md" defaultValue={values.profile_md} rows={16} className="font-mono text-[13px] leading-6" />
       </div>
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-medium">Pillars (4 to 6)</legend>
-        {Array.from({ length: MAX_PILLARS }, (_, i) => (
-          <div key={i} className="grid gap-2 sm:grid-cols-[12rem_1fr]">
-            <Input
-              aria-label={`Pillar ${i + 1} name`}
-              name={`pillar_name_${i + 1}`}
-              defaultValue={values.pillars[i]?.name}
-              placeholder={`Pillar ${i + 1}${i >= 4 ? " (optional)" : ""}`}
-            />
-            <Input
-              aria-label={`Pillar ${i + 1} description`}
-              name={`pillar_description_${i + 1}`}
-              defaultValue={values.pillars[i]?.description}
-              placeholder="What posts in this pillar cover"
-            />
-          </div>
-        ))}
-      </fieldset>
+      <PillarRows initial={values.pillars} />
       <Status state={state} />
-      <Button type="submit" variant="outline" disabled={pending}>
-        {pending ? "Saving…" : "Save as new version"}
+      <Button type="submit" disabled={pending}>
+        {pending ? "Saving…" : "Save profile"}
       </Button>
     </form>
   );
+}
+
+/**
+ * The pillars as boxes: each saved pillar is a card (Edit / Remove). "+ Add pillar" makes a new
+ * box to fill in (no empty fields lying around). Posted as pillar_name_n / pillar_description_n.
+ */
+function PillarRows({ initial }: { initial: Pillar[] }) {
+  const [rows, setRows] = useState<(PillarRow & { editing: boolean })[]>(() =>
+    initial.slice(0, MAX_PILLARS).map((p, i) => ({ ...p, key: i, editing: !pillarReady(p) })),
+  );
+  const [nextKey, setNextKey] = useState(initial.length);
+  const change = (key: number, patch: Partial<PillarRow & { editing: boolean }>) =>
+    setRows((all) => all.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  const remove = (key: number) => setRows((all) => all.filter((row) => row.key !== key));
+  const tooFew = rows.length < MIN_PILLARS;
+
+  return (
+    <fieldset className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <legend className="text-sm font-medium">Content pillars ({rows.length} of {MAX_PILLARS})</legend>
+        <p className={tooFew ? "text-xs font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground text-xs"}>
+          {tooFew ? `Add ${MIN_PILLARS - rows.length} more: a profile needs ${MIN_PILLARS} to ${MAX_PILLARS}.` : `${MIN_PILLARS} to ${MAX_PILLARS} pillars.`}
+        </p>
+      </div>
+      {rows.length === 0 ? <p className="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-sm">No pillars yet. Press + Add pillar.</p> : null}
+      <ol className="grid gap-3 md:grid-cols-2">
+        {rows.map((row, i) => (
+          <li key={row.key} className="bg-muted/20 flex flex-col rounded-xl border p-3">
+            {/* What is saved, whether the box is open or closed. */}
+            <input type="hidden" name={`pillar_name_${i + 1}`} value={row.name} />
+            <input type="hidden" name={`pillar_description_${i + 1}`} value={row.description} />
+            {row.editing ? (
+              <div className="space-y-2">
+                <p className="text-muted-foreground text-xs font-medium">Pillar {i + 1}</p>
+                <Input aria-label={`Pillar ${i + 1} name`} value={row.name} maxLength={60} autoFocus onChange={(e) => change(row.key, { name: e.target.value })} placeholder="Name, e.g. Fever myths" />
+                <Textarea
+                  aria-label={`Pillar ${i + 1} description`}
+                  value={row.description}
+                  rows={2}
+                  maxLength={300}
+                  onChange={(e) => change(row.key, { description: e.target.value })}
+                  placeholder="What posts in this pillar cover"
+                />
+                {!pillarReady(row) && (row.name || row.description) ? (
+                  <p className="text-muted-foreground text-xs">A name (2+ letters) and a description (10+ letters).</p>
+                ) : null}
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" disabled={!pillarReady(row)} onClick={() => change(row.key, { editing: false })}>
+                    Done
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => (pillarReady(row) ? change(row.key, { editing: false }) : remove(row.key))}>
+                    {pillarReady(row) ? "Close" : "Cancel"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="font-medium">{row.name}</p>
+                <p className="text-muted-foreground mt-1 flex-1 text-sm">{row.description}</p>
+                <div className="mt-3 flex gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => change(row.key, { editing: true })}>
+                    Edit
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" className="text-destructive" onClick={() => remove(row.key)}>
+                    Remove
+                  </Button>
+                </div>
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={rows.length >= MAX_PILLARS}
+        title={rows.length >= MAX_PILLARS ? `At most ${MAX_PILLARS} pillars` : undefined}
+        onClick={() => {
+          setRows((all) => [...all, { name: "", description: "", key: nextKey, editing: true }]);
+          setNextKey((k) => k + 1);
+        }}
+      >
+        + Add pillar
+      </Button>
+    </fieldset>
+  );
+}
+
+/** Same rule as the save check (lib/brand-versions.ts profileProblem). */
+function pillarReady(p: Pillar): boolean {
+  return p.name.trim().length >= 2 && p.description.trim().length >= 10;
 }

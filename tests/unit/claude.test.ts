@@ -56,6 +56,7 @@ const INPUTS: { [K in ClaudeTaskName]: unknown } = {
   script_qa: { script: SCRIPT, max_seconds: 45 },
   script_rewrite: { script: SCRIPT, issues: [{ code: "hook", detail: "Hook is too long" }], max_seconds: 45, words_per_second: 2.4 },
   pronunciation_suggest: { words: ["Ayesha", "Gulberg"] },
+  client_email_line: { client_name: "Dr. Ayesha Clinic", subject: "Your content plan is ready", message: ["Your content plan is ready."] },
   key_term_check: { language: "en", terms: [{ written: "Ayesha", heard: "asia" }] },
   clip_face_check: { clip_name: "consent-good.mp4", frame_count: 6 },
   visual_qa: {

@@ -1,8 +1,10 @@
 import "server-only";
 import { readEnv } from "@/lib/config";
+import { testBannerHtml } from "@/lib/email-template";
 import { PlainError } from "@/lib/plain-error";
 
-export type OutgoingEmail = { to: string; subject: string; body: string };
+/** `body` is the plain text version (always sent); `html` the designed one (lib/email-template.ts). */
+export type OutgoingEmail = { to: string; subject: string; body: string; html?: string };
 
 /**
  * Test switch: EMAIL_TEST_TO=<one inbox>. Every email (to clients, admins, invites, login links)
@@ -22,10 +24,11 @@ export function routeEmail(email: OutgoingEmail, testInbox: string | null): Outg
     to: testInbox,
     subject: `[TEST → ${email.to}] ${email.subject}`,
     body: `(Test mode: this email was meant for ${email.to}.)\n\n${email.body}`,
+    ...(email.html ? { html: testBannerHtml(email.html, email.to) } : {}),
   };
 }
 
-/** Sends a plain-text operational email through Resend. Never expose the API key in errors. */
+/** Sends an email through Resend (designed HTML when given, always with the plain text). Never expose the API key in errors. */
 export async function sendResendEmail(input: OutgoingEmail): Promise<void> {
   const apiKey = readEnv("RESEND_API_KEY");
   const from = readEnv("EMAIL_FROM");
@@ -36,7 +39,7 @@ export async function sendResendEmail(input: OutgoingEmail): Promise<void> {
     response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.body }),
+      body: JSON.stringify({ from, to: [email.to], subject: email.subject, text: email.body, ...(email.html ? { html: email.html } : {}) }),
       signal: AbortSignal.timeout(30_000),
     });
   } catch (error) {

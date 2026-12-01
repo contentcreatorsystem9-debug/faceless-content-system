@@ -79,3 +79,42 @@ export function feedbackLabel(kind: ClientFeedbackKind): string {
   };
   return labels[kind];
 }
+
+/** A request as the Requests tab shows it: with its post title and when the client was emailed. */
+export type ClientRequestRow = ClientFeedbackRow & { notified_at: string | null; post_title: string | null };
+
+/**
+ * Every request and approval of one client, newest first, for Admin → client → Requests.
+ * `notifiedReady` is false while migration 20261201030000 (notified_at) is not pushed yet: the
+ * list still loads, and the page asks for the SQL instead of offering Email client.
+ */
+export async function listClientRequests(brandId: string): Promise<{ rows: ClientRequestRow[]; notifiedReady: boolean }> {
+  const db = createAdminClient();
+  const query = (columns: string) =>
+    db.from("client_feedback").select(`${columns}, posts(title)`).eq("brand_id", brandId).order("created_at", { ascending: false }).limit(100);
+  let notifiedReady = true;
+  let { data, error } = await query(`${COLUMNS}, notified_at`);
+  if (error && /notified_at/.test(error.message)) {
+    notifiedReady = false;
+    ({ data, error } = await query(COLUMNS));
+  }
+  if (error) throw new Error(`Could not load client requests: ${error.message}`);
+  type Raw = ClientFeedbackRow & { notified_at?: string | null; posts: { title: string } | { title: string }[] | null };
+  const rows = ((data ?? []) as unknown as Raw[]).map(({ posts, ...row }) => ({
+    ...row,
+    notified_at: row.notified_at ?? null,
+    post_title: (Array.isArray(posts) ? posts[0]?.title : posts?.title) ?? null,
+  }));
+  return { rows, notifiedReady };
+}
+
+/** Records that the client was emailed about these requests (never throws: only logged). */
+export async function markRequestsNotified(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    const { error } = await createAdminClient().from("client_feedback").update({ notified_at: new Date().toISOString() }).in("id", ids);
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    console.error("[admin] could not record the request email:", error instanceof Error ? error.message : error);
+  }
+}

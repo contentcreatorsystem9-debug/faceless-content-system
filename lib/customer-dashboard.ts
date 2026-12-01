@@ -43,6 +43,8 @@ export type CustomerWorkspace = {
   videos: CustomerVideo[];
   reviewedVideoIds: string[];
   consent: { admin_status: string; heygen_consent_status: string | null } | null;
+  /** Change requests the team has not resolved yet (plan_change / script_change per post). */
+  openRequests: { post_id: string | null; kind: string }[];
   preview: boolean;
 };
 
@@ -63,24 +65,33 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
   const brandRecord = brandResult.data as (NonNullable<CustomerWorkspace["brand"]> & { owner_id: string }) | null;
   const profileResult = await db.from("profiles").select("plan, full_name").eq("id", brandRecord?.owner_id ?? user.id).maybeSingle();
   if (profileResult.error) throw new Error(`Could not load your profile: ${profileResult.error.message}`);
-  if (!brandRecord) return { user, profile: profileResult.data, brand: null, posts: [], videos: [], reviewedVideoIds: [], consent: null, preview };
+  if (!brandRecord) return { user, profile: profileResult.data, brand: null, posts: [], videos: [], reviewedVideoIds: [], consent: null, openRequests: [], preview };
   const { owner_id: _ownerId, ...brand } = brandRecord;
 
-  const [postsResult, videosResult, consentResult, reviewedResult] = await Promise.all([
+  const [postsResult, videosResult, consentResult, reviewedResult, requestsResult] = await Promise.all([
     db.from("posts").select("id, scheduled_for, pillar, title, status, plan_approved_at, scripts(id, version, display_text)").eq("brand_id", brand.id).order("scheduled_for", { ascending: true }).limit(120),
     // These are the customer-granted columns only. Storage paths stay server-only;
     // the signed URL route verifies ownership before reading final_path.
-    db.from("videos").select("id, post_id, status, duration_s, customer_approved_at, created_at").eq("brand_id", brand.id).eq("kind", "post").order("created_at", { ascending: false }).limit(100),
+    // Customers may not read (or filter on) videos.kind: their row policy already hides likeness
+    // tests. Only the admin preview (secret key, sees every row) filters on kind itself.
+    (preview
+      ? db.from("videos").select("id, post_id, status, duration_s, customer_approved_at, created_at").eq("brand_id", brand.id).eq("kind", "post")
+      : db.from("videos").select("id, post_id, status, duration_s, customer_approved_at, created_at").eq("brand_id", brand.id)
+    ).order("created_at", { ascending: false }).limit(100),
     db.from("consents").select("admin_status, heygen_consent_status").eq("brand_id", brand.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     // The emergency preview bypass has no Supabase auth session, so an RPC
     // granted only to authenticated would correctly reject it. Keep the
     // preview shell usable; real customer sessions load the review IDs.
     preview ? Promise.resolve({ data: [], error: null }) : db.rpc("customer_reviewed_video_ids"),
+    // client_feedback is server only (customers cannot read it): read just the open requests of
+    // THIS brand, which the query above already proved is the viewer's own (or the admin preview's).
+    createAdminClient().from("client_feedback").select("post_id, kind").eq("brand_id", brand.id).eq("status", "open"),
   ]);
   if (postsResult.error) throw new Error(`Could not load your content plan: ${postsResult.error.message}`);
   if (videosResult.error) throw new Error(`Could not load your videos: ${videosResult.error.message}`);
   if (consentResult.error) throw new Error(`Could not load your consent status: ${consentResult.error.message}`);
   if (reviewedResult.error) throw new Error(`Could not load your review status: ${reviewedResult.error.message}`);
+  if (requestsResult.error) throw new Error(`Could not load your requests: ${requestsResult.error.message}`);
 
   return {
     user,
@@ -93,6 +104,7 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
     })),
     reviewedVideoIds: ((reviewedResult.data ?? []) as Array<{ video_id: string }>).map((row) => row.video_id),
     consent: consentResult.data,
+    openRequests: (requestsResult.data ?? []) as { post_id: string | null; kind: string }[],
     preview,
   };
 }
@@ -101,25 +113,55 @@ export function latestCustomerScript(post: CustomerPost): CustomerPost["scripts"
   return [...post.scripts].sort((a, b) => b.version - a.version)[0] ?? null;
 }
 
+/**
+ * What the client reads for a post or video status, one step at a time (1 Dec e2e test: "Being
+ * made" showed right after approving a script, before any video had started).
+ */
+const CUSTOMER_STEPS: Record<string, { label: string; tone: StatusTone }> = {
+  planned: { label: "Planned", tone: "muted" },
+  scripting: { label: "Script being written", tone: "muted" },
+  script_review: { label: "Script ready for you", tone: "action" },
+  needs_you: { label: "Needs your attention", tone: "action" },
+  approved: { label: "Script approved · video next", tone: "progress" },
+  queued: { label: "Video in line", tone: "progress" },
+  rendering: { label: "Video being made", tone: "progress" },
+  rendered: { label: "Video being made", tone: "progress" },
+  audio_qa: { label: "Quality check", tone: "check" },
+  editing: { label: "Being edited", tone: "check" },
+  final_qa: { label: "Quality check", tone: "check" },
+  team_review: { label: "Final quality check", tone: "check" },
+  ready: { label: "Ready to watch", tone: "done" },
+  posted: { label: "Posted", tone: "done" },
+  delivered: { label: "Delivered", tone: "done" },
+  skipped: { label: "Skipped", tone: "muted" },
+  failed: { label: "Being fixed", tone: "check" },
+  problem: { label: "Being fixed", tone: "check" },
+};
+
+export type StatusTone = "muted" | "action" | "progress" | "check" | "done";
+
 export function customerStatus(status: string): string {
-  const labels: Record<string, string> = {
-    planned: "Planned",
-    scripting: "Being prepared",
-    script_review: "Needs your review",
-    approved: "Being made",
-    rendering: "Being made",
-    audio_qa: "Quality check",
-    editing: "Quality check",
-    final_qa: "Quality check",
-    team_review: "Quality check",
-    needs_you: "Needs your attention",
-    ready: "Ready to download",
-    skipped: "Skipped",
-    posted: "Posted",
-    delivered: "Delivered",
-    failed: "Needs attention",
-  };
-  return labels[status] ?? "In progress";
+  return CUSTOMER_STEPS[status]?.label ?? "In progress";
+}
+
+/** Pill colours per step: grey planned, accent when it is the client's turn, blue while made, amber in checks, green done. */
+export function customerStatusClass(status: string): string {
+  const tone = CUSTOMER_STEPS[status]?.tone ?? "muted";
+  return {
+    muted: "border-border text-muted-foreground",
+    action: "border-primary/40 bg-primary/10 text-primary font-medium",
+    progress: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-200",
+    check: "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+    done: "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+  }[tone];
+}
+
+/** Post statuses after the script was approved (by the client or the team): the topic is settled too. */
+export const AFTER_SCRIPT_APPROVAL = ["approved", "rendering", "audio_qa", "editing", "final_qa", "team_review", "ready", "posted", "delivered"];
+
+/** The client approved this topic: on the plan, or by approving its script later. */
+export function topicApproved(post: Pick<CustomerPost, "plan_approved_at" | "status">): boolean {
+  return Boolean(post.plan_approved_at) || AFTER_SCRIPT_APPROVAL.includes(post.status);
 }
 
 /** Audit fix 29/31: what the client sees for one of their videos. */
@@ -137,4 +179,9 @@ export function planFullyApproved(posts: Pick<CustomerPost, "status" | "plan_app
 
 export function dateLabel(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
+}
+
+/** True when the client asked for a change of this kind on this post and the team has not resolved it yet. */
+export function hasOpenRequest(requests: { post_id: string | null; kind: string }[], postId: string, kind: "plan_change" | "script_change"): boolean {
+  return requests.some((r) => r.post_id === postId && r.kind === kind);
 }

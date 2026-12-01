@@ -324,6 +324,11 @@ export function mockRespell(word: string): string {
   return lower.match(/.{1,2}/g)?.join("-") ?? lower;
 }
 
+/** Sample personal line for a client email (mock mode). Plain, warm, no facts or promises. */
+export function mockEmailLine(input: { client_name: string; subject: string }): { line: string } {
+  return { line: `Thanks for building this with us, ${input.client_name}. We think you will like what is waiting for you.` };
+}
+
 export function mockPronunciation(input: { words: string[] }): PronunciationOutput {
   return { suggestions: input.words.map((written) => ({ written, say_as: mockRespell(written) })) };
 }

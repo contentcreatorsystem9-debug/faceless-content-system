@@ -4,6 +4,8 @@ import { CheckCircle2, Clock3, FileText, Sparkles } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClientFeedbackForm } from "@/components/customer/client-feedback-form";
 import { BrandForm } from "@/components/onboarding/brand-form";
+import { BrandSentToast } from "@/components/customer/brand-sent-toast";
+import { ProfileText } from "@/components/profile-text";
 import { brandStep, getClientBrand, type ClientBrand } from "@/lib/customer-onboarding";
 import { submitClientBrandAction } from "./actions";
 
@@ -13,9 +15,15 @@ export const metadata: Metadata = { title: "Your brand · Creator Tool" };
 // profile the team sent (Approve, or Ask for a change with a note).
 export default function BrandPage() {
   return (
-    <Suspense fallback={<p className="text-muted-foreground text-sm">Loading your brand…</p>}>
-      <BrandContent />
-    </Suspense>
+    <>
+      <Suspense fallback={<p className="text-muted-foreground text-sm">Loading your brand…</p>}>
+        <BrandContent />
+      </Suspense>
+      {/* After "Send to the team": a pop-up the client sees wherever the page is scrolled. */}
+      <Suspense fallback={null}>
+        <BrandSentToast />
+      </Suspense>
+    </>
   );
 }
 
@@ -40,7 +48,7 @@ async function BrandContent() {
       <div>
         <p className="text-primary text-xs font-semibold tracking-[0.18em] uppercase">Your brand</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">{brand.name}</h1>
-        <p className="text-muted-foreground mt-2 max-w-xl text-sm">{intro(step)}</p>
+        <StatusBanner step={step} />
       </div>
       <Steps step={step} />
       {step === "form" || step === "waiting_profile" ? (
@@ -64,6 +72,23 @@ async function BrandContent() {
           <CardContent className="text-muted-foreground px-6 py-10 text-center text-sm">Your team is preparing your brand profile. You will get an email when it is ready to review.</CardContent>
         </Card>
       ) : null}
+    </div>
+  );
+}
+
+/** Where the client is, as a coloured banner: green when approved, blue while waiting, accent when it is their turn. */
+function StatusBanner({ step }: { step: ReturnType<typeof brandStep> }) {
+  const tone =
+    step === "approved"
+      ? { box: "border-emerald-500/40 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-50", icon: CheckCircle2, iconClass: "text-emerald-600 dark:text-emerald-400" }
+      : step === "waiting_profile" || step === "none"
+        ? { box: "border-sky-500/30 bg-sky-50 text-sky-950 dark:bg-sky-950/50 dark:text-sky-50", icon: Clock3, iconClass: "text-sky-600 dark:text-sky-400" }
+        : { box: "border-primary/40 bg-primary/10 text-foreground", icon: Sparkles, iconClass: "text-primary" };
+  const Icon = tone.icon;
+  return (
+    <div role="status" className={`mt-3 flex max-w-2xl items-start gap-3 rounded-xl border px-4 py-3 text-sm ${tone.box}`}>
+      <Icon className={`mt-0.5 size-5 shrink-0 ${tone.iconClass}`} />
+      <p className="font-medium">{intro(step)}</p>
     </div>
   );
 }
@@ -122,7 +147,9 @@ function ProfileCard({ brand, approved, preview }: { brand: ClientBrand; approve
         </p>
       </CardHeader>
       <CardContent className="space-y-5 pt-5">
-        <div className="rounded-xl border border-white/10 bg-black/10 p-4 text-sm leading-7 whitespace-pre-wrap">{brand.profile_md ?? "Your profile text is being prepared."}</div>
+        <div className="space-y-3 rounded-xl border border-white/10 bg-black/[0.03] p-5 text-sm leading-7 dark:bg-white/[0.03]">
+          {brand.profile_md ? <ProfileText markdown={brand.profile_md} /> : <p>Your profile text is being prepared.</p>}
+        </div>
         {brand.pillars.length > 0 ? (
           <div>
             <p className="text-sm font-medium">Your content pillars</p>

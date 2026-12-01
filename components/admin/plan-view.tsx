@@ -43,10 +43,13 @@ export function PlanList({
   posts,
   timezone,
   actions,
+  requests,
 }: {
   posts: PostWithScript[];
   timezone: string;
   actions?: (post: PostWithScript) => ReactNode;
+  /** The client's open change note per post id (null = none), shown under the topic. */
+  requests?: Record<string, string | null>;
 }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-white/10">
@@ -57,7 +60,7 @@ export function PlanList({
             <th className="px-4 py-3 font-medium">Topic</th>
             <th className="px-4 py-3 font-medium">Pillar</th>
             <th className="px-4 py-3 font-medium">Status</th>
-            <th className="px-4 py-3 text-right font-medium">Action</th>
+            <th className="px-4 py-3 text-left font-medium">Action</th>
           </tr>
         </thead>
         <tbody className="divide-border divide-y">
@@ -74,6 +77,9 @@ export function PlanList({
                 <td className="max-w-sm px-4 py-4">
                   <p className="font-medium">{post.title}</p>
                   {post.plan_approved_at ? <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">Client approved this topic</p> : null}
+                  {requests?.[post.id] ? (
+                    <p className="mt-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-900 dark:text-amber-100">Client asked: “{requests[post.id]}”</p>
+                  ) : null}
                   {post.hook ? <p className="text-muted-foreground mt-1 line-clamp-2 text-xs">“{post.hook}”</p> : null}
                   {script ? (
                     <details className="mt-2 text-xs">
@@ -97,9 +103,11 @@ export function PlanList({
                 </td>
                 <td className="px-4 py-4">{post.pillar ?? "—"}</td>
                 <td className="px-4 py-4">
-                  <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{status}</span>
+                  <span className="whitespace-nowrap rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{status}</span>
                 </td>
-                <td className="px-4 py-4 text-right">{actions?.(post) ?? <span className="text-muted-foreground text-xs">—</span>}</td>
+                <td className="px-4 py-4">
+                  <div className="w-64 text-left">{actions?.(post) ?? <span className="text-muted-foreground text-xs">—</span>}</div>
+                </td>
               </tr>
             );
           })}

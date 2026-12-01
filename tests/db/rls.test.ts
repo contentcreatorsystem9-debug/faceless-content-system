@@ -828,6 +828,19 @@ describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
     expect(fb.rows.map((r) => r.status)).toEqual(["open"]);
   });
 
+  it("the client dashboard's exact video query works for a customer; filtering on kind is refused (found in the 1 Dec e2e test)", async () => {
+    await asUser(USER_A, async () => {
+      // lib/customer-dashboard.ts (customer branch): no kind filter, the row policy hides likeness tests.
+      const ok = await db.query<{ id: string }>(
+        "select id, post_id, status, duration_s, customer_approved_at, created_at from public.videos where brand_id = $1 order by created_at desc limit 100",
+        [BRAND_A],
+      );
+      expect(ok.rows.length).toBeGreaterThan(0);
+      // Filtering on a column the customer may not read is refused, like reading it.
+      await expect(db.query("select id from public.videos where brand_id = $1 and kind = 'post'", [BRAND_A])).rejects.toThrow(/permission denied/);
+    });
+  });
+
   it("29: Approve stamps customer_approved_at, which the client can read; another client cannot approve it", async () => {
     await asUser(USER_B, async () => {
       expect(await review(VIDEO_A, "approve")).toBe("not_allowed");
@@ -906,6 +919,19 @@ describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
         "update public.client_feedback set status = 'resolved', resolved_at = now(), resolved_by = 'boss@example.com' where kind = 'video_redo' and status = 'open' returning id",
       );
       expect(done.rows).toHaveLength(1);
+    });
+  });
+
+  it("Requests tab: notified_at is server only; the server records the Email client once", async () => {
+    await asUser(USER_A, async () => {
+      await expect(db.query("select notified_at from public.client_feedback")).rejects.toThrow(/permission denied/);
+      await expect(db.exec("update public.client_feedback set notified_at = now()")).rejects.toThrow(/permission denied/);
+    });
+    await asRole("service_role", null, async () => {
+      const claim = "update public.client_feedback set notified_at = now() where kind = 'video_redo' and status = 'resolved' and notified_at is null returning id";
+      expect((await db.query(claim)).rows).toHaveLength(1);
+      // A second press finds nothing left to claim: one email per request.
+      expect((await db.query(claim)).rows).toHaveLength(0);
     });
   });
 

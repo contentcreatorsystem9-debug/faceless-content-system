@@ -8,6 +8,8 @@ import {
   brandProfileOutput,
   clipFaceInput,
   clipFaceOutput,
+  emailLineInput,
+  emailLineOutput,
   keyTermInput,
   keyTermOutput,
   planInput,
@@ -29,6 +31,7 @@ import {
   mockScript,
   mockScriptQa,
   mockScriptRewrite,
+  mockEmailLine,
   type MockScenario,
 } from "@/lib/claude-mocks";
 import { splitSamples } from "@/lib/brand-input";
@@ -156,6 +159,17 @@ export const CLAUDE_TASKS = {
     output: pronunciationOutput,
     stream: false,
     timeoutMs: 60_000,
+  },
+  /** Client emails: one warm personal sentence above the message (lib/email-personal-line.ts). */
+  client_email_line: {
+    model: "fast",
+    effort: "low",
+    maxTokens: 1_000,
+    prompt: "client-email-line.md",
+    input: emailLineInput,
+    output: emailLineOutput,
+    stream: false,
+    timeoutMs: 20_000,
   },
   /** Gate 3 (p5-a2): a key term heard differently: same sound or a real mispronunciation? */
   key_term_check: {
@@ -660,6 +674,8 @@ function mockAnswer(task: ClaudeTaskName, brand: ClaudeBrand, input: unknown, sc
       return mockPronunciation(pronunciationInput.parse(input));
     case "key_term_check":
       return mockKeyTermCheck(keyTermInput.parse(input));
+    case "client_email_line":
+      return mockEmailLine(emailLineInput.parse(input));
     case "clip_face_check":
       return mockClipFaceCheck(clipFaceInput.parse(input));
     case "visual_qa":

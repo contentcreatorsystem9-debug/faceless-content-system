@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Bell, Command, Plus, Sparkles } from "lucide-react";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { ThemeToggle } from "@/components/admin/theme-toggle";
+import { SidebarToggle } from "@/components/sidebar-toggle";
 import { SignOutButton } from "@/components/sign-out-button";
 import { isLocalAuthBypassEnabled, isMockAllowedInProduction, mocksOnInProduction } from "@/lib/config";
 import { emailTestInbox } from "@/lib/resend";
@@ -16,22 +17,22 @@ export const metadata: Metadata = {
 // and, as a first quick check, in proxy.ts.
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
-    <div className="admin-shell flex min-h-screen flex-1 flex-col md:flex-row">
-      <aside className="admin-sidebar border-border w-full shrink-0 border-b md:sticky md:top-0 md:flex md:h-screen md:w-64 md:flex-col md:border-r md:border-b-0">
-        <div className="flex items-center justify-between px-5 py-5 md:px-6">
-          <Link href="/admin" className="flex items-center gap-3">
+    <div className="admin-shell admin-layout flex min-h-screen flex-1 flex-col md:flex-row">
+      <aside className="admin-sidebar sidebar-panel border-border w-full shrink-0 border-b md:sticky md:top-0 md:flex md:h-screen md:w-64 md:flex-col md:border-r md:border-b-0">
+        <div className="sidebar-row flex items-center justify-between px-5 py-5 md:px-6">
+          <Link href="/admin" className="flex items-center gap-3" title="Creator Tool">
             <span className="flex size-9 items-center justify-center rounded-xl bg-primary/20 text-primary">
               <Sparkles className="size-4" />
             </span>
-            <span>
+            <span className="sidebar-label">
               <span className="block text-sm font-semibold tracking-tight">Creator Tool</span>
               <span className="text-muted-foreground block text-[10px] tracking-[0.16em] uppercase">Content OS</span>
             </span>
           </Link>
-          <span className="text-muted-foreground hidden text-xs md:block">⌘K</span>
+          <span className="sidebar-extra text-muted-foreground hidden text-xs md:block">⌘K</span>
         </div>
         <AdminNav />
-        <div className="mt-auto hidden border-t border-white/10 p-4 md:block">
+        <div className="sidebar-extra mt-auto hidden border-t border-white/10 p-4 md:block">
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
             <div className="flex items-center gap-3">
               <span className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">AD</span>
@@ -47,7 +48,8 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
 
       <div className="min-w-0 flex-1">
         <header className="admin-topbar border-border sticky top-0 z-10 border-b px-4 py-3 backdrop-blur-xl md:px-8">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-2 sm:gap-4">
+            <SidebarToggle />
             <div className="relative hidden max-w-md flex-1 md:block">
               <Command className="text-muted-foreground absolute left-3 top-1/2 size-4 -translate-y-1/2" />
               <input readOnly placeholder="Search clients, scripts, videos..." className="admin-search h-10 w-full rounded-xl border bg-white/[0.04] pl-10 pr-4 text-sm outline-none placeholder:text-muted-foreground/70" />

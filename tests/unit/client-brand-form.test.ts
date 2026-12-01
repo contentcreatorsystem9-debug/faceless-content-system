@@ -86,7 +86,7 @@ beforeEach(() => {
 
 describe("client brand form", () => {
   it("saves the answers on the client's OWN brand, keeps autopilot, drafts a profile, emails the team", async () => {
-    await expect(submitClientBrandAction(idle, goodForm())).rejects.toThrow("REDIRECT /dashboard/brand?sent=1");
+    await expect(submitClientBrandAction(idle, goodForm())).rejects.toThrow("REDIRECT /dashboard/brand?sent=first");
     expect(selects[0]).toContainEqual(["owner_id", "client-1"]);
     expect(updates).toHaveLength(1);
     expect(updates[0].filters).toEqual([["id", "brand-1"], ["owner_id", "client-1"]]);
@@ -97,6 +97,12 @@ describe("client brand form", () => {
     expect(updates[0].payload).not.toHaveProperty("is_managed");
     expect(saveBrandVersion).toHaveBeenCalledTimes(1);
     expect(notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ kind: "admin_notice", brandId: "brand-1" }));
+  });
+
+  it("sending again (answers already sent) says 'updated' so the client sees the right pop-up", async () => {
+    brandRow = { id: "brand-1", name: "X", profile_approved_at: null, client_form_submitted_at: "2026-12-01T10:00:00Z" };
+    await expect(submitClientBrandAction(idle, goodForm())).rejects.toThrow("REDIRECT /dashboard/brand?sent=updated");
+    expect(notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ subject: "Brand form updated: Dr. Ali Raza Clinic" }));
   });
 
   it("a profile draft that fails still saves the answers and tells the team to press Write profile", async () => {

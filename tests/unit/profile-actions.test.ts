@@ -135,7 +135,9 @@ describe("Save profile edit", () => {
 
   it("saves the edit as a new version", async () => {
     const state = await saveProfileEdit(BRAND_ID, idle, form(5));
-    expect(state).toMatchObject({ status: "ok", message: "Profile version 2 saved." });
+    expect(state).toMatchObject({ status: "ok" });
+    // The same saved version is what the client reads on Your brand.
+    expect(state.message).toContain("Saved as version 2. The client now sees this version");
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_brand_id: BRAND_ID, p_source: "edited" });
     expect((rpc.mock.calls[0][1].p_pillars as unknown[]).length).toBe(5);
   });

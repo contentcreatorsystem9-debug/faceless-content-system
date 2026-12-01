@@ -27,6 +27,9 @@ import { createScriptReviewStore } from "@/lib/qa/script-review-store";
 import { createQaStore } from "@/lib/qa/store";
 import { maxSecondsFor, writeScriptForPost } from "@/lib/scripts";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { notifyClient } from "@/lib/admin-notify";
+import { markRequestsNotified } from "@/lib/client-feedback-store";
+import { z } from "zod";
 
 const NOT_FOUND = { status: "error", message: "Client not found." } as const satisfies ActionState;
 
@@ -38,7 +41,7 @@ export async function generateBrandProfile(brandId: string, _prev: ProfileAction
     if (!brand) return NOT_FOUND;
     const profile = await runClaudeTask("brand_profile", { brand, input: {} });
     const version = await saveBrandVersion(createAdminClient(), brand.id, profile, "generated");
-    revalidatePath(`/admin/clients/${brand.id}`);
+    revalidateProfile(brand.id);
     return { status: "ok", message: `Profile version ${version} saved.` };
   } catch (error) {
     logAdminError("[admin] write profile failed", { brandId }, error);
@@ -248,6 +251,18 @@ export async function rewriteAnyway(scriptId: string, _prev: ActionState, formDa
       run: runClaudeTask,
       store: createQaStore(),
     });
+    // The client's open "change this script" notes for this post are now handled; when the new
+    // version is waiting for them, they hear about it (a failing check goes to the team first).
+    const closed = await resolveClientRequests(post.id, "script_change", admin.email || "unknown admin");
+    if (closed.length > 0 && checks.outcome === "script_review") {
+      const emailed = await notifyClient({
+        brandId: brand.id,
+        subject: "Your script has been updated",
+        lines: [`We rewrote "${post.title}" with your note.`, "Please read the new version, then approve it or tell us what else to change."],
+        path: "/dashboard/scripts",
+      });
+      if (emailed) await markRequestsNotified(closed);
+    }
     revalidatePath(`/admin/clients/${brand.id}`);
     return { status: "ok", message: `Rewritten (version ${checks.script.version}). ${CHECK_OUTCOME[checks.outcome]}` };
   } catch (error) {
@@ -269,7 +284,7 @@ export async function saveProfileEdit(
   prev: ProfileActionState,
   formData: FormData,
 ): Promise<ProfileActionState> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const values = profileFromFormData(formData);
   const attempt = (prev.attempt ?? 0) + 1;
 
@@ -280,8 +295,12 @@ export async function saveProfileEdit(
     const brand = await getBrand(brandId);
     if (!brand) return NOT_FOUND;
     const version = await saveBrandVersion(createAdminClient(), brand.id, values, "edited");
-    revalidatePath(`/admin/clients/${brand.id}`);
-    return { status: "ok", message: `Profile version ${version} saved.` };
+    // The client's open "change my profile" notes are now handled. They hear about it when the
+    // team presses Send profile to client (or Email client on the Requests tab).
+    const closed = await resolveProfileRequests(brand.id, admin.email || "unknown admin");
+    revalidateProfile(brand.id);
+    const told = closed > 0 ? " The client's change request is marked done: press Send profile to client to tell them." : "";
+    return { status: "ok", message: `Saved as version ${version}. The client now sees this version on Your brand.${told}` };
   } catch (error) {
     logAdminError("[admin] save profile failed", { brandId }, error);
     return {
@@ -290,5 +309,109 @@ export async function saveProfileEdit(
       values,
       attempt,
     };
+  }
+}
+
+/** The pages that show the profile: the client overview, its Profile tab and the client's Your brand. */
+function revalidateProfile(brandId: string) {
+  revalidatePath(`/admin/clients/${brandId}`);
+  revalidatePath(`/admin/clients/${brandId}/profile`);
+  revalidatePath(`/admin/clients/${brandId}/requests`);
+  revalidatePath("/dashboard/brand");
+}
+
+/** Marks the client's open profile change requests as done; returns how many (never throws). */
+async function resolveProfileRequests(brandId: string, adminEmail: string): Promise<number> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("client_feedback")
+      .update({ status: "resolved", resolved_at: new Date().toISOString(), resolved_by: adminEmail })
+      .eq("brand_id", brandId)
+      .eq("kind", "profile_change")
+      .eq("status", "open")
+      .select("id");
+    if (error) throw error;
+    return data?.length ?? 0;
+  } catch (error) {
+    logAdminError("[admin] could not resolve profile requests", { brandId }, error);
+    return 0;
+  }
+}
+
+/**
+ * Marks the client's open requests of one kind on one post as done. Returns the ids it closed
+ * (none when there were none, or on a failure, which is only logged: the main change is saved).
+ */
+async function resolveClientRequests(postId: string, kind: "plan_change" | "script_change", adminEmail: string): Promise<string[]> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("client_feedback")
+      .update({ status: "resolved", resolved_at: new Date().toISOString(), resolved_by: adminEmail })
+      .eq("post_id", postId)
+      .eq("kind", kind)
+      .eq("status", "open")
+      .select("id");
+    if (error) throw error;
+    return (data ?? []).map((row) => row.id as string);
+  } catch (error) {
+    logAdminError("[admin] could not resolve client requests", { postId, kind }, error);
+    return [];
+  }
+}
+
+/** Post statuses in which the admin may still change the topic (no video started yet). */
+const TOPIC_EDITABLE = ["planned", "scripting", "script_review", "needs_you"];
+
+const topicInput = z.object({
+  postId: z.string().uuid(),
+  title: z.string().trim().min(3, "The topic needs at least 3 characters.").max(120, "The topic is too long (120 characters at most)."),
+  hook: z.string().trim().max(300, "The opening line is too long (300 characters at most)."),
+});
+
+/**
+ * Admin → content plan → "Edit topic": changes a planned post's title and opening line before its
+ * script is written (afterwards the script would no longer match). The client's open topic request
+ * for that post is marked done; the client then sees the new topic and can approve it.
+ */
+export async function editTopicAction(postId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const input = topicInput.safeParse({ postId, title: formData.get("title") ?? "", hook: formData.get("hook") ?? "" });
+  if (!input.success) return { status: "error", message: input.error.issues[0]?.message ?? "Check the topic." };
+  try {
+    const db = createAdminClient();
+    const { data: post, error } = await db.from("posts").select("id, brand_id, status, scripts(id)").eq("id", input.data.postId).maybeSingle();
+    if (error) throw error;
+    if (!post) return { status: "error", message: "Post not found." };
+    // Only before the video is made: the topic can change while the script is planned or in review.
+    if (!TOPIC_EDITABLE.includes(post.status as string)) {
+      return { status: "error", message: "This post's video is already being made, so its topic can't change now." };
+    }
+    const saved = await db
+      .from("posts")
+      .update({ title: input.data.title, hook: input.data.hook || null, plan_approved_at: null })
+      .eq("id", post.id)
+      .in("status", TOPIC_EDITABLE);
+    if (saved.error) throw saved.error;
+    const closed = await resolveClientRequests(post.id, "plan_change", admin.email || "unknown admin");
+    if (closed.length > 0) {
+      const emailed = await notifyClient({
+        brandId: post.brand_id as string,
+        subject: "We changed the topic you asked about",
+        lines: [`New topic: ${input.data.title}`, "Have a look in your content plan, then approve it or tell us what else to change."],
+        path: "/dashboard/calendar",
+      });
+      if (emailed) await markRequestsNotified(closed);
+    }
+    revalidatePath(`/admin/clients/${post.brand_id as string}`);
+    const hasScript = ((post.scripts as { id: string }[] | null) ?? []).length > 0;
+    return {
+      status: "ok",
+      message: hasScript
+        ? "Topic saved. The script was written for the old topic: use Rewrite with AI so it matches."
+        : "Topic saved. The client sees the new topic and can approve it.",
+    };
+  } catch (error) {
+    logAdminError("[admin] edit topic failed", { postId }, error);
+    return { status: "error", message: plainAdminMessage(error, "Couldn't save the topic. Please try again.") };
   }
 }
