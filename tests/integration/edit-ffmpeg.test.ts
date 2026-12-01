@@ -105,5 +105,5 @@ describe.skipIf(!FFMPEG)("editor with real ffmpeg", () => {
     const min = await edit(GOOD_CLIP, "minimal", "good-minimal");
     expect(probe(min.output)).toMatchObject({ width: 1080, height: 1920 });
     expect(min.stderr).toMatch(pickedOurFont("minimal"));
-  });
+  }, 120_000); // two real ffmpeg edits: under the full suite the CPU is shared, so 30 s was too tight
 });

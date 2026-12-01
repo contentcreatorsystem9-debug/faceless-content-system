@@ -137,7 +137,13 @@ export function sortReviews(reviews: HumanReviewRow[]): HumanReviewRow[] {
  */
 export async function reviewQueuedVideo(
   input: HumanReviewInput,
-  deps: { store: HumanReviewStore; adminEmail: string; confirmPlanSlot?: (video: { id: string; brand_id: string }) => Promise<void> },
+  deps: {
+    store: HumanReviewStore;
+    adminEmail: string;
+    confirmPlanSlot?: (video: { id: string; brand_id: string }) => Promise<void>;
+    /** Emails the client that the video is ready (never throws). */
+    notifyVideoReady?: (brandId: string) => Promise<unknown>;
+  },
 ): Promise<string> {
   const { outcome, brandId } = await deps.store.review({
     videoId: input.videoId,
@@ -150,6 +156,7 @@ export async function reviewQueuedVideo(
   if (outcome === "approved") {
     // The video is delivered now (the rpc committed); the plan slot is confirmed after (stub until Phase 7).
     if (brandId) await deps.confirmPlanSlot?.({ id: input.videoId, brand_id: brandId });
+    if (brandId) await deps.notifyVideoReady?.(brandId);
     return REVIEW_MESSAGES.approved;
   }
   if (outcome === "rejected") return REVIEW_MESSAGES.rejected;

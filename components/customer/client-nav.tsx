@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { BarChart3, CalendarDays, Clapperboard, FileText, Home, Settings, ShieldCheck, Sparkles, Video, X } from "lucide-react";
+import { BarChart3, Building2, CalendarDays, Clapperboard, FileText, Home, Settings, ShieldCheck, Sparkles, Video, X } from "lucide-react";
 import { ThemeToggle } from "@/components/admin/theme-toggle";
 import { SignOutButton } from "@/components/sign-out-button";
 
 const links = [
   ["/dashboard", "Overview", Home],
+  ["/dashboard/brand", "Your Brand", Building2],
   ["/dashboard/calendar", "Content Plan", CalendarDays],
   ["/dashboard/scripts", "Script Review", FileText],
   ["/dashboard/videos", "Video Library", Video],

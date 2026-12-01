@@ -95,6 +95,8 @@ describe("28. request inbox labels", () => {
   it("approvals need no action; changes and redos do", () => {
     expect(needsAction("plan_approved")).toBe(false);
     expect(needsAction("script_approved")).toBe(false);
+    expect(needsAction("profile_approved")).toBe(false);
+    expect(feedbackLabel("profile_approved")).toBe("Profile approved");
     expect(needsAction("video_redo")).toBe(true);
     expect(needsAction("profile_change")).toBe(true);
     expect(feedbackLabel("video_redo")).toBe("Video redo requested");

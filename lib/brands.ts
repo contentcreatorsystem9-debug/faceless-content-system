@@ -30,6 +30,11 @@ export type BrandRow = {
   paused: boolean;
   /** lib/style-kits.ts; null = the niche's kit. Older rows/demo may not have it. */
   style_kit?: string | null;
+  /** Client onboarding (migration 20261201020000; older rows/demo may not have them). */
+  client_form_requested_at?: string | null;
+  client_form_submitted_at?: string | null;
+  profile_sent_at?: string | null;
+  profile_approved_at?: string | null;
   profile_md: string | null;
   current_version: number;
   created_at: string;

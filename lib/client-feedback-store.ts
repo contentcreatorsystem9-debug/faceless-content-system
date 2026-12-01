@@ -2,7 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export type ClientFeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change" | "video_redo";
+export type ClientFeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change" | "profile_approved" | "video_redo";
 
 export type ClientFeedbackRow = {
   id: string;
@@ -39,6 +39,7 @@ export async function listOpenClientFeedback(limit = 30): Promise<(ClientFeedbac
     .eq("status", "open")
     .neq("kind", "plan_approved")
     .neq("kind", "script_approved")
+    .neq("kind", "profile_approved")
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw new Error(`Could not load client requests: ${error.message}`);
@@ -63,7 +64,7 @@ export async function resolveClientFeedback(id: string, adminEmail: string): Pro
 
 /** Approvals are just a record; requests need someone to act on them. */
 export function needsAction(kind: ClientFeedbackKind): boolean {
-  return kind !== "plan_approved" && kind !== "script_approved";
+  return kind !== "plan_approved" && kind !== "script_approved" && kind !== "profile_approved";
 }
 
 export function feedbackLabel(kind: ClientFeedbackKind): string {
@@ -73,6 +74,7 @@ export function feedbackLabel(kind: ClientFeedbackKind): string {
     script_approved: "Script approved",
     script_change: "Script changes requested",
     profile_change: "Profile update requested",
+    profile_approved: "Profile approved",
     video_redo: "Video redo requested",
   };
   return labels[kind];

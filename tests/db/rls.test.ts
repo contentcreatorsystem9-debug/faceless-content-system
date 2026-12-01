@@ -690,6 +690,7 @@ describe("audit fix 9: customer-safe columns on brands, posts, scripts, consents
         "id", "owner_id", "name", "niche", "audience", "offers", "tone", "sound_answers", "samples", "banned_words",
         "language", "pillars", "posting_days", "posts_per_week", "audience_countries", "posting_times_override",
         "autopilot_level", "profile_md", "current_version", "contact_email", "created_at",
+        "client_form_requested_at", "client_form_submitted_at", "profile_sent_at", "profile_approved_at",
       ],
       internal: ["engine", "words_per_second", "is_managed", "paused", "style_kit"],
     },
@@ -854,6 +855,45 @@ describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
       [VIDEO_A2],
     );
     expect(video.rows[0]).toEqual({ status: "failed", approved: false });
+  });
+
+  it("profile approval (20261201020000): only after the team sent it, only the client's own brand, stamps the brand", async () => {
+    await db.exec(`update public.brands set profile_sent_at = null, profile_approved_at = null where id = '${BRAND_A}'`);
+    await asUser(USER_A, async () => {
+      // Not sent yet → refused.
+      expect(await feedback(BRAND_A, "profile_approved")).toBe("not_allowed");
+    });
+    await db.exec(`update public.brands set profile_sent_at = now() where id = '${BRAND_A}'`);
+    await asUser(USER_B, async () => {
+      expect(await feedback(BRAND_A, "profile_approved")).toBe("not_allowed");
+    });
+    await asUser(USER_A, async () => {
+      expect(await feedback(BRAND_A, "profile_approved")).toBe("saved");
+      // The client can read where they are; approving twice is refused.
+      const row = await db.query<{ approved: boolean }>("select profile_approved_at is not null as approved from public.brands where id = $1", [BRAND_A]);
+      expect(row.rows[0].approved).toBe(true);
+      expect(await feedback(BRAND_A, "profile_approved")).toBe("not_allowed");
+      // A change request needs a note.
+      expect(await feedback(BRAND_A, "profile_change")).toBe("message_required");
+      expect(await feedback(BRAND_A, "profile_change", null, "Add my clinic hours")).toBe("saved");
+      // The client never writes these dates themselves.
+      await expect(db.query("update public.brands set profile_approved_at = null where id = $1", [BRAND_A])).rejects.toThrow(/permission denied/);
+    });
+    const fb = await db.query<{ kind: string; status: string }>(
+      `select kind, status from public.client_feedback where brand_id = '${BRAND_A}' and kind in ('profile_approved', 'profile_change') order by created_at`,
+    );
+    expect(fb.rows).toEqual([{ kind: "profile_approved", status: "resolved" }, { kind: "profile_change", status: "open" }]);
+  });
+
+  it("email_outbox takes the new kinds (client_notice, admin_notice) and still refuses unknown ones", async () => {
+    await asRole("service_role", null, async () => {
+      for (const kind of ["client_notice", "admin_notice"]) {
+        await db.query("insert into public.email_outbox (brand_id, to_email, kind, subject, body, status) values ($1, 'a@x.example', $2, 's', 'b', 'mocked')", [BRAND_A, kind]);
+      }
+      await expect(
+        db.query("insert into public.email_outbox (brand_id, to_email, kind, subject, body, status) values ($1, 'a@x.example', 'spam', 's', 'b', 'mocked')", [BRAND_A]),
+      ).rejects.toThrow(/check constraint/);
+    });
   });
 
   it("28: customers still cannot read, write or resolve client_feedback; the server can resolve it", async () => {

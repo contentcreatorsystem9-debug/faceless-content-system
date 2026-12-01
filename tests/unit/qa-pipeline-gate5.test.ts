@@ -104,7 +104,7 @@ function world(opts: Opts = {}) {
   let editRuns = 0;
   const editPayloads: EditJob[] = [];
   const gate5 = (): VisualGateDeps => ({
-    store: p.store, files: p.files, run, render: opts.render5 ?? p.render, tmpRoot, sample: () => false,
+    store: p.store, files: p.files, run, render: opts.render5 ?? p.render, tmpRoot, sample: () => false, notifyVideoReady: async () => true,
     frames: async (_file, manifest) => fakeFrames(manifest, { aiLabel: manifest.ai_label, watermark: manifest.watermark }),
   });
   const texts = new Map<string, string>();

@@ -69,6 +69,8 @@ export type VisualGateDeps = {
   /** The random 1 in 5 for human review. Default: sampledForReview (stable per video id). */
   sample?: (videoId: string) => boolean;
   tmpRoot?: string;
+  /** Emails the client that a video is ready (never throws). Default: lib/admin-notify.ts notifyVideoReady. */
+  notifyVideoReady?: (brandId: string) => Promise<unknown>;
 };
 
 export type VisualGateOutcome =
@@ -242,6 +244,7 @@ export async function runVisualGate(videoId: string, deps: VisualGateDeps): Prom
     const delivered = await deps.store.deliverVideo(video.id);
     if (delivered !== "delivered") return { status: "skipped", videoId: video.id, why: `deliver answered ${delivered}` };
     await confirmPlanSlot({ id: video.id, brand_id: video.brand_id });
+    await (deps.notifyVideoReady ?? (async (brandId: string) => (await import("@/lib/admin-notify")).notifyVideoReady(brandId)))(video.brand_id);
     return { status: "ready", videoId: video.id };
   }
 

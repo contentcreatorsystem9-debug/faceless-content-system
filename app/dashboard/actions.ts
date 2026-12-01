@@ -32,7 +32,7 @@ const clientFeedbackSchema = z.object({
   brand_id: z.string().uuid(),
   post_id: z.string().uuid().optional(),
   script_id: z.string().uuid().optional(),
-  kind: z.enum(["plan_approved", "plan_change", "script_approved", "script_change", "profile_change"]),
+  kind: z.enum(["plan_approved", "plan_change", "script_approved", "script_change", "profile_change", "profile_approved"]),
   message: z.string().trim().max(1000).optional(),
 });
 
@@ -123,14 +123,14 @@ export async function submitClientFeedbackAction(_previous: ActionState, formDat
     if (error) throw error;
     const outcome = (data as { outcome?: string } | null)?.outcome;
     const messages: Record<string, ActionState> = {
-      saved: { status: "ok", message: parsed.data.kind === "script_approved" ? "Script approved. The team can now prepare your video." : "Thanks — your request has been sent to the team." },
+      saved: { status: "ok", message: SAVED_MESSAGES[parsed.data.kind] ?? "Thanks — your request has been sent to the team." },
       message_required: { status: "error", message: "Add a short note so the team knows what to change." },
       not_allowed: { status: "error", message: "This item is no longer available for feedback." },
       bad_input: { status: "error", message: "Please check the request and try again." },
       not_authenticated: { status: "error", message: "Please sign in again." },
     };
     const result = messages[outcome ?? ""] ?? { status: "error", message: idleFailure };
-    if (outcome === "saved" && CHANGE_KINDS.includes(parsed.data.kind)) {
+    if (outcome === "saved") {
       await alertChangeRequest(parsed.data.brand_id, parsed.data.kind, parsed.data.post_id ?? null, parsed.data.message ?? "");
     }
     if (result.status === "ok") {
@@ -138,6 +138,7 @@ export async function submitClientFeedbackAction(_previous: ActionState, formDat
       revalidatePath("/dashboard/calendar");
       revalidatePath("/dashboard/scripts");
       revalidatePath("/dashboard/consent");
+      revalidatePath("/dashboard/brand");
     }
     return result;
   } catch {
@@ -145,11 +146,19 @@ export async function submitClientFeedbackAction(_previous: ActionState, formDat
   }
 }
 
+const SAVED_MESSAGES: Record<string, string> = {
+  script_approved: "Script approved. The team can now prepare your video.",
+  plan_approved: "Plan approved. Thank you!",
+  profile_approved: "Profile approved. The team will plan your content next.",
+};
 const CHANGE_KINDS: string[] = ["plan_change", "script_change", "profile_change"];
 const CHANGE_LABELS: Record<string, string> = {
   plan_change: "asked to change a planned topic",
   script_change: "asked for script changes",
   profile_change: "asked for a brand profile update",
+  plan_approved: "approved the content plan",
+  script_approved: "approved a script",
+  profile_approved: "approved the brand profile",
 };
 
 /** Audit fix 30: the team hears about a Redo at once (the RPC already put it in the admin inbox). */
@@ -179,7 +188,7 @@ async function alertRedo(videoId: string, reason: string, note: string | undefin
   }
 }
 
-/** Audit fix 28: plan, script and profile change requests also reach the team by email. */
+/** Audit fix 28: plan, script and profile change requests (and, since 1 Dec, approvals) reach the team by email. */
 async function alertChangeRequest(brandId: string, kind: string, postId: string | null, message: string): Promise<void> {
   try {
     const db = createAdminClient();
@@ -187,13 +196,17 @@ async function alertChangeRequest(brandId: string, kind: string, postId: string 
       db.from("brands").select("name").eq("id", brandId).maybeSingle(),
       postId ? db.from("posts").select("title").eq("id", postId).maybeSingle() : Promise.resolve({ data: null }),
     ]);
+    const request = CHANGE_KINDS.includes(kind);
     await notifyAdmins({
       brandId,
-      subject: `Client request: ${brand?.name ?? "a client"}`,
+      // Requests wait in the admin inbox (client_request); approvals are only news (admin_notice).
+      kind: request ? "client_request" : "admin_notice",
+      subject: `${request ? "Client request" : "Client approved"}: ${brand?.name ?? "a client"}`,
       lines: [
         `${brand?.name ?? "A client"} ${CHANGE_LABELS[kind] ?? "sent a request"}.`,
         ...(post?.title ? [`Post: ${post.title}`] : []),
-        `Message: ${message}`,
+        ...(message ? [`Message: ${message}`] : []),
+        ...(kind === "script_approved" ? ["", "Next: open the client and press Make video."] : []),
       ],
     });
   } catch (error) {
@@ -277,9 +290,21 @@ async function runCustomerChecks(consentId: string): Promise<ActionState> {
 
 export async function confirmCustomerConsentUploadAction(consentId: string, objectPath: string): Promise<ActionState> {
   try {
-    await ownConsent(consentId);
+    const { brand } = await ownConsent(consentId);
     await confirmUpload(consentId, objectPath, { store: createConsentStore(), storage: createClipStorage() });
     const result = await runCustomerChecks(consentId);
+    // The team hears about every new recording (they approve it on the consent page).
+    await notifyAdmins({
+      brandId: brand.id,
+      kind: "admin_notice",
+      subject: `Recording uploaded: ${brand.name}`,
+      lines: [
+        `${brand.name} uploaded their consent recording.`,
+        `Automatic checks: ${result.status === "ok" ? "passed or still running" : "a reshoot may be needed"}.`,
+        "",
+        "Next: open the client → Consent clip and twin, watch it, then approve or reject.",
+      ],
+    });
     revalidatePath("/dashboard/consent");
     return result;
   } catch (error) {

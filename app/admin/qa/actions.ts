@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { logAdminError, plainAdminMessage } from "@/lib/admin-errors";
 import { requireAdmin } from "@/lib/auth";
+import { notifyVideoReady } from "@/lib/admin-notify";
 import { confirmPlanSlot } from "@/lib/plan-slots";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { humanReviewFromForm, reviewQueuedVideo } from "@/lib/qa/human-review";
@@ -16,7 +17,7 @@ export async function reviewVideoAction(_prev: ActionState, formData: FormData):
   const parsed = humanReviewFromForm(formData);
   if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Please check the form." };
   try {
-    const message = await reviewQueuedVideo(parsed.data, { store: createHumanReviewStore(), adminEmail: admin.email, confirmPlanSlot });
+    const message = await reviewQueuedVideo(parsed.data, { store: createHumanReviewStore(), adminEmail: admin.email, confirmPlanSlot, notifyVideoReady });
     revalidatePath("/admin/qa");
     return { status: "ok", message };
   } catch (error) {

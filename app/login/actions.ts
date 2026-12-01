@@ -3,7 +3,10 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { getSiteUrl, getSupabasePublicConfig, isGoogleLoginEnabled } from "@/lib/config";
+import { getSiteUrl, getSupabasePublicConfig, isGoogleLoginEnabled, isMockEmail } from "@/lib/config";
+import { emailLoginLink } from "@/lib/auth-links";
+import { resendReady } from "@/lib/resend";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminEmail } from "@/lib/admin";
 import { isNoAccountError } from "@/lib/login-errors";
 import { safeNextPath } from "@/lib/safe-redirect";
@@ -38,6 +41,21 @@ export async function sendMagicLink(_prev: LoginState, formData: FormData): Prom
   }
 
   const next = safeNextPath(formData.get("next"));
+
+  // Our own email (Resend) when it really sends: no Supabase mail limits, and EMAIL_TEST_TO works.
+  if (resendReady(isMockEmail())) {
+    try {
+      const { data, error: lookupError } = await createAdminClient().from("profiles").select("id").eq("email", parsed.data).limit(1).maybeSingle();
+      if (lookupError) throw lookupError;
+      await emailLoginLink(parsed.data, next, { hasAccount: Boolean(data), isAdmin: isAdminEmail(parsed.data) });
+      // Unknown emails see the same message (no email is sent to them).
+      return { status: "sent", message: SENT_MESSAGE, email: parsed.data };
+    } catch (error) {
+      console.error("[login] login email failed:", error instanceof Error ? error.message : error);
+      return { status: "error", message: "We couldn't send the login email. Please try again in a minute." };
+    }
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
     email: parsed.data,

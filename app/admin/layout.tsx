@@ -5,6 +5,7 @@ import { AdminNav } from "@/components/admin/admin-nav";
 import { ThemeToggle } from "@/components/admin/theme-toggle";
 import { SignOutButton } from "@/components/sign-out-button";
 import { isLocalAuthBypassEnabled, isMockAllowedInProduction, mocksOnInProduction } from "@/lib/config";
+import { emailTestInbox } from "@/lib/resend";
 
 export const metadata: Metadata = {
   title: "Admin · Creator Tool",
@@ -71,6 +72,11 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
             {isMockAllowedInProduction()
               ? "ALLOW_MOCK_IN_PRODUCTION=true, so testing works, but nothing real is made or sent. Do not use with real clients."
               : "These steps are refused until you set them to false in the hosting settings."}
+          </div>
+        ) : null}
+        {emailTestInbox() ? (
+          <div className="notice border-x-0 border-t-0 px-4 py-2 text-center text-xs">
+            Test email mode · every email (clients, admins, invites, login links) goes to {emailTestInbox()} · remove EMAIL_TEST_TO before real clients
           </div>
         ) : null}
         {isLocalAuthBypassEnabled() ? (

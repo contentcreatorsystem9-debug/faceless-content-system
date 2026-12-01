@@ -28,10 +28,13 @@ export function BrandForm({
   action,
   submitLabel,
   defaults = {},
+  forClient = false,
 }: {
   action: Action;
   submitLabel: string;
   defaults?: BrandFormDefaults;
+  /** The client fills it in themselves: "you" wording, no Autopilot (the team's setting). */
+  forClient?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
   // After an error, refill the form with what was typed (React clears it on submit).
@@ -43,6 +46,7 @@ export function BrandForm({
       formAction={formAction}
       pending={pending}
       submitLabel={submitLabel}
+      forClient={forClient}
     />
   );
 }
@@ -53,12 +57,14 @@ function BrandFields({
   formAction,
   pending,
   submitLabel,
+  forClient,
 }: {
   defaults: BrandFormDefaults;
   state: BrandFormState;
   formAction: (formData: FormData) => void;
   pending: boolean;
   submitLabel: string;
+  forClient: boolean;
 }) {
   const errors = state.fieldErrors ?? {};
   const samples = defaults.samples ?? [];
@@ -107,7 +113,10 @@ function BrandFields({
         ))}
       </Section>
 
-      <Section title="Writing samples" hint="3 to 5 things they wrote themselves: posts, captions, emails.">
+      <Section
+        title="Writing samples"
+        hint={forClient ? "3 to 5 things you wrote yourself: posts, captions, emails." : "3 to 5 things they wrote themselves: posts, captions, emails."}
+      >
         {[1, 2, 3, 4, 5].map((n) => (
           <Field key={n} id={`sample_${n}`} label={`Sample ${n}${n > 3 ? " (optional)" : ""}`}>
             <Textarea id={`sample_${n}`} name={`sample_${n}`} defaultValue={samples[n - 1]} rows={3} />
@@ -178,7 +187,8 @@ function BrandFields({
         </fieldset>
       </Section>
 
-      <Section title="Autopilot">
+      {forClient ? null : (
+        <Section title="Autopilot">
         <fieldset className="space-y-2">
           <legend className="sr-only">Autopilot level</legend>
           {AUTOPILOT_LEVELS.map((level) => (
@@ -197,7 +207,8 @@ function BrandFields({
             </label>
           ))}
         </fieldset>
-      </Section>
+        </Section>
+      )}
 
       {state.status === "error" && (
         <p role="alert" className="text-destructive text-sm">

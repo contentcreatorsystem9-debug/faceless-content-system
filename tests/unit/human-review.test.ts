@@ -87,6 +87,15 @@ describe("reviewQueuedVideo", () => {
     expect(confirmPlanSlot).toHaveBeenCalledWith({ id: VIDEO, brand_id: "brand-1" });
   });
 
+  it("approve emails the client once (video ready); reject emails nobody", async () => {
+    const notifyVideoReady = vi.fn().mockResolvedValue(true);
+    await reviewQueuedVideo({ decision: "approve", videoId: VIDEO, checklist: allTrue }, { store: store("approved"), adminEmail: "ops@x.com", notifyVideoReady });
+    expect(notifyVideoReady).toHaveBeenCalledWith("brand-1");
+    const none = vi.fn();
+    await reviewQueuedVideo({ decision: "reject", videoId: VIDEO, reason: "music" }, { store: store("rejected"), adminEmail: "ops@x.com", notifyVideoReady: none });
+    expect(none).not.toHaveBeenCalled();
+  });
+
   it("reject: reason + note, no plan slot", async () => {
     const s = store("rejected");
     const confirmPlanSlot = vi.fn();

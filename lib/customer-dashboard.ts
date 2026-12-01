@@ -31,7 +31,14 @@ export type CustomerVideo = {
 export type CustomerWorkspace = {
   user: { id: string; email: string; isAdmin: boolean };
   profile: { plan: string | null; full_name: string | null } | null;
-  brand: { id: string; name: string; niche: string | null; posts_per_week: number; autopilot_level: string } | null;
+  brand:
+    | ({ id: string; name: string; niche: string | null; posts_per_week: number; autopilot_level: string } & {
+        client_form_requested_at: string | null;
+        client_form_submitted_at: string | null;
+        profile_sent_at: string | null;
+        profile_approved_at: string | null;
+      })
+    | null;
   posts: CustomerPost[];
   videos: CustomerVideo[];
   reviewedVideoIds: string[];
@@ -48,7 +55,7 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
   // Admins (the laptop bypass user is an admin too) only ever get the read-only preview.
   const preview = isReadOnlyPortal(user);
   const db = preview ? createAdminClient() : await createClient();
-  let brandQuery = db.from("brands").select("id, owner_id, name, niche, posts_per_week, autopilot_level").order("created_at", { ascending: true }).limit(1);
+  let brandQuery = db.from("brands").select("id, owner_id, name, niche, posts_per_week, autopilot_level, client_form_requested_at, client_form_submitted_at, profile_sent_at, profile_approved_at").order("created_at", { ascending: true }).limit(1);
   if (preview && isPreviewBrandId(requestedPreview)) brandQuery = brandQuery.eq("id", requestedPreview);
   if (!preview) brandQuery = brandQuery.eq("owner_id", user.id);
   const brandResult = await brandQuery.maybeSingle();

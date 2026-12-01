@@ -13,7 +13,7 @@ import {
   splitSamples,
   WEEKDAYS,
 } from "@/lib/brand-input";
-import { getBrand, listBrandVersions } from "@/lib/brands";
+import { getBrand, listBrandVersions, type BrandRow } from "@/lib/brands";
 import { timezoneFor } from "@/lib/posting-times";
 import { listPosts } from "@/lib/posts";
 import { feedbackLabel, listClientFeedback, needsAction } from "@/lib/client-feedback-store";
@@ -25,6 +25,9 @@ import { ClientInviteForm } from "@/components/admin/client-invite-form";
 import { StyleKitForm } from "@/components/admin/style-kit-form";
 import { isStyleKitName, kitForBrand, kitNameForBrand, VIDEO_LAYOUTS } from "@/lib/style-kits";
 import { saveStyleKitAction } from "./style-actions";
+import { StepButton } from "@/components/admin/client-steps";
+import { brandStep } from "@/lib/customer-onboarding";
+import { emailClientReadyAction, sendProfileToClientAction } from "./client-steps-actions";
 
 export default function BrandPage({ params }: PageProps<"/admin/clients/[id]">) {
   return (
@@ -77,6 +80,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
           <ClientInviteForm action={inviteClientAction.bind(null, brand.id)} defaultEmail={brand.contact_email} />
         </CardContent>
       </Card>
+
+      <ClientSteps brand={brand} hasProfile={hasProfile} />
 
       <Card>
         <CardHeader>
@@ -261,4 +266,53 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 function QuickLink({ href, label }: { href: string; label: string }) {
   return <Link href={href} className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">{label} →</Link>;
+}
+
+const STEP_TEXT: Record<ReturnType<typeof brandStep>, string> = {
+  form: "Waiting for the client to fill in the brand form.",
+  waiting_profile: "The client sent the brand form. Check the profile draft, then send it.",
+  review_profile: "Profile sent. Waiting for the client to approve it.",
+  approved: "The client approved the profile.",
+  none: "The team filled in the brand. Send the profile when it is ready.",
+};
+
+const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+
+/** Where the client is, and the emails the team sends them (profile, plan, scripts). */
+function ClientSteps({ brand, hasProfile }: { brand: BrandRow; hasProfile: boolean }) {
+  const step = brandStep({
+    client_form_requested_at: brand.client_form_requested_at ?? null,
+    client_form_submitted_at: brand.client_form_submitted_at ?? null,
+    profile_sent_at: brand.profile_sent_at ?? null,
+    profile_approved_at: brand.profile_approved_at ?? null,
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Client steps</CardTitle>
+        <p className="text-muted-foreground text-sm">{STEP_TEXT[step]}</p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <dl className="grid gap-2 text-sm sm:grid-cols-4">
+          <div><dt className="text-muted-foreground text-xs">Form asked</dt><dd>{when(brand.client_form_requested_at)}</dd></div>
+          <div><dt className="text-muted-foreground text-xs">Form sent</dt><dd>{when(brand.client_form_submitted_at)}</dd></div>
+          <div><dt className="text-muted-foreground text-xs">Profile sent</dt><dd>{when(brand.profile_sent_at)}</dd></div>
+          <div><dt className="text-muted-foreground text-xs">Profile approved</dt><dd>{when(brand.profile_approved_at)}</dd></div>
+        </dl>
+        <div className="flex flex-wrap gap-4">
+          {hasProfile ? (
+            <StepButton
+              action={sendProfileToClientAction.bind(null, brand.id)}
+              label={brand.profile_sent_at ? "Send profile again" : "Send profile to client"}
+              variant={step === "waiting_profile" || step === "none" ? "default" : "outline"}
+            />
+          ) : (
+            <p className="text-muted-foreground text-sm">Write the profile first (Brand profile below).</p>
+          )}
+          <StepButton action={emailClientReadyAction.bind(null, brand.id, "plan")} label="Email client: plan ready" />
+          <StepButton action={emailClientReadyAction.bind(null, brand.id, "scripts")} label="Email client: scripts ready" />
+        </div>
+      </CardContent>
+    </Card>
+  );
 }

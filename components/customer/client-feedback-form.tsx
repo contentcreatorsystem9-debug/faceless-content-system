@@ -7,7 +7,7 @@ import { submitClientFeedbackAction } from "@/app/dashboard/actions";
 
 const idle: ActionState = { status: "idle", message: "" };
 
-type FeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change";
+type FeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change" | "profile_approved";
 
 export function ClientFeedbackForm({
   brandId,

@@ -5,6 +5,7 @@ import { ArrowRight, CalendarDays, CheckCircle2, Clapperboard, FileText, ShieldC
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { customerStatus, getCustomerWorkspace, latestCustomerScript } from "@/lib/customer-dashboard";
+import { brandStep } from "@/lib/customer-onboarding";
 
 export const metadata: Metadata = { title: "Overview · Creator Tool" };
 
@@ -21,8 +22,10 @@ async function HomeContent() {
   const consentLabel = workspace.consent?.admin_status === "approved" ? "Approved" : workspace.consent?.admin_status === "rejected" ? "Needs update" : workspace.consent ? "In progress" : "Not started";
   const upcoming = workspace.posts.filter((post) => post.status !== "skipped").slice(0, 5);
 
+  const step = brandStep(workspace.brand);
   return <div className="space-y-6">
     {workspace.preview ? <PreviewNotice /> : null}
+    {step === "form" || step === "review_profile" ? <BrandStepCard step={step} /> : null}
     <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end"><div><p className="text-primary text-xs font-semibold tracking-[0.18em] uppercase">Client workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Welcome back, {workspace.brand.name}</h1><p className="text-muted-foreground mt-2 max-w-xl">Your content plan, scripts and finished videos — all in one calm place.</p></div><Link href="/dashboard/calendar" className={buttonVariants({ size: "lg" })}><CalendarDays className="size-4" /> View content plan</Link></div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat icon={CalendarDays} label="Planned posts" value={String(workspace.posts.length)} note="in your content plan" /><Stat icon={FileText} label="Scripts to review" value={String(needsReview)} note={needsReview ? "Your input is needed" : "Nothing waiting"} accent={needsReview > 0} /><Stat icon={Video} label="Videos ready" value={String(readyVideos)} note="ready to watch or download" /><Stat icon={ShieldCheck} label="Consent & twin" value={consentLabel} note="setup progress" /></div>
     <div className="grid gap-5 xl:grid-cols-[1.45fr_0.85fr]">
@@ -31,6 +34,11 @@ async function HomeContent() {
     </div>
     <Card><CardHeader><CardTitle>Your next step</CardTitle></CardHeader><CardContent><div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 size-5 text-emerald-400" /><div><p className="font-medium">{needsReview ? "Review your scripts" : readyVideos ? "Watch your finished videos" : "Your content system is ready"}</p><p className="text-muted-foreground mt-1 text-sm">{needsReview ? "A quick review helps us make every video sound like you." : readyVideos ? "Approve, request a redo, or download a finished video." : "Your team will update this space as production moves forward."}</p></div></div><Link href={needsReview ? "/dashboard/scripts" : readyVideos ? "/dashboard/review" : "/dashboard/calendar"} className={buttonVariants({ variant: "outline" })}>Continue <ArrowRight className="size-4" /></Link></div></CardContent></Card>
   </div>;
+}
+
+function BrandStepCard({ step }: { step: "form" | "review_profile" }) {
+  const form = step === "form";
+  return <Card className="border-primary/40 bg-primary/[0.08]"><CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"><Sparkles className="size-5" /></span><div><p className="font-semibold">{form ? "Step 1: tell us about your brand" : "Your brand profile is ready"}</p><p className="text-muted-foreground mt-1 text-sm">{form ? "About 10 minutes. It teaches the AI how you talk." : "Read it, then approve it or tell us what to change."}</p></div></div><Link href="/dashboard/brand" className={buttonVariants({ size: "lg" })}>{form ? "Start" : "Review profile"} <ArrowRight className="size-4" /></Link></CardContent></Card>;
 }
 
 function Stat({ icon: Icon, label, value, note, accent = false }: { icon: typeof CalendarDays; label: string; value: string; note: string; accent?: boolean }) {

@@ -58,7 +58,7 @@ async function finalQa(text = GOOD_TEXT, opts: { style?: EditManifest["caption_s
   const realCount = p.store.countBrandPostsPassed;
   p.store.countBrandPostsPassed = async (...args) => prior + (await realCount(...args));
   const deps = (over: Partial<VisualGateDeps> = {}): VisualGateDeps => ({
-    store: p.store, files: p.files, run, render: p.render, tmpRoot, sample: () => false,
+    store: p.store, files: p.files, run, render: p.render, tmpRoot, sample: () => false, notifyVideoReady: async () => true,
     frames: async () => {
       const row = await p.store.getGateContext(p.v.videos.at(-1)!.id);
       return fakeFrames(row!.video.edit_manifest as EditManifest, { aiLabel: row!.video.ai_label, watermark: row!.video.watermark });
@@ -76,6 +76,19 @@ describe("Gate 5 passes → delivered (ready, counts) or the QA queue", () => {
     expect(p.video(videoId)).toMatchObject({ status: "ready", counts_toward_plan: true });
     expect(p.v.posts[0]).toMatchObject({ status: "ready", status_reason: null });
     expect(p.reports.map((r) => [r.gate, r.passed, r.score, r.auto_fix])).toEqual([["visual", true, 9, null]]);
+  });
+
+  it("delivered → the client gets ONE 'video ready' email; a queued video sends none", async () => {
+    const ready = await finalQa();
+    const notify = vi.fn(async () => true);
+    await runVisualGate(ready.videoId, ready.deps({ notifyVideoReady: notify }));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(ready.p.v.brands[0].id);
+
+    const queued = await finalQa(GOOD_TEXT, { priorPosts: 4 });
+    const none = vi.fn(async () => true);
+    await runVisualGate(queued.videoId, queued.deps({ notifyVideoReady: none }));
+    expect(none).not.toHaveBeenCalled();
   });
 
   it("one of the brand's first 5 videos → team_review (QA queue) with the reason, NOT counted", async () => {
