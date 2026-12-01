@@ -17,7 +17,7 @@ const SCRIPT: ScriptOutput = {
   captions: { instagram: "ig", tiktok: "tt", linkedin: "li", x: "x" },
   hashtags: ["#health", "#parents", "#fever"],
   broll_keywords: ["thermometer"],
-  edit_plan: { broll_moments: [], emphasis_words: [] },
+  edit_plan: { broll_moments: [], emphasis_words: [], beats: [] },
 };
 
 const OPTS = { bannedWords: ["miracle", "cure all"], wordsPerSecond: 2.4, maxSeconds: 45 };

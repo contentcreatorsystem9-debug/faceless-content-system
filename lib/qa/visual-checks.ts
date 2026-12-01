@@ -4,7 +4,7 @@ import { VISUAL_QA_FIELDS } from "@/lib/ai-schemas";
 import { CAPTION_LAYOUT, MAX_PAGE_LINES, captionBoxTop, type CaptionStyleName } from "@/lib/captions";
 import { EDIT_OVERLAYS } from "@/lib/edit";
 import { HUMAN_REVIEW, VISUAL_QA } from "@/lib/qa/config";
-import type { EditManifest } from "@/lib/qa/edit-manifest";
+import { stockWindows, type EditManifest } from "@/lib/qa/edit-manifest";
 import type { QaIssue } from "@/lib/qa/script-checks";
 
 // Gate 5 (p5-b2): the pure parts, no ffmpeg and no Claude (lib/qa/visual-gate.ts runs them).
@@ -276,7 +276,7 @@ export function classifyFix(issues: QaIssue[], manifest: EditManifest): VisualFi
   const avoidClips: string[] = [];
   for (const issue of hardOnes.filter((i) => BROLL_CODES.has(i.code))) {
     const t = issue.at_seconds;
-    const cut = t === null ? undefined : manifest.broll.find((c) => c.start_s <= t && t <= c.start_s + c.duration_s);
+    const cut = t === null ? undefined : stockWindows(manifest).find((c) => c.start_s <= t && t <= c.start_s + c.duration_s);
     if (!cut) return { kind: "team" };
     if (!avoidClips.includes(cut.clip)) avoidClips.push(cut.clip);
   }

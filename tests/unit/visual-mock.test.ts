@@ -9,7 +9,7 @@ import { mockVisualQa, VISUAL_FIXTURE_TEXTS } from "@/lib/qa/visual-mock";
 // the fixture, so the re-edit with a lower style really changes the answer.
 
 const frames = (n: number): VisualQaInput["frames"] =>
-  Array.from({ length: n }, (_, i) => ({ index: i, at_seconds: i * 2, kind: i === 0 ? ("first" as const) : ("every_2s" as const), caption: "" }));
+  Array.from({ length: n }, (_, i) => ({ index: i, at_seconds: i * 2, kind: i === 0 ? ("first" as const) : ("every_2s" as const), caption: "", scene: null }));
 const input = (display_text: string, caption_style: VisualQaInput["caption_style"] = "big_words", n = 4): VisualQaInput => ({
   language: "en", display_text, caption_style, frames: frames(n),
 });

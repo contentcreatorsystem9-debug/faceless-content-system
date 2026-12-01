@@ -1,0 +1,126 @@
+import "server-only";
+import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { readEnv } from "@/lib/config";
+import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
+import { addAppAlias } from "@/remotion/webpack-alias";
+
+// Renders the whole PICTURE of a scenes video (remotion/StyleTemplate.tsx): the twin, b-roll,
+// split screens, circles, cards, panels, captions and the end card, as a silent H.264 MP4.
+// FFmpeg then adds the voice, music, loudness, AI label and trial marks (lib/edit.ts
+// extras.scenes_video). Used by the editor (lib/edit-flow.ts) and the previews
+// (npm run style:templates).
+//
+// Remotion's OffthreadVideo reads media from the bundle's public folder only, so each render
+// gets its own folder: <workDir>/public/{fonts,media}. Licence and browser: as lib/graphics-render.ts.
+
+const ROOT = process.cwd();
+export const SCENES_COMPOSITION_ID = "StyleTemplate";
+
+export type ScenesMedia = {
+  /** The raw HeyGen render (or, in previews, a stand-in clip); null = a drawn stand-in. */
+  face: { file: string; duration_s: number } | null;
+  /** Scene b-roll label (the search words) → the downloaded clip and its length. */
+  broll: Record<string, { file: string; duration_s: number }>;
+};
+
+export type RenderScenesResult = {
+  file: string;
+  frames: number;
+  seconds: number;
+  bundle_s: number;
+  render_s: number;
+};
+
+/**
+ * props.face / props.broll are filled here from `media` (callers pass them empty).
+ * scale: 1 for real edits (1080x1920), 0.5 for quick previews.
+ */
+export async function renderScenesVideo(input: {
+  props: StyleTemplateProps;
+  media: ScenesMedia;
+  fontsDir: string;
+  workDir: string;
+  outFile: string;
+  scale?: number;
+  timeoutMs?: number;
+  concurrency?: number | null;
+}): Promise<RenderScenesResult> {
+  const started = Date.now();
+  const publicDir = path.join(input.workDir, "scenes-public");
+  await mkdir(path.join(publicDir, "fonts"), { recursive: true });
+  await mkdir(path.join(publicDir, "media"), { recursive: true });
+  for (const file of (await readdir(input.fontsDir)).filter((f) =>
+    f.endsWith(".ttf"),
+  )) {
+    await copyFile(
+      path.join(input.fontsDir, file),
+      path.join(publicDir, "fonts", file),
+    );
+  }
+  const publish = async (file: string, name: string) => {
+    const target = `${name}${path.extname(file).toLowerCase() || ".mp4"}`;
+    await copyFile(file, path.join(publicDir, "media", target));
+    return `media/${target}`;
+  };
+  const face = input.media.face
+    ? {
+        src: await publish(input.media.face.file, "face"),
+        duration_s: input.media.face.duration_s,
+      }
+    : null;
+  const broll: StyleTemplateProps["broll"] = {};
+  let i = 0;
+  for (const [label, clip] of Object.entries(input.media.broll))
+    broll[label] = { src: await publish(clip.file, `broll-${i++}`), duration_s: clip.duration_s };
+  const props: StyleTemplateProps = { ...input.props, face, broll };
+
+  const { bundle } = await import("@remotion/bundler");
+  const { renderMedia, selectComposition } = await import("@remotion/renderer");
+  const serveUrl = await bundle({
+    entryPoint: path.join(ROOT, "remotion", "index.ts"),
+    publicDir,
+    webpackOverride: (config) => addAppAlias(config, ROOT),
+  });
+  const bundled = Date.now();
+  const browserExecutable =
+    readEnv("REMOTION_BROWSER_EXECUTABLE") ??
+    readEnv("PUPPETEER_EXECUTABLE_PATH") ??
+    null;
+  let frames = 0;
+  try {
+    const composition = await selectComposition({
+      serveUrl,
+      id: SCENES_COMPOSITION_ID,
+      inputProps: props,
+      browserExecutable,
+    });
+    frames = composition.durationInFrames;
+    await renderMedia({
+      serveUrl,
+      composition,
+      inputProps: props,
+      outputLocation: input.outFile,
+      codec: "h264",
+      muted: true,
+      overwrite: true,
+      scale: input.scale ?? 1,
+      concurrency: input.concurrency ?? Math.max(1, os.cpus().length),
+      timeoutInMilliseconds: input.timeoutMs ?? 120_000,
+      browserExecutable,
+      licenseKey: readEnv("REMOTION_LICENSE_KEY") ?? null,
+    });
+  } finally {
+    // Each bundle is a ~40 MB folder in the temp folder (it holds a copy of the media): never leave it.
+    await rm(serveUrl, { recursive: true, force: true }).catch(() => undefined);
+  }
+  const s = (ms: number) => Math.round(ms / 100) / 10;
+  return {
+    file: input.outFile,
+    frames,
+    seconds: s(Date.now() - started),
+    bundle_s: s(bundled - started),
+    render_s: s(Date.now() - bundled),
+  };
+}

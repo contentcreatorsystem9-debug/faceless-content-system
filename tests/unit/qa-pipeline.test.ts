@@ -102,8 +102,13 @@ describe("the edit payload comes from the rows (posts.format, scripts.hook/cta/b
     p.extra(p.video(videoId)!).watermark = true;
     const ctx = (await p.store.getGateContext(videoId))!;
     expect(editJobFor(ctx)).toEqual({
-      videoId, rawPath: p.video(videoId)!.raw_path, displayText: AYESHA.displayText, editPlan: { broll_moments: [], emphasis_words: ["free"] },
-      hook: AYESHA.hook, cta: AYESHA.cta, format: "story", brollKeywords: ["toothbrush"], aiLabel: true, watermark: true,
+      videoId, rawPath: p.video(videoId)!.raw_path, displayText: AYESHA.displayText, editPlan: { broll_moments: [], emphasis_words: ["free"], beats: [] },
+      hook: AYESHA.hook, cta: AYESHA.cta, format: "story", brollKeywords: ["toothbrush"], aiLabel: true, watermark: true, captionRenderer: "ass",
+      // niche "dentist" has no kit of its own → the default kit (energetic).
+      captionStyle: "big_words", brandColour: "#FFD400",
+      // Scenes are off unless VIDEO_SCENES=remotion; the kit and brand words always travel along.
+      sceneRenderer: "none", styleKit: "energetic",
+      scenesBrand: { name: "Bright Smile Dental", tag: "QUICK TIP", role_label: "" },
     });
   });
 });

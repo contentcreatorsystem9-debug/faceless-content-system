@@ -38,7 +38,8 @@ export type SeedPostInput = {
   hook: string;
   cta: string;
   format?: "talking" | "story";
-  editPlan?: GateContext["script"]["edit_plan"];
+  /** beats may be left out (scripts written before scenes have none). */
+  editPlan?: Omit<GateContext["script"]["edit_plan"], "beats"> & { beats?: GateContext["script"]["edit_plan"]["beats"] };
   brollKeywords?: string[];
   dictionary?: PronunciationEntry[];
   /** p5-b2: several posts of one brand (default: the one fixed post/script id). */
@@ -286,7 +287,7 @@ export function memoryPipeline(opts: { personName?: string; language?: string; m
       hook: input.hook,
       cta: input.cta,
       est_seconds: estimateSeconds(input.displayText, 2.4),
-      edit_plan: input.editPlan ?? { broll_moments: [], emphasis_words: [] },
+      edit_plan: { beats: [], ...(input.editPlan ?? { broll_moments: [], emphasis_words: [] }) },
       broll_keywords: input.brollKeywords ?? [],
     });
     postFormat.set(postId, input.format ?? "talking");

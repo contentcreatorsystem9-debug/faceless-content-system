@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAPTION_STYLE_NAMES } from "@/lib/captions";
+import { SCENE_TYPES, type SceneType } from "@/lib/style-kits";
 
 // videos.edit_manifest (p5-a2): what the editor (lib/edit-flow.ts) actually built, saved with the
 // final file. Gate 4 (lib/qa/technical-gate.ts) checks the edit against it: caption pages and word
@@ -34,6 +35,14 @@ export const editManifestSchema = z.object({
   not_applied: z.array(z.string()),
   /** p5-b2: b-roll clips Gate 5 rejected (never used again in this video's edits). Older manifests: none. */
   avoid_clips: z.array(z.string()).default([]),
+  /**
+   * Who drew the captions: "ass" (libass), "remotion" (the animated graphics layer), or
+   * "ass_fallback" (Remotion was asked for but failed, so the .ass captions were used), or
+   * "scenes" (drawn inside the scenes video). Older: "ass".
+   */
+  captions_renderer: z.enum(["ass", "remotion", "ass_fallback", "scenes"]).default("ass"),
+  /** The Remotion layer's render time and size, or null. */
+  graphics_layer: z.object({ frames: z.number().int().positive(), render_s: z.number().min(0), top_y: z.number() }).nullable().default(null),
   /** Audit fix 22: credit for each stock clip used (Pexels). Older manifests: none. */
   broll_credits: z
     .array(
@@ -46,6 +55,36 @@ export const editManifestSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * Scenes video (VIDEO_SCENES=remotion): "remotion" = the whole picture was drawn by Remotion from
+   * `scenes`; "fallback" = asked for but it failed, so the plain edit was made; "none" = not asked
+   * for or the script has no usable beats. Older manifests: "none".
+   */
+  scenes_renderer: z.enum(["none", "remotion", "fallback"]).default("none"),
+  /** The scenes in the video, in order (clips = stock clip ids shown in that scene), or null. */
+  scenes: z
+    .array(z.object({ type: z.enum(SCENE_TYPES), start_s: z.number(), end_s: z.number(), clips: z.array(z.string()) }))
+    .nullable()
+    .default(null),
 });
 
 export type EditManifest = z.infer<typeof editManifestSchema>;
+
+/** The scene on screen at `t` seconds, or null (a plain edit, or between scenes). */
+export function sceneAt(manifest: EditManifest, t: number): SceneType | null {
+  const scenes = manifest.scenes ?? [];
+  // The very last frame sits at the end time: it belongs to the last scene.
+  return (scenes.find((s) => t >= s.start_s && t < s.end_s) ?? (scenes.length > 0 && t >= scenes[scenes.length - 1].end_s ? scenes[scenes.length - 1] : null))?.type ?? null;
+}
+
+/**
+ * Every stretch of the video that shows a stock clip: the plain edit's b-roll cut-ins plus the
+ * scenes that show b-roll (split, circle, before/after). Gate 5 samples a frame in each and,
+ * when a clip shows stray text, knows which clip to avoid on the re-edit.
+ */
+export function stockWindows(manifest: EditManifest): { start_s: number; duration_s: number; clip: string }[] {
+  const fromScenes = (manifest.scenes ?? []).flatMap((s) =>
+    s.clips.length > 0 ? [{ start_s: s.start_s, duration_s: Math.max(0, s.end_s - s.start_s), clip: s.clips[0] }] : [],
+  );
+  return [...manifest.broll, ...fromScenes].sort((a, b) => a.start_s - b.start_s);
+}

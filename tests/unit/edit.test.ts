@@ -323,3 +323,31 @@ describe("buildEditArgs with every extra (p4-b2)", () => {
     expect(notYetApplied({ broll: [], music: null, loudness: null, ai_label: false, watermark: false }, buildEditArgs(base))).toEqual([]);
   });
 });
+
+describe("scenes video (the whole picture from Remotion)", () => {
+  const scenes = "/tmp/job/scenes.mp4";
+  const music = { path: "/tmp/job/bed.m4a" };
+
+  it("replaces the picture: no captions, no cut-ins; voice from the raw video; label and marks on top", () => {
+    const args = buildEditArgs({ ...base, durationS: 6, extras: { scenes_video: { path: scenes }, music, ai_label: true, watermark: true, faststart: true } });
+    const inputs = args.flatMap((a, i) => (a === "-i" ? [args[i + 1]] : []));
+    expect(inputs).toEqual(["/tmp/job/raw.mp4", "/tmp/job/bed.m4a", scenes]);
+    const graph = args[args.indexOf("-filter_complex") + 1];
+    expect(graph.startsWith("[2:v]scale=1080:1920")).toBe(true);
+    expect(graph).not.toContain("subtitles=");
+    expect(graph).not.toContain("[0:v]");
+    expect(graph).toContain("[0:a]");
+    expect(graph).toContain(`:text=${escapeFilterValue(EDIT_OVERLAYS.label.text)}:`);
+    expect(notYetApplied({ scenes_video: { path: scenes }, music, ai_label: true, watermark: true, faststart: true }, args)).toEqual([]);
+  });
+
+  it("the publish guard notices a scenes video missing from the real command", () => {
+    const plain = buildEditArgs(base);
+    expect(notYetApplied({ scenes_video: { path: scenes } }, plain)).toEqual(["scenes_video"]);
+  });
+
+  it("never together with b-roll cut-ins or the captions layer", () => {
+    expect(() => buildEditArgs({ ...base, extras: { scenes_video: { path: scenes }, broll: [{ path: "/tmp/job/b.mp4", start_s: 1, duration_s: 2 }] } })).toThrow("replaces");
+    expect(() => buildEditArgs({ ...base, extras: { scenes_video: { path: scenes }, graphics_layer: { path: "/tmp/job/l.webm", top_y: 1150 } } })).toThrow("replaces");
+  });
+});

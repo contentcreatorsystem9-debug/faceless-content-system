@@ -209,6 +209,167 @@ describe("runEditJob", () => {
     expect(manifest.broll_credits[0]).toMatchObject({ provider: "Pexels", author: "Sara" });
   });
 
+  it("Remotion layer: rendered, laid over the video INSTEAD of the .ass captions, recorded in the manifest", async () => {
+    const m = memory();
+    const graphics = vi.fn(async (props: { band_top_y: number }, out: string) => {
+      await writeFile(out, Buffer.from("webm-with-alpha"));
+      return { render_s: 3.2, frames: 180 };
+    });
+    const outcome = await runEditJob({ ...job, captionRenderer: "remotion" }, { ...m, graphics, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+    expect(outcome.status).toBe("edited");
+    expect(graphics).toHaveBeenCalledTimes(1);
+    const layerPath = seenArgs[seenArgs.indexOf("libvpx-vp9") + 2];
+    expect(layerPath).toMatch(/captions-layer\.webm$/);
+    const graph = seenArgs[seenArgs.indexOf("-filter_complex") + 1];
+    expect(graph).toMatch(/\[\d+:v\]overlay=0:1150:format=auto:eof_action=pass/);
+    expect(graph).not.toContain("subtitles=");
+    const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+    expect(manifest).toMatchObject({ captions_renderer: "remotion", graphics_layer: { frames: 180, render_s: 3.2, top_y: 1150 }, not_applied: [] });
+    expect(m.row).toMatchObject({ status: "final_qa" });
+  });
+
+  it("Remotion layer fails → falls back to the .ass captions; the video is still made (final_qa), manifest says so", async () => {
+    const m = memory();
+    const graphics = vi.fn(async () => {
+      throw new Error("Chrome could not start");
+    });
+    const outcome = await runEditJob({ ...job, captionRenderer: "remotion" }, { ...m, graphics, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+    expect(outcome.status).toBe("edited");
+    const graph = seenArgs[seenArgs.indexOf("-filter_complex") + 1];
+    expect(graph).toContain("subtitles=");
+    expect(seenArgs).not.toContain("libvpx-vp9");
+    const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+    expect(manifest).toMatchObject({ captions_renderer: "ass_fallback", graphics_layer: null });
+    expect(await readdir(tmpRoot)).toEqual([]);
+  });
+
+  it("style kits: Remotion asked but the kit's captions are not big_words → no layer, that style's .ass captions", async () => {
+    const m = memory();
+    const graphics = vi.fn();
+    await runEditJob({ ...job, captionRenderer: "remotion", captionStyle: "small_box" }, { ...m, graphics, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+    expect(graphics).not.toHaveBeenCalled();
+    expect(seenArgs[seenArgs.indexOf("-filter_complex") + 1]).toContain("subtitles=");
+    const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+    expect(manifest).toMatchObject({ captions_renderer: "ass", caption_style: "small_box", graphics_layer: null });
+  });
+
+  describe("scenes video (VIDEO_SCENES=remotion)", () => {
+    // The sample script split into parts, as the script writer tags them.
+    const beats = [
+      { role: "hook" as const, at_words: "Stop scrolling!", text: "", broll: "" },
+      { role: "point" as const, at_words: "Here are 3", text: "3 quick tips", broll: "" },
+      { role: "example" as const, at_words: "grow your café", text: "", broll: "coffee shop" },
+      { role: "cta" as const, at_words: "Book a free", text: "", broll: "" },
+    ];
+    const scenesJob = { ...job, sceneRenderer: "remotion" as const, styleKit: "energetic" as const, editPlan: { ...script.edit_plan, beats }, scenesBrand: { name: "Cafe Co", tag: "QUICK TIP", role_label: "Founder" } };
+    const stockClip = (id: string) => ({
+      id, keyword: "coffee shop", file: path.join(process.cwd(), "tests", "fixtures", "broll", "cafe-green.mp4"), width: 540, height: 960, duration_s: 3.5, source: "mock" as const,
+    });
+    const okScenes = () =>
+      vi.fn(async (input: { outFile: string }) => {
+        await writeFile(input.outFile, Buffer.from("scenes picture"));
+        return { render_s: 40, frames: 180 };
+      });
+
+    it("the beats become the kit's scenes; Remotion draws the picture; ffmpeg adds sound and labels only", async () => {
+      const m = memory();
+      const scenes = okScenes();
+      const broll = { search: vi.fn(async () => [stockClip("mock:cafe")]) };
+      const outcome = await runEditJob({ ...scenesJob, aiLabel: true }, { ...m, broll, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+      expect(outcome.status).toBe("edited");
+      expect(scenes).toHaveBeenCalledTimes(1);
+      const input = scenes.mock.calls[0][0] as unknown as { props: Record<string, unknown> & { scenes: { type: string }[] }; media: { face: { file: string }; broll: Record<string, unknown> } };
+      expect(input.props.scenes.map((s) => s.type)).toEqual(["full_face", "face_card", "split", "end_card"]);
+      expect(input.props).toMatchObject({ kit: "energetic", caption_style: "big_words", name: "Cafe Co", tag: "QUICK TIP", trial: false, headline: "Stop scrolling!" });
+      expect(input.props).not.toHaveProperty("preview");
+      expect(input.media.face.file).toMatch(/raw\.mp4$/);
+      expect(Object.keys(input.media.broll)).toEqual(["coffee shop"]);
+      // ffmpeg: the scenes picture is the video; no b-roll cut-ins, no .ass captions; the voice is input 0.
+      const graph = seenArgs[seenArgs.indexOf("-filter_complex") + 1];
+      const scenesFile = seenArgs.find((a) => a.endsWith("scenes.mp4"))!;
+      expect(graph).toMatch(new RegExp(`^\\[${seenArgs.filter((a, i) => seenArgs[i - 1] === "-i").indexOf(scenesFile)}:v\\]scale=1080:1920`));
+      expect(graph).not.toContain("subtitles=");
+      expect(graph).not.toContain("overlay=enable");
+      expect(graph).toContain("[0:a]");
+      expect(graph).toContain(`:text=${escapeFilterValue("AI-generated")}:`);
+      const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+      expect(manifest).toMatchObject({ captions_renderer: "scenes", scenes_renderer: "remotion", broll: [], not_applied: [] });
+      expect(manifest.scenes!.map((s) => [s.type, s.clips])).toEqual([["full_face", []], ["face_card", []], ["split", ["mock:cafe"]], ["end_card", []]]);
+      expect(manifest.scenes![0].start_s).toBe(0);
+      expect(manifest.scenes!.at(-1)!.end_s).toBe(6);
+      expect(m.row).toMatchObject({ status: "final_qa" });
+    });
+
+    it("a b-roll scene without a clip shows the face instead; a Gate 5 caption fix and avoided clips carry over", async () => {
+      const m = memory();
+      const scenes = okScenes();
+      const broll = { search: vi.fn(async () => [stockClip("mock:bad")]) };
+      await runEditJob(
+        { ...scenesJob, captionStyle: "small_box", avoidBrollClips: ["mock:bad"] },
+        { ...m, broll, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
+      );
+      const input = scenes.mock.calls[0][0] as unknown as { props: { scenes: { type: string }[]; caption_style: string } };
+      expect(input.props.scenes.map((s) => s.type)).toEqual(["full_face", "face_card", "full_face", "end_card"]);
+      expect(input.props.caption_style).toBe("small_box");
+    });
+
+    it("calm kits never get the circle: a story part becomes a split screen", async () => {
+      const m = memory();
+      const scenes = okScenes();
+      const broll = { search: vi.fn(async () => [stockClip("mock:cafe")]) };
+      const story = beats.map((b) => (b.role === "example" ? { ...b, role: "story" as const } : b));
+      await runEditJob(
+        { ...scenesJob, styleKit: "professional", editPlan: { ...scenesJob.editPlan, beats: story } },
+        { ...m, broll, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
+      );
+      const input = scenes.mock.calls[0][0] as unknown as { props: { scenes: { type: string }[] } };
+      expect(input.props.scenes[2].type).toBe("split");
+    });
+
+    it("the scenes render fails → the plain edit is made (b-roll cut-ins, .ass captions); manifest says fallback", async () => {
+      const m = memory();
+      const scenes = vi.fn(async () => {
+        throw new Error("Chrome could not start");
+      });
+      const outcome = await runEditJob(scenesJob, { ...m, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+      expect(outcome.status).toBe("edited");
+      const graph = seenArgs[seenArgs.indexOf("-filter_complex") + 1];
+      expect(graph).toContain("subtitles=");
+      expect(seenArgs.some((a) => a.endsWith("scenes.mp4"))).toBe(false);
+      const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+      expect(manifest).toMatchObject({ scenes_renderer: "fallback", scenes: null, captions_renderer: "ass" });
+      expect(await readdir(tmpRoot)).toEqual([]);
+    });
+
+    it("no beats (an older script) or VIDEO_SCENES off → no scenes step, the plain edit", async () => {
+      for (const variant of [{ ...scenesJob, editPlan: script.edit_plan }, { ...scenesJob, sceneRenderer: "none" as const }]) {
+        const m = memory();
+        const scenes = okScenes();
+        await runEditJob(variant, { ...m, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+        expect(scenes).not.toHaveBeenCalled();
+        const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+        expect(manifest).toMatchObject({ scenes_renderer: "none", scenes: null });
+      }
+    });
+
+    it("trial videos tell the template, so the kit tag leaves room for the trial tag", async () => {
+      const m = memory({ watermark: true });
+      const scenes = okScenes();
+      await runEditJob(scenesJob, { ...m, scenes, broll: { search: vi.fn(async () => [stockClip("mock:cafe")]) }, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+      const input = scenes.mock.calls[0][0] as unknown as { props: { trial: boolean } };
+      expect(input.props.trial).toBe(true);
+    });
+  });
+
+  it("default (no Remotion asked): no layer step, .ass captions, manifest 'ass'", async () => {
+    const m = memory();
+    const graphics = vi.fn();
+    await runEditJob(job, { ...m, graphics, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+    expect(graphics).not.toHaveBeenCalled();
+    const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+    expect(manifest.captions_renderer).toBe("ass");
+  });
+
   it("p5-a2: the finished edit saves what it built (videos.edit_manifest) for Gate 4", async () => {
     const m = memory();
     await runEditJob(job, { ...m, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
@@ -232,8 +393,11 @@ describe("runEditJob", () => {
     const m = memory();
     await runEditJob(job, { ...m, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir() });
     expect(m.row.transcript).toEqual(fixture);
-    expect(seenAss).toContain("{\\c&H1F5AFF&}STOP{\\c&HFFFFFF&}\\NSCROLLING!"); // p4-b1: 104 px, so one word per line here
-    expect(seenAss).toContain("{\\c&H1F5AFF&}3{\\c&HFFFFFF&}"); // the edit plan's emphasis word
+    // big_words is animated (fade + pop tags); without them it is the same caption text as before.
+    const plainAss = seenAss.replace(/\{\\fad\([^}]*\}/g, "").replace(/\{\\t\([^}]*\}/g, "").replace(/\{\\fscx100\\fscy100\}/g, "");
+    expect(plainAss).toContain("{\\c&H1F5AFF&}STOP{\\c&HFFFFFF&}\\NSCROLLING!"); // p4-b1: 104 px, so one word per line here
+    expect(plainAss).toContain("{\\c&H1F5AFF&}3{\\c&HFFFFFF&}"); // the edit plan's emphasis word
+    expect(seenAss).toContain("\\fad(120,0)");
   });
 
   it("uses the transcript from the payload, or the one already on the row, without calling speech-to-text", async () => {

@@ -28,6 +28,7 @@ const EDIT_PLAN = {
     { at_words: "with one simple", keyword: "phone" },
   ],
   emphasis_words: ["WhatsApp"],
+  beats: [],
 };
 const TRANSCRIPT = transcriptFor(DISPLAY, 10);
 

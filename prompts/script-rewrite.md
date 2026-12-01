@@ -8,6 +8,6 @@ Rules:
 - The call to action points to one of the brand's real offers.
 - Remove any fact that isn't in the brand details, or say it as an opinion.
 - No banned words. The brand's language all the way through.
-- Update `display_text`, `captions`, `hashtags`, `broll_keywords` and `edit_plan` so they match the new text.
+- Update `display_text`, `captions`, `hashtags`, `broll_keywords` and `edit_plan` (including `beats`: each `at_words` must still be copied exactly from the new `display_text`) so they match the new text.
 
 Return the full script in the same shape as the original.

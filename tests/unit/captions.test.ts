@@ -281,7 +281,7 @@ describe("buildAss", () => {
   });
 
   it("big_words: one event per word, the active word in the brand colour", () => {
-    const { events } = parseAss(buildAss({ displayText: script.display_text, transcript, brandColour: "#FF5A1F" }));
+    const { events } = parseAss(buildAss({ displayText: script.display_text, transcript, brandColour: "#FF5A1F", animate: false }));
     expect(events).toHaveLength(script.display_text.split(" ").length);
     // p4-b1: at 104 px "STOP SCROLLING!" (15 letters) no longer fits one line, so it breaks.
     expect(events[0].text).toBe("{\\c&H1F5AFF&}STOP{\\c&HFFFFFF&}\\NSCROLLING!");
@@ -351,6 +351,7 @@ describe("buildAss", () => {
       transcript,
       brandColour: "#FF5A1F",
       emphasisWords: script.edit_plan.emphasis_words, // ["3", "WhatsApp", "free"]
+      animate: false,
     });
     const texts = parseAss(ass).events.map((e) => e.text);
     const on = (w: string) => `{\\c&H1F5AFF&}${w}{\\c&HFFFFFF&}`;
@@ -374,7 +375,7 @@ describe("buildAss", () => {
   });
 
   it("p4-b1 5d: without emphasis words, big_words colours the spoken word (part A behaviour)", () => {
-    const { events } = parseAss(buildAss({ displayText: "Grow your cafe", transcript: words([["grow", 0, 0.4], ["your", 0.4, 0.7], ["cafe", 0.7, 1.2]]) }));
+    const { events } = parseAss(buildAss({ displayText: "Grow your cafe", transcript: words([["grow", 0, 0.4], ["your", 0.4, 0.7], ["cafe", 0.7, 1.2]]), animate: false }));
     expect(events.map((e) => e.text)).toEqual([
       "{\\c&H00D4FF&}GROW{\\c&HFFFFFF&} YOUR CAFE",
       "GROW {\\c&H00D4FF&}YOUR{\\c&HFFFFFF&} CAFE",
@@ -383,8 +384,46 @@ describe("buildAss", () => {
   });
 
   it("an invalid brand colour falls back to the default highlight", () => {
-    const ass = buildAss({ displayText: "Hello", transcript: words([["hello", 0, 1]]), brandColour: "red;}{\\b1" });
+    const ass = buildAss({ displayText: "Hello", transcript: words([["hello", 0, 1]]), brandColour: "red;}{\\b1", animate: false });
     expect(parseAss(ass).events.map((e) => e.text)).toEqual(["{\\c&H00D4FF&}HELLO{\\c&HFFFFFF&}"]);
+  });
+
+  const GROW = (): Transcript => words([["grow", 0, 0.4], ["your", 0.4, 0.7], ["cafe", 0.7, 1.2]]);
+  /** Removes the animation tags; what is left must be exactly the plain captions. */
+  const stripAnimation = (t: string) =>
+    t.replace(/\{\\fad\([^}]*\}/g, "").replace(/\{\\t\([^}]*\}/g, "").replace(/\{\\fscx100\\fscy100\}/g, "");
+
+  it("animated (big_words default): the page fades in on its first event and out on its last; the spoken word pops", () => {
+    const { events } = parseAss(buildAss({ displayText: "Grow your cafe", transcript: GROW() }));
+    const pop = (w: string) => `{\\t(0,80,\\fscx108\\fscy108)\\t(80,160,\\fscx100\\fscy100)}${w}{\\fscx100\\fscy100}`;
+    expect(events.map((e) => e.text)).toEqual([
+      `{\\fad(120,0)}{\\c&H00D4FF&}${pop("GROW")}{\\c&HFFFFFF&} YOUR CAFE`,
+      `GROW {\\c&H00D4FF&}${pop("YOUR")}{\\c&HFFFFFF&} CAFE`,
+      `{\\fad(0,120)}GROW YOUR {\\c&H00D4FF&}${pop("CAFE")}{\\c&HFFFFFF&}`,
+    ]);
+    const plain = parseAss(buildAss({ displayText: "Grow your cafe", transcript: GROW(), animate: false })).events;
+    expect(events.map((e) => stripAnimation(e.text))).toEqual(plain.map((e) => e.text));
+    expect(events.map((e) => [e.start, e.end])).toEqual(plain.map((e) => [e.start, e.end]));
+  });
+
+  it("animated: a one-word page fades in and out in one event; a shrunk page pops from its own size", () => {
+    const one = parseAss(buildAss({ displayText: "Hello", transcript: words([["hello", 0, 1]]) })).events;
+    expect(one.map((e) => e.text)).toEqual([
+      "{\\fad(120,120)}{\\c&H00D4FF&}{\\t(0,80,\\fscx108\\fscy108)\\t(80,160,\\fscx100\\fscy100)}HELLO{\\fscx100\\fscy100}{\\c&HFFFFFF&}",
+    ]);
+    const long = parseAss(
+      buildAss({ displayText: "Supercalifragilisticexpialidocious", transcript: words([["supercalifragilisticexpialidocious", 0, 1]]) }),
+    ).events;
+    const scale = Number(/^\{\\fad\(120,120\)\}\{\\fscx(\d+)\\fscy\d+\}/.exec(long[0].text)?.[1]);
+    expect(scale).toBeLessThan(100);
+    expect(long[0].text).toContain(`\\fscx${Math.round((scale * 108) / 100)}`);
+    expect(long[0].text).toContain(`\\fscx${scale}\\fscy${scale})}`);
+  });
+
+  it("small_box and minimal stay still (no animation) unless asked", () => {
+    for (const style of ["small_box", "minimal"] as const) {
+      expect(buildAss({ displayText: "Grow your cafe", transcript: GROW(), style })).not.toMatch(/\\fad|\\t\(/);
+    }
   });
 });
 

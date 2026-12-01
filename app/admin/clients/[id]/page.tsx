@@ -22,6 +22,9 @@ import { resolveClientFeedbackAction } from "./feedback-actions";
 import { generateBrandProfile, saveProfileEdit } from "./actions";
 import { inviteClientAction } from "./invite-actions";
 import { ClientInviteForm } from "@/components/admin/client-invite-form";
+import { StyleKitForm } from "@/components/admin/style-kit-form";
+import { isStyleKitName, kitForBrand, kitNameForBrand, VIDEO_LAYOUTS } from "@/lib/style-kits";
+import { saveStyleKitAction } from "./style-actions";
 
 export default function BrandPage({ params }: PageProps<"/admin/clients/[id]">) {
   return (
@@ -72,6 +75,23 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
         </CardHeader>
         <CardContent>
           <ClientInviteForm action={inviteClientAction.bind(null, brand.id)} defaultEmail={brand.contact_email} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Video style</CardTitle>
+          <p className="text-muted-foreground text-sm">
+            Every video of this client uses this style: {kitForBrand(brand).label} ({kitForBrand(brand).suits}). {VIDEO_LAYOUTS.talking.label} posts:{" "}
+            {VIDEO_LAYOUTS.talking.mix}. {VIDEO_LAYOUTS.story.label} posts: {VIDEO_LAYOUTS.story.mix}. A change applies to new videos only.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <StyleKitForm
+            action={saveStyleKitAction.bind(null, brand.id)}
+            saved={isStyleKitName(brand.style_kit) ? brand.style_kit : null}
+            nicheKit={kitNameForBrand({ niche: brand.niche })}
+          />
         </CardContent>
       </Card>
 

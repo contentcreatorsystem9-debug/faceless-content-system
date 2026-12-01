@@ -106,6 +106,18 @@ export type EditExtras = {
   watermark?: boolean;
   /** Always applied (QA-SPEC Gate 4); kept so the guard can check it. */
   faststart?: boolean;
+  /**
+   * Remotion graphics layer (docs/REMOTION-PLAN.md): a transparent VP9 .webm of the caption band,
+   * laid at y = top_y INSTEAD of the .ass captions. Null/absent = the .ass captions (subtitles).
+   */
+  graphics_layer?: { path: string; top_y: number } | null;
+  /**
+   * Scenes video (lib/scenes-render.ts): the whole finished PICTURE drawn by Remotion (face,
+   * b-roll, split screens, cards, captions, end card), silent, 1080x1920. When set it REPLACES the
+   * raw video's picture: no b-roll cut-ins, no .ass captions, no captions layer. The voice still
+   * comes from the raw video; music, loudness, AI label and trial marks are added as usual.
+   */
+  scenes_video?: { path: string } | null;
 };
 
 export type EditArgsInput = {
@@ -216,7 +228,21 @@ export type VideoGraphOptions = {
   broll?: { input: number; start_s: number; duration_s: number }[];
   aiLabel?: boolean;
   watermark?: boolean;
+  /** The Remotion captions layer (its input index and where it sits) replaces the .ass captions. */
+  layer?: { input: number; top_y: number } | null;
+  /** The scenes video's input index: its picture replaces everything above (see EditExtras). */
+  scenes?: { input: number } | null;
 };
+
+/** The scenes picture, fitted to the output (also matched by notYetApplied). */
+export function scenesBase(input: number): string {
+  return `[${input}:v]${COVER}`;
+}
+
+/** The overlay that lays the transparent captions layer on the video (also matched by notYetApplied). */
+export function layerOverlay(input: number, topY: number): string {
+  return `[${input}:v]overlay=0:${Math.round(topY)}:format=auto:eof_action=pass`;
+}
 
 /**
  * [0:v] → cover 1080x1920 → square pixels → 30 fps → b-roll cut-ins (each
@@ -225,13 +251,17 @@ export type VideoGraphOptions = {
  * watermark → [vout].
  */
 export function videoFilterGraph(captionsPath: string, fontsDir: string, options: VideoGraphOptions = {}): string {
+  const marks = [...(options.aiLabel ? [labelFilter(fontsDir)] : []), ...(options.watermark ? [watermarkFilter(fontsDir)] : [])];
   const finish = [
     `subtitles=filename=${escapeFilterValue(filterPath(captionsPath))}:fontsdir=${escapeFilterValue(filterPath(fontsDir))}`,
-    ...(options.aiLabel ? [labelFilter(fontsDir)] : []),
-    ...(options.watermark ? [watermarkFilter(fontsDir)] : []),
+    ...marks,
   ].join(",");
+  if (options.scenes) return `${scenesBase(options.scenes.input)}${marks.length > 0 ? `,${marks.join(",")}` : ""}[vout]`;
   const cuts = options.broll ?? [];
-  if (cuts.length === 0) return `[0:v]${COVER},${finish}[vout]`;
+  const layer = options.layer ?? null;
+  // Remotion layer: [video][layer]overlay=…, then the AI label and trial marks on top, as with .ass.
+  const layered = (from: string) => `[${from}]${layerOverlay(layer!.input, layer!.top_y)}${marks.length > 0 ? `,${marks.join(",")}` : ""}[vout]`;
+  if (cuts.length === 0) return layer ? `[0:v]${COVER}[base];${layered("base")}` : `[0:v]${COVER},${finish}[vout]`;
   const parts = [`[0:v]${COVER}[base]`];
   let last = "base";
   cuts.forEach((cut, i) => {
@@ -243,7 +273,7 @@ export function videoFilterGraph(captionsPath: string, fontsDir: string, options
     parts.push(`[${last}][${label}]overlay=enable='between(t,${start},${round(start + duration)})':eof_action=pass[v${i + 1}]`);
     last = `v${i + 1}`;
   });
-  parts.push(`[${last}]${finish}[vout]`);
+  parts.push(layer ? layered(last) : `[${last}]${finish}[vout]`);
   return parts.join(";");
 }
 
@@ -280,11 +310,18 @@ export function buildEditArgs(input: EditArgsInput): string[] {
   const music = extras.music ? checkPath(extras.music.path, "music file") : null;
   if (music && !(input.durationS && input.durationS > 0)) throw new Error("The video length is needed to add music.");
   const musicIndex = 1 + broll.length;
+  const layer = extras.graphics_layer ? { path: checkPath(extras.graphics_layer.path, "graphics layer"), top_y: extras.graphics_layer.top_y } : null;
+  const layerIndex = musicIndex + (music ? 1 : 0);
+  const scenes = extras.scenes_video ? checkPath(extras.scenes_video.path, "scenes video") : null;
+  if (scenes && (broll.length > 0 || layer)) throw new Error("A scenes video replaces the b-roll and the captions layer; do not pass both.");
+  const scenesIndex = layerIndex + (layer ? 1 : 0);
   const graph = [
     videoFilterGraph(captions, fonts, {
       broll: broll.map((cut, i) => ({ input: 1 + i, start_s: cut.start_s, duration_s: cut.duration_s })),
       aiLabel: extras.ai_label === true,
       watermark: extras.watermark === true,
+      layer: layer ? { input: layerIndex, top_y: layer.top_y } : null,
+      scenes: scenes ? { input: scenesIndex } : null,
     }),
     audioFilterGraph({ music: music ? { input: musicIndex, durationS: input.durationS! } : null, loudness: extras.loudness ?? null }),
   ].join(";");
@@ -295,6 +332,9 @@ export function buildEditArgs(input: EditArgsInput): string[] {
     "-i", source,
     ...broll.flatMap((cut) => ["-i", cut.path]),
     ...(music ? musicInput(music) : []),
+    // libvpx-vp9 is the decoder that keeps a VP9 .webm's alpha channel (ffmpeg's own VP9 decoder drops it).
+    ...(layer ? ["-c:v", "libvpx-vp9", "-i", layer.path] : []),
+    ...(scenes ? ["-i", scenes] : []),
     "-filter_complex", graph,
     "-map", "[vout]", "-map", "[aout]", // the voice track is required: no sound = an error, not a silent reel
     "-c:v", o.video_codec, "-preset", o.preset, "-crf", String(o.crf), "-pix_fmt", o.pix_fmt,
@@ -336,6 +376,23 @@ export function notYetApplied(extras: EditExtras | undefined, args: string[]): s
       },
     ],
     ["faststart", extras.faststart === true, () => args.some((a, i) => a === "-movflags" && args[i + 1] === "+faststart")],
+    [
+      "graphics_layer",
+      Boolean(extras.graphics_layer),
+      () => {
+        const at = inputs.indexOf(extras.graphics_layer!.path);
+        // inputs[] is in command-line order, so its position is the ffmpeg input index.
+        return at > 0 && graph.includes(layerOverlay(at, extras.graphics_layer!.top_y)) && !graph.includes("subtitles=");
+      },
+    ],
+    [
+      "scenes_video",
+      Boolean(extras.scenes_video),
+      () => {
+        const at = inputs.indexOf(extras.scenes_video!.path);
+        return at > 0 && graph.startsWith(scenesBase(at)) && !graph.includes("subtitles=");
+      },
+    ],
   ];
   return checks.filter(([, asked, applied]) => asked && !applied()).map(([name]) => name);
 }

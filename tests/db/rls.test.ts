@@ -353,6 +353,18 @@ describe("avatars (Phase 3 twin creation)", () => {
     });
   });
 
+  it("style kits: brands.style_kit takes only a known kit or nothing; customers can neither read nor write it", async () => {
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set style_kit = 'professional' where id = $1", [BRAND_A]);
+      await expect(db.query("update public.brands set style_kit = 'neon' where id = $1", [BRAND_A])).rejects.toThrow(/check constraint/);
+      await db.query("update public.brands set style_kit = null where id = $1", [BRAND_A]);
+    });
+    await asUser(USER_A, async () => {
+      await expect(db.query("select style_kit from public.brands")).rejects.toThrow(/permission denied/);
+      await expect(db.query("update public.brands set style_kit = 'premium' where id = $1", [BRAND_A])).rejects.toThrow(/permission denied/);
+    });
+  });
+
   it("decision 2: consents.clip_check_status takes only pending/running/done/failed", async () => {
     await asRole("service_role", null, async () => {
       const consent = await db.query<{ id: string; status: string | null }>(
@@ -679,7 +691,7 @@ describe("audit fix 9: customer-safe columns on brands, posts, scripts, consents
         "language", "pillars", "posting_days", "posts_per_week", "audience_countries", "posting_times_override",
         "autopilot_level", "profile_md", "current_version", "contact_email", "created_at",
       ],
-      internal: ["engine", "words_per_second", "is_managed", "paused"],
+      internal: ["engine", "words_per_second", "is_managed", "paused", "style_kit"],
     },
     posts: {
       customer: ["id", "brand_id", "scheduled_for", "pillar", "title", "hook", "format", "status", "plan_approved_at", "created_at"],

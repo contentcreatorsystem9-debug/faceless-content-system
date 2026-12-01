@@ -27,7 +27,10 @@ let work: string;
 beforeAll(async () => {
   if (!FFMPEG) return;
   root = await mkdtemp(path.join(os.tmpdir(), "p4-edit-it-"));
-  work = path.join(root, "a:b's [x],y;z\\w"); // every character escapeFilterValue handles
+  // Every character escapeFilterValue handles. Windows forbids ":" and "\" in folder names, so there the
+  // folder keeps the rest (quote, brackets, comma, semicolon, space); tests/unit/edit.test.ts still
+  // covers ":" and "\" escaping on every system.
+  work = path.join(root, process.platform === "win32" ? "a b's [x],y;z" : "a:b's [x],y;z\\w");
   await mkdir(work);
 });
 afterAll(async () => {

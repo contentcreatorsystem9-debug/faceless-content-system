@@ -464,7 +464,8 @@ describe("one FAST fallback when MAIN or PLANNER stays overloaded", () => {
       () => scriptAnswer("claude-haiku-5-5"),
     ]);
     const out = await runClaudeTask("script", scriptCtx, { mock: false, client, sleep, logUsage });
-    expect(out).toEqual(SCRIPT);
+    // An answer without beats parses with none (edit_plan.beats defaults to []).
+    expect(out).toEqual({ ...SCRIPT, edit_plan: { ...SCRIPT.edit_plan, beats: [] } });
     expect(client.calls).toHaveLength(4);
     const models = client.calls.map((c) => (c as { model: string }).model);
     expect(models).toEqual(["claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);

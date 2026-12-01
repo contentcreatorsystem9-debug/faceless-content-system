@@ -58,7 +58,8 @@ let work: string;
 beforeAll(async () => {
   if (!FFMPEG) return;
   root = await mkdtemp(path.join(os.tmpdir(), "p4b2-it-"));
-  work = path.join(root, "a:b's [x],y;z\\w");
+  // Windows forbids ":" and "\" in folder names (see tests/integration/edit-ffmpeg.test.ts).
+  work = path.join(root, process.platform === "win32" ? "a b's [x],y;z" : "a:b's [x],y;z\\w");
   await mkdir(work);
 });
 afterAll(async () => {
@@ -202,7 +203,9 @@ describe.skipIf(!FFMPEG)("p4-b2 AI label and trial watermark with real ffmpeg", 
     makeTalkingInput(input, 2, "speech");
     const captionsPath = path.join(work, "short.ass");
     const text = "Stop now.";
-    await writeFile(captionsPath, buildAss({ displayText: text, transcript: transcriptFor(text, 2), style: "big_words" }));
+    // Still captions here: these tests compare label/watermark pixels between files frame by frame,
+    // and the caption animation (fade/pop) would add encoder differences around the captions.
+    await writeFile(captionsPath, buildAss({ displayText: text, transcript: transcriptFor(text, 2), style: "big_words", animate: false }));
     for (const [name, extras] of Object.entries(variants) as [keyof typeof variants, (typeof variants)["both"]][]) {
       out[name] = path.join(work, `label-${name}.mp4`);
       await runFfmpeg(buildEditArgs({ input, output: out[name], captionsPath, fontsDir: captionFontsDir(), durationS: 2, extras }));

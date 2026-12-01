@@ -289,7 +289,7 @@ const EPS = 1e-9;
 const phrase = (text: string) => text.split(/\s+/).map(normalizeToken).filter(Boolean);
 
 /** Start indexes (into `words`) of every place the phrase's tokens appear in a row. */
-function findPhrase(words: TimedWord[], text: string): { first: number; last: number }[] {
+export function findPhrase(words: TimedWord[], text: string): { first: number; last: number }[] {
   const want = phrase(text);
   if (want.length === 0) return [];
   // Words whose normal form is empty (punctuation only) are skipped.

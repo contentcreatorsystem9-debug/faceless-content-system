@@ -40,6 +40,44 @@
       "emphasis_words": [
         "fever",
         "serious?"
+      ],
+      "beats": [
+        {
+          "role": "hook",
+          "at_words": "When is a",
+          "text": "",
+          "broll": ""
+        },
+        {
+          "role": "point",
+          "at_words": "Assalam o alaikum,",
+          "text": "Assalam o alaikum, I'm Dr",
+          "broll": ""
+        },
+        {
+          "role": "example",
+          "at_words": "Let's talk about",
+          "text": "",
+          "broll": "fever myths"
+        },
+        {
+          "role": "point",
+          "at_words": "Most parents in",
+          "text": "Most parents in Lahore only",
+          "broll": ""
+        },
+        {
+          "role": "point",
+          "at_words": "Here is the",
+          "text": "Here is the simple version:",
+          "broll": ""
+        },
+        {
+          "role": "cta",
+          "at_words": "Book your online",
+          "text": "",
+          "broll": ""
+        }
       ]
     }
   },

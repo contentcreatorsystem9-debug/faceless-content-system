@@ -233,5 +233,25 @@ export function technicalIssues(input: TechnicalInput): QaIssue[] {
   if (input.aiLabel && (!manifest.ai_label || manifest.not_applied.includes("ai_label"))) issues.push(hard("ai_label_missing", "The AI-generated label is missing."));
   if (input.watermark && (!manifest.watermark || manifest.not_applied.includes("watermark"))) issues.push(hard("watermark_missing", "The trial watermark is missing."));
   if (!input.watermark && manifest.watermark) issues.push(hard("watermark_not_trial", "A watermark is on a video that is not a trial."));
+
+  // Remotion captions layer (docs/REMOTION-PLAN.md): asked for and recorded, but not in the command → hard.
+  // A fallback to the .ass captions still has captions, so it is only a note for the team (soft).
+  if (manifest.captions_renderer === "remotion" && (!manifest.graphics_layer || manifest.not_applied.includes("graphics_layer"))) {
+    issues.push(hard("graphics_layer_missing", "The animated captions layer was planned but is not in the video."));
+  }
+  if (manifest.captions_renderer === "ass_fallback") {
+    issues.push({ code: "graphics_layer_fallback", detail: "The animated captions could not be made, so the plain captions were used.", at_seconds: null, severity: "soft" });
+  }
+  // Scenes video (VIDEO_SCENES=remotion): recorded as made, but missing from the command or with no
+  // scenes → hard (its captions would be missing too). A fallback is a plain edit: a soft note.
+  if (
+    manifest.captions_renderer === "scenes" &&
+    (manifest.scenes_renderer !== "remotion" || !manifest.scenes || manifest.scenes.length === 0 || manifest.not_applied.includes("scenes_video"))
+  ) {
+    issues.push(hard("scenes_video_missing", "The scenes video was planned but is not in the video."));
+  }
+  if (manifest.scenes_renderer === "fallback") {
+    issues.push({ code: "scenes_fallback", detail: "The scenes video could not be made, so a plain edit was made.", at_seconds: null, severity: "soft" });
+  }
   return issues;
 }

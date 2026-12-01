@@ -36,7 +36,7 @@ function scriptRow(display = DISPLAY): Omit<StoredScript, "id" | "qa_status" | "
     captions: { instagram: "a", tiktok: "b", linkedin: "c", x: "d" },
     hashtags: ["#a", "#b", "#c"],
     broll_keywords: [],
-    edit_plan: { broll_moments: [], emphasis_words: [] },
+    edit_plan: { broll_moments: [], emphasis_words: [], beats: [] },
   };
 }
 

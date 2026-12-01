@@ -20,7 +20,7 @@ const HOOK = "Hi, I'm Ayesha from Bright Smile Dental.";
 const CTA = "Book your free check-up today.";
 
 const manifestFor = (style: EditManifest["caption_style"] = "big_words", over: Partial<EditManifest> = {}): EditManifest => ({
-  version: 1, raw_duration_s: 7.8, format: "talking", caption_style: style, avoid_clips: [], broll_credits: [],
+  version: 1, raw_duration_s: 7.8, format: "talking", caption_style: style, avoid_clips: [], broll_credits: [], captions_renderer: "ass", graphics_layer: null, scenes_renderer: "none", scenes: null,
   captions: [{ start_s: 0.2, end_s: 2.2, scale: 1, lines: [[{ text: "Hi,", start_s: 0.2, end_s: 0.5, source: "matched", stt_indexes: [0] }]] }],
   broll: [{ start_s: 3, duration_s: 2, clip: "clip-coffee" }], protected: { hook_end_s: 2, cta_start_s: 6 },
   music: null, ai_label: true, watermark: false, not_applied: [], ...over,
@@ -192,8 +192,8 @@ describe("Gate 5 fails → ONE automatic fix per QA-SPEC, never counted", () => 
     expect(input.caption_style).toBe("big_words");
     expect(seen[0].images).toBe(input.frames.length);
     expect(input.frames.slice(0, 2)).toEqual([
-      { index: 0, at_seconds: 0, kind: "first", caption: "" },
-      { index: 1, at_seconds: 2, kind: "every_2s", caption: "Hi," },
+      { index: 0, at_seconds: 0, kind: "first", caption: "", scene: null },
+      { index: 1, at_seconds: 2, kind: "every_2s", caption: "Hi,", scene: null },
     ]);
   });
 });

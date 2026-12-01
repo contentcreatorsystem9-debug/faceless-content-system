@@ -91,7 +91,8 @@ export interface ScriptQaStore {
 }
 
 /** The brand fields the gates need (a public.brands row fits). */
-export type QaBrand = ClaudeBrand & { is_managed: boolean; autopilot_level: string };
+/** style_kit: the admin's style choice (lib/style-kits.ts); null/absent = from the niche. */
+export type QaBrand = ClaudeBrand & { is_managed: boolean; autopilot_level: string; style_kit?: string | null };
 
 /** Runs one Claude task: runClaudeTask in the app, a mock in tests. */
 export type RunTask = <T extends ClaudeTaskName>(task: T, ctx: ClaudeContext<T>) => Promise<TaskOutput<T>>;

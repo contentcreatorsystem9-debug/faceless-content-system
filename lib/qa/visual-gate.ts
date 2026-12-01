@@ -10,7 +10,7 @@ import { runFfmpeg, type FfmpegRunner } from "@/lib/edit-flow";
 import { confirmPlanSlot } from "@/lib/plan-slots";
 import { PlainError } from "@/lib/plain-error";
 import { TECH_QA, VISUAL_QA } from "@/lib/qa/config";
-import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
+import { editManifestSchema, sceneAt, stockWindows, type EditManifest } from "@/lib/qa/edit-manifest";
 import type { PipelineStore } from "@/lib/qa/pipeline-types";
 import type { QaIssue } from "@/lib/qa/script-checks";
 import type { RunTask } from "@/lib/qa/script-pipeline";
@@ -120,7 +120,7 @@ export async function sampleFrames(
   deps: { ffmpeg?: FfmpegRunner; probeJson?: (file: string) => Promise<string> } = {},
 ): Promise<ExtractedFrame[]> {
   const probe = parseFrameProbe(await (deps.probeJson ?? probeFinalJson)(file));
-  const plan = framePlan({ durationS: probe.durationS, frameCount: probe.frameCount, fps: probe.fps, broll: manifest.broll });
+  const plan = framePlan({ durationS: probe.durationS, frameCount: probe.frameCount, fps: probe.fps, broll: stockWindows(manifest) });
   const outDir = path.join(workDir, "frames");
   await mkdir(outDir, { recursive: true });
   await (deps.ffmpeg ?? runFfmpeg)(frameExtractArgs({ file, frames: plan, outDir, width: probe.width }), { timeoutS: VISUAL_QA.extract_timeout_s });
@@ -183,7 +183,13 @@ export async function runVisualGate(videoId: string, deps: VisualGateDeps): Prom
             language: brand.language,
             display_text: script.display_text,
             caption_style: manifest.caption_style,
-            frames: frames.map((f, index) => ({ index, at_seconds: f.at_seconds, kind: f.kind, caption: captionAt(manifest, f.at_seconds) })),
+            frames: frames.map((f, index) => ({
+              index,
+              at_seconds: f.at_seconds,
+              kind: f.kind,
+              caption: captionAt(manifest, f.at_seconds),
+              scene: sceneAt(manifest, f.at_seconds),
+            })),
           },
           images: frames.map((f) => ({ mediaType: "image/jpeg" as const, data: Buffer.from(f.jpeg).toString("base64") })),
         });

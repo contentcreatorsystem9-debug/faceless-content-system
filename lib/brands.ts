@@ -28,6 +28,8 @@ export type BrandRow = {
   words_per_second: number;
   is_managed: boolean;
   paused: boolean;
+  /** lib/style-kits.ts; null = the niche's kit. Older rows/demo may not have it. */
+  style_kit?: string | null;
   profile_md: string | null;
   current_version: number;
   created_at: string;

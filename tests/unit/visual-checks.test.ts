@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CAPTION_LAYOUT, captionBoxTop, MAX_PAGE_LINES } from "@/lib/captions";
 import { EDIT_OVERLAYS } from "@/lib/edit";
 import { HUMAN_REVIEW, VISUAL_QA } from "@/lib/qa/config";
-import type { EditManifest } from "@/lib/qa/edit-manifest";
+import { sceneAt, stockWindows, type EditManifest } from "@/lib/qa/edit-manifest";
 import {
   BAND,
   captionAt,
@@ -27,7 +27,7 @@ import { drawBand } from "@/tests/helpers/visual-frames";
 // issues, the one automatic fix, and the human-review rules (QA-SPEC Gates 5 and 6).
 
 const manifest = (over: Partial<EditManifest> = {}): EditManifest => ({
-  version: 1, raw_duration_s: 7.8, format: "talking", caption_style: "big_words", avoid_clips: [], broll_credits: [],
+  version: 1, raw_duration_s: 7.8, format: "talking", caption_style: "big_words", avoid_clips: [], broll_credits: [], captions_renderer: "ass", graphics_layer: null, scenes_renderer: "none", scenes: null,
   captions: [
     { start_s: 0.2, end_s: 1.9, scale: 1, lines: [[{ text: "Hi,", start_s: 0.2, end_s: 0.5, source: "matched", stt_indexes: [0] }], [{ text: "I'm", start_s: 0.6, end_s: 0.9, source: "matched", stt_indexes: [1] }]] },
     { start_s: 2.0, end_s: 3.0, scale: 1, lines: [[{ text: "Brush", start_s: 2.0, end_s: 2.4, source: "matched", stt_indexes: [2] }, { text: "twice", start_s: 2.5, end_s: 2.9, source: "matched", stt_indexes: [3] }]] },
@@ -184,6 +184,24 @@ describe("classifyFix: ONE automatic fix per QA-SPEC (captions/b-roll → re-edi
   });
   it("b-roll stray text → re-edit with that clip swapped out", () => {
     expect(classifyFix([issue("broll_stray_text", 3.5)], manifest())).toMatchObject({ kind: "reedit", captionStyle: null, avoidClips: ["clip-coffee"] });
+  });
+  it("scenes video: stray text in a split screen's stock clip → re-edit avoiding that clip; frames are sampled there", () => {
+    const scenes = manifest({
+      broll: [],
+      scenes_renderer: "remotion",
+      captions_renderer: "scenes",
+      scenes: [
+        { type: "full_face", start_s: 0, end_s: 2.5, clips: [] },
+        { type: "split", start_s: 2.5, end_s: 5, clips: ["clip-office"] },
+        { type: "end_card", start_s: 5, end_s: 7.8, clips: [] },
+      ],
+    });
+    expect(classifyFix([issue("broll_stray_text", 3.4)], scenes)).toMatchObject({ kind: "reedit", avoidClips: ["clip-office"] });
+    expect(stockWindows(scenes)).toEqual([{ start_s: 2.5, duration_s: 2.5, clip: "clip-office" }]);
+    const plan = framePlan({ durationS: 7.8, frameCount: 234, fps: 30, broll: stockWindows(scenes) });
+    expect(plan.find((f) => f.kind === "broll")?.at_seconds).toBeCloseTo(3.75, 1);
+    expect([0, 3, 6, 7.8].map((t) => sceneAt(scenes, t))).toEqual(["full_face", "split", "end_card", "end_card"]);
+    expect(sceneAt(manifest(), 3)).toBeNull();
   });
   it("face or realism problems → re-render once (wins over a caption problem)", () => {
     expect(classifyFix([issue("face_glitch", 4)], manifest()).kind).toBe("rerender");

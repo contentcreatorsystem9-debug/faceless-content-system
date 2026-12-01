@@ -1,4 +1,5 @@
 import { additionalFiles, ffmpeg } from "@trigger.dev/build/extensions/core";
+import { puppeteer } from "@trigger.dev/build/extensions/puppeteer";
 import { defineConfig } from "@trigger.dev/sdk";
 
 // Background jobs (renders, edits, QA, schedules) run on Trigger.dev.
@@ -26,7 +27,23 @@ export default defineConfig({
     // Phase 4: additionalFiles copies the caption fonts into the build ("The
     // output paths will match the path of the file, relative to the root of the
     // project"); the edit task reads path.join(process.cwd(), "assets/fonts").
-    extensions: [ffmpeg(), additionalFiles({ files: ["./assets/fonts/**"] })],
+    //
+    // Remotion captions layer (owner decision 30 Nov 2026, docs/REMOTION-PLAN.md;
+    // UNTESTED until the first deploy, which needs the Trigger.dev card):
+    // - puppeteer() installs Google Chrome in the image and sets PUPPETEER_EXECUTABLE_PATH,
+    //   which lib/graphics-render.ts passes to Remotion as its browser;
+    // - the Remotion entry (remotion/**) and the lib files it imports are copied as source,
+    //   because Remotion bundles them with webpack at run time;
+    // - the Remotion packages and React stay external (installed in the image, not bundled):
+    //   they ship native binaries and their own bundler.
+    extensions: [
+      ffmpeg(),
+      additionalFiles({
+        files: ["./assets/fonts/**", "./remotion/**", "./lib/graphics-layer.ts", "./lib/captions.ts", "./lib/plain-error.ts", "./lib/style-kits.ts"],
+      }),
+      puppeteer(),
+    ],
+    external: ["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"],
     // Our lib/ files start with `import "server-only"`, which throws unless the
     // "react-server" condition is on (server-only/package.json maps it to an
     // empty file). BuildConfig.conditions: "Add custom conditions to the esbuild

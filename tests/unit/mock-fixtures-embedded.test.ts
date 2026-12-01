@@ -54,7 +54,7 @@ describe("mock fixtures without tests/ on disk (the cwd is somewhere else)", () 
     const { mockVisualQa, VISUAL_FIXTURE_TEXTS } = await import("@/lib/qa/visual-mock");
     const out = mockVisualQa({
       language: "en", display_text: VISUAL_FIXTURE_TEXTS["face-glitch"], caption_style: "big_words",
-      frames: [{ index: 0, at_seconds: 0, kind: "first", caption: "" }],
+      frames: [{ index: 0, at_seconds: 0, kind: "first", caption: "", scene: null }],
     });
     expect(out).toMatchObject({ face_natural: false, realism_score: 5 });
   });

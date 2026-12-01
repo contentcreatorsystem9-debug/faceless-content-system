@@ -35,6 +35,7 @@ export type MockBrand = {
 
 const NICHE_PILLARS: Record<string, string[]> = {
   coach: ["Mindset shifts", "Small daily habits", "Client wins", "Myths I disagree with", "Behind the sessions"],
+  lawyer: ["Know your rights", "Common legal mistakes", "Myths about the law", "Case lessons", "When to call a lawyer"],
   consultant: ["Costly mistakes", "Simple frameworks", "Industry myths", "Client stories", "Quick wins"],
   founder: ["Building in public", "Lessons from failure", "Team and hiring", "Money and growth", "Founder habits"],
   freelancer: ["Finding clients", "Pricing your work", "Process and tools", "Client stories", "Freelance life"],
@@ -185,8 +186,25 @@ function scriptExtras(brand: MockBrand, core: { hook: string; body: string; cta:
             ]
           : [{ at_words: firstWords(core.body, 3) || core.hook, keyword: firstWords(pillar, 2).toLowerCase() }],
       emphasis_words: words(core.hook).slice(-2),
+      beats: mockBeats(core, pillar, format),
     },
   };
+}
+
+/** Sample beats: hook, one beat per body sentence (point / example or story), cta. at_words copied from the text. */
+function mockBeats(core: { hook: string; body: string; cta: string }, pillar: string, format: string) {
+  const sentences = core.body.split(/(?<=[.!?])\s+/).filter((s) => words(s).length > 0);
+  const body = sentences.slice(0, 4).map((sentence, i) => {
+    const visual = format === "story" ? i % 2 === 0 : i === 1;
+    return visual
+      ? { role: (format === "story" ? "story" : "example") as "story" | "example", at_words: firstWords(sentence, 3), text: "", broll: firstWords(pillar, 2).toLowerCase() }
+      : { role: "point" as const, at_words: firstWords(sentence, 3), text: firstWords(sentence, 5).replace(/[.!?,]+$/, ""), broll: "" };
+  });
+  return [
+    { role: "hook" as const, at_words: firstWords(core.hook, 3), text: "", broll: "" },
+    ...body,
+    { role: "cta" as const, at_words: firstWords(core.cta, 3), text: "", broll: "" },
+  ];
 }
 
 type ScriptRequest = {

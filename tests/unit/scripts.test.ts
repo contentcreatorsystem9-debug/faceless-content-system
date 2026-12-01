@@ -41,7 +41,7 @@ describe("script schema (lib/ai-schemas.ts)", () => {
     captions: { instagram: "ig", tiktok: "tt", linkedin: "li", x: "x" },
     hashtags: ["#health", "#parents", "#fever"],
     broll_keywords: ["thermometer"],
-    edit_plan: { broll_moments: [{ at_words: "what to watch", keyword: "thermometer" }], emphasis_words: ["fever"] },
+    edit_plan: { broll_moments: [{ at_words: "what to watch", keyword: "thermometer" }], emphasis_words: ["fever"], beats: [] },
   };
 
   it("accepts a full script", () => {
@@ -124,7 +124,7 @@ describe("writeScriptForPost (mock Claude MAIN)", () => {
           captions: { instagram: "a", tiktok: "b", linkedin: "c", x: "d" },
           hashtags: ["#a", "#b", "#c"],
           broll_keywords: [],
-          edit_plan: { broll_moments: [], emphasis_words: [] },
+          edit_plan: { broll_moments: [], emphasis_words: [], beats: [] },
         }),
       }),
     ).rejects.toThrow(PlainError);

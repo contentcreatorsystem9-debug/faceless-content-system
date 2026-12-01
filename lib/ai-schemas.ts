@@ -1,6 +1,7 @@
 // The shape of every answer we ask Claude for. Claude's JSON is checked
 // against these before we use it, in real mode and in mock mode.
 import { z } from "zod";
+import { BEAT_ROLES, SCENE_TYPES } from "@/lib/style-kits";
 
 export const pillarSchema = z.object({
   name: z.string().trim().min(2).max(60),
@@ -65,6 +66,25 @@ export const scriptOutput = z.object({
   edit_plan: z.object({
     broll_moments: z.array(z.object({ at_words: z.string().min(1), keyword: z.string().min(1) })).max(10),
     emphasis_words: z.array(z.string().min(1)).max(15),
+    /**
+     * The script's parts in order, each tagged with what it does (lib/style-kits.ts BEAT_ROLES);
+     * the editor picks a scene for each one from the brand's style kit. Scripts written before
+     * scenes have none (an older row parses as []); the editor then makes a plain edit.
+     */
+    beats: z
+      .array(
+        z.object({
+          role: z.enum(BEAT_ROLES),
+          /** The first 2 to 5 words of this part, exactly as in display_text. */
+          at_words: z.string().trim().min(1).max(80),
+          /** On-screen text, parts split by "|" (see prompts/script.md). "" = none. */
+          text: z.string().max(200),
+          /** Stock-footage search words; "before|after" for compare. "" = none. */
+          broll: z.string().max(100),
+        }),
+      )
+      .max(12)
+      .default([]),
   }),
 });
 
@@ -186,6 +206,8 @@ export const visualQaInput = z.object({
         kind: z.enum(["first", "every_2s", "broll", "last"]),
         /** The caption line on screen at that moment ("" = none). */
         caption: z.string().max(500),
+        /** Scenes videos: the scene on screen (lib/style-kits.ts SCENE_TYPES); null = a plain edit. */
+        scene: z.enum(SCENE_TYPES).nullable().default(null),
       }),
     )
     .min(1)

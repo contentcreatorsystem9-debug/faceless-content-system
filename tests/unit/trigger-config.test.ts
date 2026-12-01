@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import config from "@/trigger.config";
 
 // Rowan's decision 1: trigger.config.ts gains ONLY the ffmpeg build extension
 // and the "react-server" condition (so `import "server-only"` resolves to
-// server-only's empty.js inside tasks instead of throwing). Nothing else moves.
+// server-only's empty.js inside tasks instead of throwing).
+// Owner decision 30 Nov 2026 (docs/REMOTION-PLAN.md): plus Chrome (puppeteer) and
+// the Remotion sources/externals for the animated captions layer. Tell Rowan.
 
 describe("trigger.config.ts", () => {
   it("keeps the project ref, task folder and limits", () => {
@@ -16,7 +20,30 @@ describe("trigger.config.ts", () => {
   it("adds the ffmpeg build extension (sets FFMPEG_PATH and FFPROBE_PATH) and copies the caption fonts", () => {
     // Phase 4 part A: additionalFiles copies assets/fonts into the build so the
     // edit task finds them at path.join(process.cwd(), "assets/fonts").
-    expect(config.build?.extensions?.map((e) => e.name)).toEqual(["ffmpeg", "additionalFiles"]);
+    expect(config.build?.extensions?.map((e) => e.name)).toEqual(["ffmpeg", "additionalFiles", "PuppeteerExtension"]);
+  });
+
+  it("Remotion: every lib file the Remotion bundle loads at run time is copied into the build", () => {
+    // Remotion bundles remotion/ with webpack INSIDE the task, so the lib files it imports (and
+    // theirs, except type-only imports) must be in additionalFiles.
+    const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+    const runtimeImports = (source: string) =>
+      [...source.matchAll(/^import (?!type )[^;]*?from "(?:\.\.\/|@\/)lib\/([\w-]+)"/gm)].map((m) => `lib/${m[1]}.ts`);
+    const needed = new Set<string>();
+    const queue = readdirSync(path.join(process.cwd(), "remotion")).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => runtimeImports(read(`remotion/${f}`)));
+    while (queue.length > 0) {
+      const file = queue.pop()!;
+      if (needed.has(file)) continue;
+      needed.add(file);
+      queue.push(...runtimeImports(read(file)));
+    }
+    const configSource = read("trigger.config.ts");
+    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/style-kits.ts"]);
+    for (const file of needed) expect(configSource).toContain(`"./${file}"`);
+  });
+
+  it("Remotion: its packages and React stay external (native binaries, own bundler)", () => {
+    expect(config.build?.external).toEqual(["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"]);
   });
 
   it("adds the react-server condition so server-only does not throw in tasks", () => {

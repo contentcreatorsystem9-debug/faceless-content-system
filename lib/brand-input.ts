@@ -5,6 +5,7 @@ import { z } from "zod";
 export const NICHE_PRESETS = [
   { value: "coach", label: "Coach" },
   { value: "consultant", label: "Consultant" },
+  { value: "lawyer", label: "Lawyer" },
   { value: "founder", label: "Founder" },
   { value: "freelancer", label: "Freelancer" },
   { value: "agency", label: "Agency" },

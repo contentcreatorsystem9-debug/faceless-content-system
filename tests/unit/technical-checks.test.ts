@@ -89,7 +89,7 @@ describe("parsers", () => {
 const DISPLAY = "Stop scrolling! Grow your WhatsApp sales today. Book a free call now.";
 const TRANSCRIPT = transcriptFor("stop scrolling grow your whatsapp sales today book a free call now", 6);
 const goodManifest = (): EditManifest => ({
-  version: 1, raw_duration_s: 6, format: "talking", caption_style: "big_words", avoid_clips: [], broll_credits: [],
+  version: 1, raw_duration_s: 6, format: "talking", caption_style: "big_words", avoid_clips: [], broll_credits: [], captions_renderer: "ass", graphics_layer: null, scenes_renderer: "none", scenes: null,
   captions: groupPages(alignWords(DISPLAY, TRANSCRIPT), "big_words"),
   broll: [{ start_s: 2, duration_s: 1.5, clip: "cafe-green" }],
   protected: { hook_end_s: 1.5, cta_start_s: 4 },
@@ -165,6 +165,35 @@ describe("technicalIssues: one rule per QA-SPEC Gate 4 check", () => {
     const word = m.captions.flatMap((p) => p.lines.flat()).find((w) => w.text === "WhatsApp")!;
     word.text = "WhatApp";
     expect(codes({ ...good(), manifest: m })).toEqual(["caption_text", "caption_brand_name"]);
+  });
+
+  it("Remotion layer: planned but missing → hard; a fallback to .ass captions → only a soft note", () => {
+    const remotion = { ...goodManifest(), captions_renderer: "remotion" as const, graphics_layer: { frames: 180, render_s: 3, top_y: 1150 } };
+    expect(codes({ ...good(), manifest: remotion })).toEqual([]);
+    expect(codes({ ...good(), manifest: { ...remotion, graphics_layer: null } })).toEqual(["graphics_layer_missing"]);
+    expect(codes({ ...good(), manifest: { ...remotion, not_applied: ["graphics_layer"] } })).toEqual(["graphics_layer_missing"]);
+    const fallback = technicalIssues({ ...good(), manifest: { ...goodManifest(), captions_renderer: "ass_fallback" } });
+    expect(fallback).toEqual([expect.objectContaining({ code: "graphics_layer_fallback", severity: "soft" })]);
+  });
+
+  it("scenes video: planned but missing or empty → hard; a fallback to the plain edit → only a soft note", () => {
+    const scenes = {
+      ...goodManifest(),
+      broll: [],
+      protected: null,
+      captions_renderer: "scenes" as const,
+      scenes_renderer: "remotion" as const,
+      scenes: [
+        { type: "full_face" as const, start_s: 0, end_s: 3, clips: [] },
+        { type: "split" as const, start_s: 3, end_s: 6, clips: ["mock:cafe"] },
+      ],
+    };
+    expect(codes({ ...good(), manifest: scenes })).toEqual([]);
+    expect(codes({ ...good(), manifest: { ...scenes, scenes: [] } })).toEqual(["scenes_video_missing"]);
+    expect(codes({ ...good(), manifest: { ...scenes, scenes_renderer: "fallback" } })).toContain("scenes_video_missing");
+    expect(codes({ ...good(), manifest: { ...scenes, not_applied: ["scenes_video"] } })).toEqual(["scenes_video_missing"]);
+    const fallback = technicalIssues({ ...good(), manifest: { ...goodManifest(), scenes_renderer: "fallback" } });
+    expect(fallback).toEqual([expect.objectContaining({ code: "scenes_fallback", severity: "soft" })]);
   });
 
   it("caption layout: at most 2 lines, inside the safe zone", () => {

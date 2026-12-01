@@ -66,7 +66,18 @@ export type CaptionStyle = {
   /** Average letter width as a share of the font size (rough, used for layout checks). */
   char_width_em: number;
   line_height: number;
+  /** Animated captions (CAPTION_ANIMATION): page fade + slide up, the spoken word pops. Default off. */
+  animate?: boolean;
 };
+
+/**
+ * FFmpeg animated captions (docs/REMOTION-PLAN.md step 1): plain ASS override tags, so libass
+ * draws them inside the normal ffmpeg edit at no extra cost.
+ * - fade_ms: each page fades in when it appears and out when it goes;
+ * - pop_scale / pop_ms: the word being said grows to pop_scale % and settles back to 100 %.
+ * (No slide: a moving caption would need \move/\pos, and captions are placed by margins only.)
+ */
+export const CAPTION_ANIMATION = { fade_ms: 120, pop_scale: 108, pop_ms: 160 } as const;
 
 /** The 3 caption styles. Change looks here and nowhere else. */
 export const CAPTION_STYLES: Record<CaptionStyleName, CaptionStyle> = {
@@ -78,7 +89,7 @@ export const CAPTION_STYLES: Record<CaptionStyleName, CaptionStyle> = {
     font: "Anton", font_file: "Anton-Regular.ttf", size: 104, uppercase: true, primary: "#FFFFFF",
     outline_colour: "#000000", outline_alpha: 0, back_colour: "#000000", border_style: 1, outline: 8, shadow: 3,
     highlight_active_word: true, max_chars_per_line: 14, max_words_per_line: 3, max_words_per_page: 6, char_width_em: 0.52,
-    line_height: 1.2,
+    line_height: 1.2, animate: true,
   },
   small_box: {
     // Opaque box: libass draws one box per line and the two overlap; a
@@ -444,6 +455,8 @@ export type BuildAssInput = {
    * colour the word being spoken. Other styles ignore it.
    */
   emphasisWords?: string[];
+  /** Animated captions (CAPTION_ANIMATION). Default: the style's own setting (big_words on, others off). */
+  animate?: boolean;
 };
 
 /** The compare-forms of every word in the emphasis list ("free call" → "free", "call"). */
@@ -499,15 +512,34 @@ export function buildAss(input: BuildAssInput): string {
   };
 
   const emphasis = emphasisSet(input.emphasisWords);
+  const anim = (input.animate ?? style.animate === true) ? CAPTION_ANIMATION : null;
   for (const page of pages) {
-    const prefix = page.scale < 1 ? `{\\fscx${Math.round(page.scale * 100)}\\fscy${Math.round(page.scale * 100)}}` : "";
-    const render = (coloured: (w: CaptionWord) => boolean) =>
+    const pageScale = Math.round(page.scale * 100);
+    const prefix = page.scale < 1 ? `{\\fscx${pageScale}\\fscy${pageScale}}` : "";
+    /**
+     * Animation tags for one event of this page: fade in on its first event, out on its last.
+     * No \move or \pos: captions are placed by the style's margins only, so Gate 4's layout
+     * estimate (estimatePageBox) stays true.
+     */
+    const lead = (first: boolean, last: boolean) => {
+      if (!anim || !(first || last)) return "";
+      return `{\\fad(${first ? anim.fade_ms : 0},${last ? anim.fade_ms : 0})}`;
+    };
+    /** The word being said grows to pop_scale % of the page's size and settles back. */
+    const pop = (text: string) => {
+      if (!anim) return text;
+      const big = Math.round((pageScale * anim.pop_scale) / 100);
+      const half = Math.round(anim.pop_ms / 2);
+      return `{\\t(0,${half},\\fscx${big}\\fscy${big})\\t(${half},${anim.pop_ms},\\fscx${pageScale}\\fscy${pageScale})}${text}{\\fscx${pageScale}\\fscy${pageScale}}`;
+    };
+    const render = (coloured: (w: CaptionWord) => boolean, popped: CaptionWord | null = null) =>
       prefix +
       page.lines
         .map((line) =>
           line
             .map((w) => {
-              const text = escapeAssText(shown(w, style));
+              const raw = escapeAssText(shown(w, style));
+              const text = w === popped ? pop(raw) : raw;
               return coloured(w) ? `{\\c&H${highlight}&}${text}{\\c&H${primary}&}` : text;
             })
             .join(" "),
@@ -515,20 +547,20 @@ export function buildAss(input: BuildAssInput): string {
         .join("\\N");
 
     if (!style.highlight_active_word) {
-      dialogue(page.start_s, page.end_s, render(() => false));
+      dialogue(page.start_s, page.end_s, lead(true, true) + render(() => false));
       continue;
     }
     const all = page.lines.flat();
     // p4-b1 (Rowan 5d) key word rule: the edit plan's emphasis word(s) on this page, else the spoken word.
     const keys = all.filter((w) => emphasis.has(normalizeToken(w.text)));
     if (keys.length > 0) {
-      dialogue(page.start_s, page.end_s, render((w) => keys.includes(w)));
+      dialogue(page.start_s, page.end_s, lead(true, true) + render((w) => keys.includes(w)));
       continue;
     }
     all.forEach((w, k) => {
       const start = k === 0 ? page.start_s : w.start_s;
       const end = k === all.length - 1 ? page.end_s : all[k + 1].start_s;
-      dialogue(start, end, render((x) => x === w));
+      dialogue(start, end, lead(k === 0, k === all.length - 1) + render((x) => x === w, w));
     });
   }
 

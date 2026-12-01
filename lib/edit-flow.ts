@@ -14,9 +14,14 @@ import { buildEditArgs, buildLoudnessMeasureArgs, notYetApplied, type BrollCut, 
 import { parseLoudnormJson, type MusicLibrary } from "@/lib/music";
 import { pickMusicBed } from "@/lib/music-store";
 import { PlainError } from "@/lib/plain-error";
-import { EDIT, MUSIC } from "@/lib/qa/config";
+import { EDIT, MUSIC, SCENES } from "@/lib/qa/config";
 import type { EditManifest } from "@/lib/qa/edit-manifest";
+import { buildGraphicsLayerProps, GRAPHICS_LAYER, type GraphicsLayerProps } from "@/lib/graphics-layer";
 import { getSttProvider, transcriptSchema, type SttProvider, type Transcript } from "@/lib/stt";
+import { timeBeats } from "@/lib/scene-timing";
+import type { ScenesMedia } from "@/lib/scenes-render";
+import { BROLL_SCENES, planScenes, STYLE_KIT_NAMES, type Beat } from "@/lib/style-kits";
+import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -56,6 +61,23 @@ export const editJobSchema = z.object({
   editPlan: scriptOutput.shape.edit_plan,
   brandColour: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().optional(),
   captionStyle: z.enum(CAPTION_STYLE_NAMES).default("big_words"),
+  /**
+   * "remotion" = the animated captions layer (docs/REMOTION-PLAN.md), with the .ass captions as the
+   * fallback if it fails; "ass" = today's captions only.
+   */
+  captionRenderer: z.enum(["ass", "remotion"]).default("ass"),
+  /**
+   * "remotion" = a scenes video (VIDEO_SCENES=remotion): the script's beats become scenes from the
+   * brand's style kit, Remotion draws the whole picture, FFmpeg adds the sound and labels. Any
+   * failure, or a script without usable beats, falls back to the plain edit. "none" = plain edit.
+   */
+  sceneRenderer: z.enum(["none", "remotion"]).default("none"),
+  /** The brand's style kit (lib/style-kits.ts kitNameForBrand). */
+  styleKit: z.enum(STYLE_KIT_NAMES).default("energetic"),
+  /** On-screen brand words for scenes: name (lower-third, end card), the top tag, the role line. */
+  scenesBrand: z
+    .object({ name: z.string().trim().min(1).max(80), tag: z.string().trim().min(1).max(40), role_label: z.string().trim().max(60) })
+    .optional(),
   /** videos.ai_label (on by default). The label is drawn if this OR the row says so. */
   aiLabel: z.boolean().default(true),
   /**
@@ -143,6 +165,16 @@ export type EditDeps = {
   music?: MusicLibrary;
   /** The raw video's length in seconds. Default: ffprobe. */
   probeDurationS?: (file: string) => Promise<number>;
+  /** Renders the Remotion captions layer to outFile. Default: lib/graphics-render.ts (loaded only when asked for). */
+  graphics?: (props: GraphicsLayerProps, outFile: string) => Promise<{ render_s: number; frames: number }>;
+  /** Renders the scenes video (the whole picture) to input.outFile. Default: lib/scenes-render.ts (loaded only when asked for). */
+  scenes?: (input: {
+    props: StyleTemplateProps;
+    media: ScenesMedia;
+    fontsDir: string;
+    workDir: string;
+    outFile: string;
+  }) => Promise<{ render_s: number; frames: number }>;
 };
 
 export type EditOutcome =
@@ -189,6 +221,8 @@ const MISSING_EXTRA: Record<string, string> = {
   music: "Music not added yet.",
   faststart: "Fast start not set yet.",
   loudness: "Loudness not set yet.",
+  graphics_layer: "Animated captions not added yet.",
+  scenes_video: "Scenes video not added yet.",
 };
 
 export function missingExtrasMessage(names: string[]): string {
@@ -259,7 +293,24 @@ export const probeDurationS = (file: string): Promise<number> =>
 
 const refuse = (why: string) => new PlainError(`This video can't be edited: ${why}.`);
 
-type Stage = "download" | "transcript" | "fonts" | "probe" | "broll" | "music" | "loudness" | "ffmpeg" | "upload";
+type Stage = "download" | "transcript" | "fonts" | "probe" | "scenes" | "broll" | "music" | "loudness" | "graphics" | "ffmpeg" | "upload";
+
+/** The hook word shown in the highlight colour: the first emphasis word in the hook, else its longest word. */
+export function headlineKey(hook: string, emphasis: string[]): string {
+  const clean = (w: string) => w.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+  const words = hook.split(/\s+/).map(clean).filter(Boolean);
+  const hit = emphasis.map(clean).find((w) => words.includes(w));
+  return hit ?? [...words].sort((a, b) => b.length - a.length)[0] ?? "";
+}
+
+/** Rejects when `work` takes longer than `ms` (the render keeps running in the background and its temp folder is removed). */
+function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
 
 function plainMessage(error: unknown, stage: Stage): string {
   if (error instanceof PlainError) return error.message;
@@ -353,46 +404,131 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     stage = "probe";
     const durationS = await (deps.probeDurationS ?? probeDurationS)(rawFile);
 
-    // p4-b2: b-roll. The plan is pure (lib/broll.ts); each cut gets the provider's best clip
-    // that is long enough, a different clip per cut when there is one. A cut with no clip is dropped.
-    stage = "broll";
-    const plan = planBroll({
-      words: alignWords(job.displayText, transcript),
-      moments: job.editPlan.broll_moments,
-      keywords: job.brollKeywords,
-      format: job.format,
-      durationS,
-      hook: job.hook,
-      cta: job.cta,
-    });
     const provider = deps.broll ?? getBrollProvider();
-    const broll: BrollCut[] = [];
-    const brollClips: string[] = [];
     const brollCredits: EditManifest["broll_credits"] = [];
     const usedClips = new Set<string>();
     // p5-b2: clips Gate 5 rejected (stray text/logo) are never picked again for this video.
     const avoided = new Set(job.avoidBrollClips);
-    for (const cut of plan.cuts) {
-      const found = await provider.search(cut.keyword, { orientation: "portrait", minDuration_s: cut.duration_s });
+    /** The best clip for `keyword` at least `minS` long: not avoided, unused first. Files are always cleaned up. */
+    const findClip = async (keyword: string, minS: number) => {
+      const found = await provider.search(keyword, { orientation: "portrait", minDuration_s: minS });
       // Audit fix 21: every downloaded file is removed after the edit, used or not.
       for (const c of found) if (c.cleanup && !brollCleanups.includes(c.cleanup)) brollCleanups.push(c.cleanup);
       const clips = found.filter((c) => !avoided.has(c.id));
       const clip = clips.find((c) => !usedClips.has(c.id)) ?? clips[0];
-      if (!clip) continue;
+      if (!clip) return null;
       usedClips.add(clip.id);
-      broll.push({ path: clip.file, start_s: cut.start_s, duration_s: cut.duration_s });
-      brollClips.push(clip.id);
       // Audit fix 22: credit for every stock clip in the video.
       if (clip.credit && !brollCredits.some((c) => c.clip === clip.id)) brollCredits.push({ clip: clip.id, ...clip.credit });
+      return clip;
+    };
+
+    /** Searches the scene clips, builds the props and renders the scenes picture. Throws on any failure. */
+    const makeScenes = async (beats: Beat[]): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]> }> => {
+      const parts = (b: string | undefined) => (b ?? "").split("|").map((x) => x.trim()).filter(Boolean);
+      const media: ScenesMedia = { face: { file: rawFile, duration_s: durationS }, broll: {} };
+      const clipIds: Record<string, string> = {};
+      // One clip per b-roll label; a scene whose clip is missing falls back to another scene (planScenes).
+      for (const scene of planScenes(beats, job.styleKit).filter((x) => BROLL_SCENES.includes(x.type))) {
+        for (const label of parts(scene.broll)) {
+          if (clipIds[label]) continue;
+          const clip = await findClip(label, Math.min(SCENES.min_clip_s, scene.end_s - scene.start_s));
+          if (!clip) continue;
+          media.broll[label] = { file: clip.file, duration_s: clip.duration_s };
+          clipIds[label] = clip.id;
+        }
+      }
+      const usable = beats.map((b) => (parts(b.broll).every((l) => clipIds[l]) ? b : { ...b, broll: undefined }));
+      const scenes = planScenes(usable, job.styleKit);
+      const props: StyleTemplateProps = {
+        kit: job.styleKit,
+        duration_s: Math.round(durationS * 1000) / 1000,
+        tag: job.scenesBrand?.tag ?? "QUICK TIP",
+        role_label: job.scenesBrand?.role_label ?? "",
+        headline: job.hook,
+        headline_key: headlineKey(job.hook, job.editPlan.emphasis_words),
+        // The same pages the .ass captions would use (Gate 4 checks them from the manifest).
+        pages: groupPages(alignWords(job.displayText, transcript), job.captionStyle).map((page) =>
+          page.lines.flat().map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })),
+        ),
+        caption_style: job.captionStyle,
+        scenes,
+        broll: {},
+        face: null,
+        name: job.scenesBrand?.name ?? "",
+        handle: "",
+        cta: "Follow for more",
+        trial: job.watermark || video.watermark,
+      };
+      const outFile = path.join(workDir, "scenes.mp4");
+      const render = deps.scenes ?? (async (input: Parameters<NonNullable<EditDeps["scenes"]>>[0]) => (await import("@/lib/scenes-render")).renderScenesVideo(input));
+      await withTimeout(render({ props, media, fontsDir, workDir, outFile }), SCENES.render_timeout_s * 1000, "scenes video");
+      if ((await stat(outFile)).size === 0) throw new Error("the scenes video file is empty");
+      console.info(`[edit] scenes video=${video.id} kit=${job.styleKit} scenes=${scenes.map((x) => x.type).join(",")}`);
+      return {
+        file: outFile,
+        scenes: scenes.map((x) => ({
+          type: x.type,
+          start_s: x.start_s,
+          end_s: x.end_s,
+          clips: BROLL_SCENES.includes(x.type) ? parts(x.broll).map((l) => clipIds[l]).filter(Boolean) : [],
+        })),
+      };
+    };
+
+    // Scenes video (VIDEO_SCENES=remotion): beats -> timed beats -> the kit's scenes -> stock clips for
+    // the b-roll scenes -> Remotion draws the whole picture. Any failure -> the plain edit below.
+    let scenesVideo: { path: string } | null = null;
+    let scenesRenderer: EditManifest["scenes_renderer"] = "none";
+    let scenesManifest: EditManifest["scenes"] = null;
+    const timed = job.sceneRenderer === "remotion" ? timeBeats(job.editPlan.beats, alignWords(job.displayText, transcript), durationS) : null;
+    if (timed) {
+      stage = "scenes";
+      try {
+        const made = await makeScenes(timed);
+        scenesVideo = { path: made.file };
+        scenesManifest = made.scenes;
+        scenesRenderer = "remotion";
+      } catch (error) {
+        scenesRenderer = "fallback";
+        logAdminError("[edit] scenes video failed; making the plain edit", { videoId: video.id }, error);
+      }
     }
-    console.info(
-      `[edit] broll video=${video.id} cuts=${broll.length} coverage=${plan.coverage_s}s/${plan.max_coverage_s}s skipped=${plan.skipped.map((s) => s.why).join(",") || "none"}`,
-    );
+
+    // p4-b2: b-roll. The plan is pure (lib/broll.ts); each cut gets the provider's best clip
+    // that is long enough, a different clip per cut when there is one. A cut with no clip is dropped.
+    // A scenes video already holds its b-roll: no cut-ins then.
+    stage = "broll";
+    const plan = scenesVideo
+      ? null
+      : planBroll({
+          words: alignWords(job.displayText, transcript),
+          moments: job.editPlan.broll_moments,
+          keywords: job.brollKeywords,
+          format: job.format,
+          durationS,
+          hook: job.hook,
+          cta: job.cta,
+        });
+    const broll: BrollCut[] = [];
+    const brollClips: string[] = [];
+    for (const cut of plan?.cuts ?? []) {
+      const clip = await findClip(cut.keyword, cut.duration_s);
+      if (!clip) continue;
+      broll.push({ path: clip.file, start_s: cut.start_s, duration_s: cut.duration_s });
+      brollClips.push(clip.id);
+    }
+    if (plan) {
+      console.info(
+        `[edit] broll video=${video.id} cuts=${broll.length} coverage=${plan.coverage_s}s/${plan.max_coverage_s}s skipped=${plan.skipped.map((s) => s.why).join(",") || "none"}`,
+      );
+    }
     // p4-b3 (QA SF2): b-roll was asked for but none made it in → the team looks (never final_qa).
     // Nothing asked for at all (no moments, no keywords) = a face-only reel by design: unchanged.
+    // A scenes video places its own b-roll (a scene without a clip shows the face instead).
     const brollAsked = job.editPlan.broll_moments.length > 0 || job.brollKeywords.length > 0;
     const brollProblem: string | null =
-      !brollAsked || broll.length > 0
+      !plan || !brollAsked || broll.length > 0
         ? null
         : plan.protected === null
           ? BROLL_TEAM_REASONS.hook_cta_not_found
@@ -409,6 +545,29 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: bed.file, durationS }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
     );
 
+    // Remotion captions layer (optional). Any failure or time-out falls back to the .ass captions:
+    // the video is still made, and the manifest says which captions it has.
+    let captionsRenderer: EditManifest["captions_renderer"] = "ass";
+    let graphicsLayer: EditManifest["graphics_layer"] = null;
+    let layerFile: string | null = null;
+    // The animated layer draws the big_words look only; the other styles keep their .ass captions.
+    if (!scenesVideo && job.captionRenderer === "remotion" && job.captionStyle === GRAPHICS_LAYER.base_style) {
+      stage = "graphics";
+      try {
+        const props = buildGraphicsLayerProps({ displayText: job.displayText, transcript, durationS, highlightColour: job.brandColour });
+        const file = path.join(workDir, "captions-layer.webm");
+        const render = deps.graphics ?? (async (p: GraphicsLayerProps, out: string) => (await import("@/lib/graphics-render")).renderGraphicsLayer(p, out));
+        const done = await withTimeout(render(props, file), EDIT.graphics_timeout_s * 1000, "graphics layer");
+        if ((await stat(file)).size === 0) throw new Error("the graphics layer file is empty");
+        layerFile = file;
+        captionsRenderer = "remotion";
+        graphicsLayer = { frames: done.frames, render_s: done.render_s, top_y: props.band_top_y };
+      } catch (error) {
+        captionsRenderer = "ass_fallback";
+        logAdminError("[edit] graphics layer failed; using the .ass captions", { videoId: video.id }, error);
+      }
+    }
+
     stage = "ffmpeg";
     const finalFile = path.join(workDir, "final.mp4");
     const extras: EditExtras = {
@@ -418,6 +577,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       ai_label: job.aiLabel || video.ai_label,
       watermark: job.watermark || video.watermark,
       faststart: true,
+      graphics_layer: layerFile && graphicsLayer ? { path: layerFile, top_y: graphicsLayer.top_y } : null,
+      scenes_video: scenesVideo,
     };
     const args = buildEditArgs({ input: rawFile, output: finalFile, captionsPath: captionsFile, fontsDir, durationS, extras });
     await deps.ffmpeg(args);
@@ -438,13 +599,17 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       caption_style: job.captionStyle,
       captions: groupPages(alignWords(job.displayText, transcript), job.captionStyle),
       broll: broll.map((cut, i) => ({ start_s: cut.start_s, duration_s: cut.duration_s, clip: brollClips[i] })),
-      protected: plan.protected,
+      protected: plan?.protected ?? null,
       music: { bed_id: bed.id, gain_db: MUSIC.bed_gain_db },
       ai_label: extras.ai_label === true,
       watermark: extras.watermark === true,
       not_applied: notApplied,
       avoid_clips: job.avoidBrollClips,
+      captions_renderer: scenesVideo ? "scenes" : captionsRenderer,
+      graphics_layer: graphicsLayer,
       broll_credits: brollCredits,
+      scenes_renderer: scenesRenderer,
+      scenes: scenesManifest,
     };
     if (notApplied.length > 0 || brollProblem) {
       const reason = [notApplied.length > 0 ? missingExtrasMessage(notApplied) : null, brollProblem].filter(Boolean).join(" ");

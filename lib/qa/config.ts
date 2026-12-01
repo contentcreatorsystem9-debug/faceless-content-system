@@ -108,6 +108,11 @@ export const EDIT = {
   loudness_timeout_s: 90,
   /** p4-b2: ffprobe for the raw video's length. */
   probe_timeout_s: 30,
+  /**
+   * Remotion captions layer (docs/REMOTION-PLAN.md): the render is stopped after this long and
+   * the edit falls back to the .ass captions. A 60 s layer took ~4 min on a 4-core laptop.
+   */
+  graphics_timeout_s: 600,
   /** trigger/edit-video.ts maxDuration (seconds of compute); Trigger.dev stops the run after this. */
   task_max_duration_s: 1800,
   /**
@@ -347,4 +352,22 @@ export const WORDS_PER_SECOND = {
  */
 export const LIKENESS = {
   realistic_engines: ["heygen-avatar-6", "avatar_v", "avatar_iv"],
+} as const;
+
+/**
+ * Scenes videos (lib/scene-timing.ts, lib/scenes-render.ts; on with VIDEO_SCENES=remotion).
+ * The whole picture is drawn by Remotion, then FFmpeg adds the sound, label and marks.
+ */
+export const SCENES = {
+  /** A script part shorter than this joins the part before it (no flash scenes). */
+  min_scene_s: 1.0,
+  /** Stock clips for b-roll scenes are asked to be at least this long (shorter scenes: the scene's
+   * length); a clip shorter than its scene loops. */
+  min_clip_s: 3,
+  /**
+   * The scenes render is stopped after this long (then the plain edit is made instead).
+   * Must stay well under the edit task's maxDuration (1800 s). First-deploy check: the real
+   * time of a 60 s video on the Trigger machine (docs/REMOTION-PLAN.md).
+   */
+  render_timeout_s: 1200,
 } as const;
