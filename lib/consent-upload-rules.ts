@@ -99,8 +99,11 @@ export function recordingPhase(seconds: number): "too_short" | "ok" | "good" | "
 }
 
 /** Plain words for a camera that can't record sharp enough, or null when it can. */
-export function cameraProblem(width: number, height: number): string | null {
+export function cameraProblem(width: number, height: number, onPhone = false): string | null {
   if (!width || !height) return null;
-  if (Math.min(width, height) >= RECORDING.min_short_side_px) return null;
-  return `This camera records at ${Math.min(width, height)}p, which is not sharp enough for a realistic twin (it needs 1080p). Open this page on your phone and record there, or connect a 1080p webcam.`;
+  const short = Math.min(width, height);
+  if (short >= RECORDING.min_short_side_px) return null;
+  return onPhone
+    ? `Your phone gives this browser only ${short}p, which is not sharp enough for a realistic twin (it needs 1080p). Try this page in Chrome, or film with your phone's camera app at 1080p, 30 fps, and press "Upload a file instead".`
+    : `This camera records at ${short}p, which is not sharp enough for a realistic twin (it needs 1080p). Open this page on your phone and record there, or connect a 1080p webcam.`;
 }

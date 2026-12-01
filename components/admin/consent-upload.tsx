@@ -52,8 +52,10 @@ export function ConsentUpload({
   const [stage, setStage] = useState<Stage>("idle");
   const [count, setCount] = useState(RECORDING.countdown_s);
   const [elapsed, setElapsed] = useState(0);
-  const [camera, setCamera] = useState<{ width: number; height: number } | null>(null);
+  const [camera, setCamera] = useState<{ width: number; height: number; fps: number; phone: boolean } | null>(null);
   const [recorded, setRecorded] = useState<{ file: File; url: string } | null>(null);
+  const [level, setLevel] = useState(0);
+  const meter = useRef<{ context: AudioContext; timer: ReturnType<typeof setInterval> } | null>(null);
 
   const live = useRef<HTMLVideoElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -62,6 +64,11 @@ export function ConsentUpload({
   const prompts = recordingPrompts(words);
 
   function stopCamera() {
+    if (meter.current) {
+      clearInterval(meter.current.timer);
+      void meter.current.context.close().catch(() => undefined);
+      meter.current = null;
+    }
     stream.current?.getTracks().forEach((track) => track.stop());
     stream.current = null;
     if (live.current) live.current.srcObject = null;
@@ -111,21 +118,22 @@ export function ConsentUpload({
   async function turnOnCamera() {
     setMessage({ status: "idle", message: "" });
     try {
-      // Phones film upright; laptops film wide. Both ask for 1080p at 30 fps.
-      const phone = window.matchMedia("(pointer: coarse)").matches;
-      const media = await navigator.mediaDevices.getUserMedia({
-        video: phone
-          ? { width: { ideal: 1080 }, height: { ideal: 1920 }, frameRate: { ideal: 30 }, facingMode: "user" }
-          : { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
-      stream.current = media;
-      const settings = media.getVideoTracks()[0]?.getSettings() ?? {};
-      setCamera({ width: settings.width ?? 0, height: settings.height ?? 0 });
-      if (live.current) {
-        live.current.srcObject = media;
-        await live.current.play().catch(() => undefined);
+      // 2 Dec e2e test: a phone asked for an upright 1080x1920 got 576x1024 (sensors only offer
+      // wide sizes). So every device asks for wide 1920x1080 (phones turn it upright themselves),
+      // the size is read from the REAL frames, and a smaller answer gets one exact-1080p retry.
+      let media = await openCamera(false);
+      let size = await showStream(media);
+      if (Math.min(size.width, size.height) < RECORDING.min_short_side_px) {
+        const sharper = await openCamera(true).catch(() => null);
+        if (sharper) {
+          media.getTracks().forEach((track) => track.stop());
+          media = sharper;
+          size = await showStream(media);
+        }
       }
+      stream.current = media;
+      setCamera({ ...size, phone: window.matchMedia("(pointer: coarse)").matches });
+      startMeter(media);
       setStage("ready");
     } catch (error) {
       const name = error instanceof DOMException ? error.name : "";
@@ -137,6 +145,70 @@ export function ConsentUpload({
             : "We couldn't open the camera. Allow camera and microphone for this site (the camera icon in the address bar), or upload a file.",
       });
     }
+  }
+
+  /** Camera + microphone. Sound: no noise filter or echo cut (they make the voice thin and quiet), auto volume on. */
+  function openCamera(exact: boolean): Promise<MediaStream> {
+    const phone = window.matchMedia("(pointer: coarse)").matches;
+    const size = exact ? { width: { exact: 1920 }, height: { exact: 1080 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    return navigator.mediaDevices.getUserMedia({
+      video: { ...size, frameRate: { ideal: 30 }, ...(phone ? { facingMode: "user" } : {}) },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+    });
+  }
+
+  /** Shows the stream and returns the size of the frames it really sends (and its frame rate). */
+  async function showStream(media: MediaStream): Promise<{ width: number; height: number; fps: number }> {
+    const video = live.current;
+    const settings = media.getVideoTracks()[0]?.getSettings() ?? {};
+    if (!video) return { width: settings.width ?? 0, height: settings.height ?? 0, fps: settings.frameRate ?? 0 };
+    video.srcObject = media;
+    await new Promise<void>((resolve) => {
+      if (video.readyState >= 1 && video.videoWidth) return resolve();
+      video.onloadedmetadata = () => resolve();
+      setTimeout(resolve, 3000);
+    });
+    await video.play().catch(() => undefined);
+    // The frames win over what the camera says about itself.
+    const width = video.videoWidth || settings.width || 0;
+    const height = video.videoHeight || settings.height || 0;
+    return { width, height, fps: settings.frameRate ?? 0 };
+  }
+
+  /** A small live sound meter, so the person sees when they are too quiet. */
+  function startMeter(media: MediaStream) {
+    stopMeter();
+    try {
+      const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx || media.getAudioTracks().length === 0) return;
+      const context = new AudioCtx();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      context.createMediaStreamSource(media).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      meter.current = {
+        context,
+        timer: setInterval(() => {
+          analyser.getFloatTimeDomainData(samples);
+          let sum = 0;
+          for (const value of samples) sum += value * value;
+          // RMS → 0..1 on a rough loudness scale (-60 dB silent, -10 dB loud).
+          const db = 20 * Math.log10(Math.sqrt(sum / samples.length) || 1e-6);
+          setLevel(Math.max(0, Math.min(1, (db + 60) / 50)));
+        }, 120),
+      };
+    } catch {
+      // No meter on this browser: recording still works.
+    }
+  }
+
+  function stopMeter() {
+    if (meter.current) {
+      clearInterval(meter.current.timer);
+      void meter.current.context.close().catch(() => undefined);
+    }
+    meter.current = null;
+    setLevel(0);
   }
 
   function startCountdown() {
@@ -203,7 +275,7 @@ export function ConsentUpload({
   }
 
   const wide = camera ? camera.width > camera.height : true;
-  const problem = camera ? cameraProblem(camera.width, camera.height) : null;
+  const problem = camera ? cameraProblem(camera.width, camera.height, camera.phone) : null;
   const phase = recordingPhase(elapsed);
   const prompt = promptAt(elapsed, prompts);
   const showLive = stage === "ready" || stage === "countdown" || stage === "recording";
@@ -255,7 +327,12 @@ export function ConsentUpload({
           ) : null}
         </div>
 
-        {stage === "recording" ? <TimeBar elapsed={elapsed} phase={phase} /> : null}
+        {stage === "recording" ? (
+          <>
+            <TimeBar elapsed={elapsed} phase={phase} />
+            <SoundMeter level={level} />
+          </>
+        ) : null}
 
         {stage === "ready" ? (
           <div className="space-y-2">
@@ -264,8 +341,16 @@ export function ConsentUpload({
                 {problem}
               </p>
             ) : (
-              <p className="text-muted-foreground text-sm">Put your face inside the oval, light in front of you, phone or laptop at eye level. When you press Start you get 3 seconds.</p>
+              <p className="text-muted-foreground text-sm">
+                Put your face inside the oval, light in front of you, phone or laptop at eye level. Say a few words: the sound bar should reach the green part. When you press Start you get 3 seconds.
+              </p>
             )}
+            {!problem && camera && camera.fps > 0 && camera.fps < 25 ? (
+              <p className="rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
+                Your camera is giving only {Math.round(camera.fps)} frames a second, which looks jumpy. Add more light in front of you (cameras slow down in dim rooms).
+              </p>
+            ) : null}
+            <SoundMeter level={level} />
             <div className="flex flex-wrap gap-2">
               <Button type="button" onClick={startCountdown} disabled={Boolean(problem)}>
                 <span className="size-2.5 rounded-full bg-red-500" /> Start recording
@@ -297,7 +382,7 @@ export function ConsentUpload({
           <p className="text-sm font-medium">Watch it back. Did you say the 3 words clearly, and is your face sharp the whole time?</p>
           <video src={recorded.url} controls playsInline className={`rounded-2xl bg-black ${wide ? "aspect-video w-full max-w-2xl" : "aspect-[9/16] w-full max-w-[340px]"}`} />
           <p className="text-muted-foreground text-xs">
-            {clock(elapsed)} · {(recorded.file.size / 1024 / 1024).toFixed(1)} MB
+            {clock(elapsed)} · {(recorded.file.size / 1024 / 1024).toFixed(1)} MB{camera ? ` · ${camera.width}x${camera.height}` : ""}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void upload(recorded.file)} disabled={busy}>
@@ -339,6 +424,21 @@ function TimeBar({ elapsed, phase }: { elapsed: number; phase: ReturnType<typeof
       <p className="text-muted-foreground text-xs">
         {clock(elapsed)} of {clock(RECORDING.max_s)} · {text}
       </p>
+    </div>
+  );
+}
+
+/** Live sound level: grey too quiet, green good, amber very loud. */
+function SoundMeter({ level }: { level: number }) {
+  const quiet = level < 0.45;
+  const loud = level > 0.92;
+  return (
+    <div className="w-full max-w-2xl space-y-1">
+      <div className="bg-muted relative h-2 overflow-hidden rounded-full">
+        <div className={`h-full rounded-full transition-[width] duration-100 ${quiet ? "bg-muted-foreground/50" : loud ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.round(level * 100)}%` }} />
+        <span className="absolute top-0 h-full w-0.5 bg-emerald-600/70" style={{ left: "45%" }} />
+      </div>
+      <p className="text-muted-foreground text-xs">Sound: {quiet ? "speak a little louder, or come closer" : loud ? "very loud, move back a little" : "good"}</p>
     </div>
   );
 }

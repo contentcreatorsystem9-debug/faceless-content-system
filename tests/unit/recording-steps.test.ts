@@ -46,5 +46,7 @@ describe("camera sharpness", () => {
     expect(cameraProblem(1080, 1920)).toBeNull();
     expect(cameraProblem(1280, 720)).toMatch(/720p.*phone/);
     expect(cameraProblem(0, 0)).toBeNull();
+    // On a phone the way out is Chrome or the camera app + upload (not "use your phone").
+    expect(cameraProblem(576, 1024, true)).toMatch(/576p.*Upload a file instead/);
   });
 });
