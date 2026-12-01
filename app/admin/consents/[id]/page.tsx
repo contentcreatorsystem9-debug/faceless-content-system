@@ -5,6 +5,7 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { ClaimClearOrWait } from "@/components/admin/claim-clear-or-wait";
 import { NoteForm } from "@/components/admin/consent-forms";
 import { ConsentUpload } from "@/components/admin/consent-upload";
+import { RemoveVideo } from "@/components/admin/remove-video";
 import { RecordingGuide } from "@/components/admin/recording-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/auth";
@@ -20,6 +21,7 @@ import {
   newWordsAction,
   prepareUploadAction,
   recheckClipAction,
+  removeClipAction,
   rejectConsentAction,
   startTwinAction,
 } from "../actions";
@@ -110,6 +112,7 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
           <CardContent>
             {/* Signed URL, valid 5 minutes. Refresh the page to watch again later. */}
             <video src={videoUrl} controls playsInline className="aspect-[9/16] w-full max-w-[320px] rounded bg-black" />
+            {pending && <RemoveVideo action={removeClipAction.bind(null, consent.id)} />}
           </CardContent>
         </Card>
       )}

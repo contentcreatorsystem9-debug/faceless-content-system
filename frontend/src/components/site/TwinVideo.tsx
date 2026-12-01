@@ -1,0 +1,102 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Volume2, VolumeX } from "lucide-react";
+import type { Scene } from "@/lib/media";
+import { useMotion, useTicker } from "./motion";
+
+type Props = {
+  scene: Scene;
+  className?: string;
+  showLabel?: boolean;
+  showBadge?: boolean;
+  showCaption?: boolean;
+  soundToggle?: boolean;
+  priority?: boolean;
+};
+
+/** Vertical "AI twin video" tile: plays the clip when visible, otherwise a slow zoom on the still. */
+export function TwinVideo({ scene, className = "", showLabel = true, showBadge = true, showCaption = true, soundToggle = false, priority = false }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const vid = useRef<HTMLVideoElement>(null);
+  const [visible, setVisible] = useState(priority);
+  const [muted, setMuted] = useState(true);
+  const { paused } = useMotion();
+  const tick = useTicker(900);
+  const word = tick % 2;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting), { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const v = vid.current;
+    if (!v) return;
+    if (visible && !paused) void v.play().catch(() => {});
+    else v.pause();
+  }, [visible, paused]);
+
+  return (
+    <div ref={ref} className={`group relative overflow-hidden rounded-3xl bg-muted shadow-card ${className}`}>
+      {scene.video && visible ? (
+        <video
+          ref={vid}
+          src={scene.video}
+          poster={scene.poster}
+          muted={muted}
+          loop
+          playsInline
+          preload="metadata"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ) : (
+        <img
+          src={scene.poster}
+          alt={`AI twin in ${scene.long}`}
+          loading={priority ? "eager" : "lazy"}
+          className={`absolute inset-0 h-full w-full object-cover ${scene.video ? "" : "animate-kenburns"}`}
+        />
+      )}
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-transparent via-transparent to-ink/40" />
+      {showLabel && (
+        <span className="absolute left-3 top-3 rounded-full bg-card/90 px-2.5 py-1 text-[11px] font-semibold text-card-foreground backdrop-blur">
+          {scene.label}
+        </span>
+      )}
+      {showCaption && (
+        <div className="absolute inset-x-0 bottom-[22%] flex justify-center gap-1.5 text-sm caption-text sm:text-base">
+          <span key={`a${tick}`} className={`animate-word-pop ${word === 0 ? "text-caption" : "text-primary-foreground"}`}>{scene.caption[0]}</span>
+          <span key={`b${tick}`} className={`animate-word-pop ${word === 1 ? "text-caption" : "text-primary-foreground"}`}>{scene.caption[1]}</span>
+        </div>
+      )}
+      {showBadge && (
+        <span className="absolute bottom-3 left-3 rounded-full bg-ink/70 px-2.5 py-1 text-[11px] font-semibold text-primary-foreground backdrop-blur dark:bg-background/70 dark:text-foreground">
+          AI twin video
+        </span>
+      )}
+      {soundToggle && scene.video && (
+        <button
+          type="button"
+          onClick={() => setMuted((m) => !m)}
+          className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-ink/70 px-3 py-1.5 text-xs font-semibold text-primary-foreground backdrop-blur"
+        >
+          {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          {muted ? "Sound off" : "Sound on"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function PhoneFrame({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={`relative rounded-[2.6rem] border-[6px] border-ink bg-ink p-0 shadow-card ${className}`}>
+      <div className="absolute left-1/2 top-2 z-20 h-5 w-24 -translate-x-1/2 rounded-full bg-ink" />
+      <div className="absolute left-5 top-2 z-20 text-[10px] font-semibold text-primary-foreground">9:41</div>
+      <div className="relative h-full w-full overflow-hidden rounded-[2.1rem] bg-card">{children}</div>
+    </div>
+  );
+}

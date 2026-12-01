@@ -14,6 +14,7 @@ import {
   newWords,
   prepareUpload,
   rejectConsent,
+  removeClip,
   runClipCheckJob,
   startConsent,
 } from "@/lib/consent-flow";
@@ -160,6 +161,18 @@ export async function confirmUploadAction(consentId: string, objectPath: string)
     return state;
   } catch (error) {
     return failure("[admin] confirm upload failed", { consentId }, error);
+  }
+}
+
+/** Admin → consent: "Remove video" (the wrong video was uploaded): deletes it so a new one can be sent. */
+export async function removeClipAction(consentId: string, _prev: ActionState): Promise<ActionState> {
+  await requireAdmin();
+  try {
+    await removeClip(consentId, { store: createConsentStore(), storage: createClipStorage() });
+    revalidatePath(page(consentId));
+    return { status: "ok", message: "Video removed. Record or upload a new one." };
+  } catch (error) {
+    return failure("[admin] remove clip failed", { consentId }, error);
   }
 }
 

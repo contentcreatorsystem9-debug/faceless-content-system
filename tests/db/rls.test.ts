@@ -935,6 +935,27 @@ describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
     });
   });
 
+  it("landing forms: waitlist_signups and contact_messages are server only, with one row per email", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await asRole(role, role === "anon" ? null : USER_A, async () => {
+        await expect(db.query("select * from public.waitlist_signups")).rejects.toThrow(/permission denied/);
+        await expect(db.exec("insert into public.waitlist_signups (email) values ('x@example.com')")).rejects.toThrow(/permission denied/);
+        await expect(db.query("select * from public.contact_messages")).rejects.toThrow(/permission denied/);
+        await expect(db.exec("insert into public.contact_messages (name, email, message) values ('A', 'x@example.com', 'hi')")).rejects.toThrow(/permission denied/);
+      });
+    }
+    await asRole("service_role", null, async () => {
+      await db.exec("insert into public.waitlist_signups (email, source) values ('first@example.com', '/early-access')");
+      // The same email twice is refused (23505); a capital letter or a bad address too.
+      await expect(db.exec("insert into public.waitlist_signups (email) values ('first@example.com')")).rejects.toThrow(/duplicate key|unique/);
+      await expect(db.exec("insert into public.waitlist_signups (email) values ('Mixed@Example.com')")).rejects.toThrow(/check constraint/);
+      await expect(db.exec("insert into public.waitlist_signups (email) values ('not-an-email')")).rejects.toThrow(/check constraint/);
+      await db.exec("insert into public.contact_messages (name, email, message) values ('Dr Ali', 'ali@example.com', 'Hello')");
+      await expect(db.exec("insert into public.contact_messages (name, email, message) values ('', 'ali@example.com', 'Hello')")).rejects.toThrow(/check constraint/);
+      await expect(db.exec("insert into public.contact_messages (name, email, message, status) values ('A', 'a@example.com', 'x', 'bogus')")).rejects.toThrow(/check constraint/);
+    });
+  });
+
   it("30: email_outbox accepts client_request alerts (server only)", async () => {
     await db.exec(
       `insert into public.email_outbox (brand_id, to_email, kind, subject, body, status) values ('${BRAND_A}', 'boss@example.com', 'client_request', 'Redo', 'x', 'mocked')`,
@@ -1388,7 +1409,7 @@ describe("webhook_events (HeyGen webhooks)", () => {
 describe("table privileges for anon and authenticated", () => {
   // Allow-list: internal tables. Customers cannot even read these; only server
   // code (service_role) uses them. Any other public table must be customer-readable.
-  const INTERNAL_TABLES = ["ai_usage", "app_settings", "brand_qa_settings", "client_feedback", "customer_reviews", "email_outbox", "human_reviews", "provider_usage", "qa_reports", "script_reviews", "webhook_events"];
+  const INTERNAL_TABLES = ["ai_usage", "app_settings", "brand_qa_settings", "client_feedback", "contact_messages", "customer_reviews", "email_outbox", "human_reviews", "provider_usage", "qa_reports", "script_reviews", "waitlist_signups", "webhook_events"];
   const PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"] as const;
 
   async function publicTables(): Promise<string[]> {

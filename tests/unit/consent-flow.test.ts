@@ -9,6 +9,7 @@ import {
   newWords,
   prepareUpload,
   rejectConsent,
+  removeClip,
   runClipCheckJob,
   startConsent,
   validateUpload,
@@ -457,5 +458,62 @@ describe("admin approval", () => {
     expect(await mem.store.getConsent(consent.id)).toMatchObject({ admin_status: "rejected", admin_note: "Words not said" });
     expect(mem.avatars).toHaveLength(0);
     await expect(approveConsent(consent.id, "", { store: mem.store })).rejects.toThrow("This consent was rejected.");
+  });
+});
+
+describe("Remove video (the wrong video was uploaded)", () => {
+  const A = (id: string) => `${BRAND_ID}/${id}/11111111-1111-4111-8111-111111111111.mp4`;
+  const B = (id: string) => `${BRAND_ID}/${id}/22222222-2222-4222-8222-222222222222.mp4`;
+
+  async function withClip() {
+    const consent = await started();
+    const { storage, removed } = memoryClipStorage({
+      [A(consent.id)]: { size: 10 * MB, contentType: "video/mp4" },
+      [B(consent.id)]: { size: 10 * MB, contentType: "video/mp4" },
+    });
+    const deps = { store: mem.store, storage, now: LATER };
+    await confirmUpload(consent.id, A(consent.id), deps);
+    await mem.store.updateConsent(consent.id, { clip_check_status: "failed", clip_check_error: "old error" });
+    return { consent, deps, removed };
+  }
+
+  it("deletes the file, clears the clip and its checks, and leaves the words alone", async () => {
+    const { consent, deps, removed } = await withClip();
+    const saved = await removeClip(consent.id, deps);
+    expect(saved).toMatchObject({ clip_path: null, clip_checks: null, clip_check_status: null, clip_check_error: null });
+    expect(saved.words).toEqual(consent.words);
+    expect(removed).toEqual([A(consent.id)]);
+    // A new video can now be sent, and nothing of the old one is left behind.
+    const again = await confirmUpload(consent.id, B(consent.id), deps);
+    expect(again.clip_path).toBe(B(consent.id));
+  });
+
+  it("nothing to remove, or the consent is already decided: refused, nothing deleted", async () => {
+    const { consent, deps, removed } = await withClip();
+    await removeClip(consent.id, deps);
+    await expect(removeClip(consent.id, deps)).rejects.toThrow("There is no recording to remove.");
+    // A rejected or approved consent keeps its recording as part of the record.
+    await confirmUpload(consent.id, B(consent.id), deps);
+    await mem.store.updateConsent(consent.id, { admin_status: "rejected" });
+    await expect(removeClip(consent.id, deps)).rejects.toThrow("already decided");
+    await mem.store.updateConsent(consent.id, { admin_status: "approved" });
+    await expect(removeClip(consent.id, deps)).rejects.toThrow("already decided");
+    expect(removed).toEqual([A(consent.id)]);
+    expect((await mem.store.getConsent(consent.id))?.clip_path).toBe(B(consent.id));
+    await expect(removeClip("not-a-uuid", deps)).rejects.toThrow("Consent not found.");
+  });
+
+  it("the file is removed from storage even when the delete fails: the clip is already gone from the page", async () => {
+    const { consent, deps } = await withClip();
+    const failing = { ...deps, storage: { ...deps.storage, remove: async () => { throw new Error("storage down"); } } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await removeClip(consent.id, failing)).clip_path).toBeNull();
+    expect(spy).toHaveBeenCalled();
+  });
+
+  it("uploading a new video over an old one deletes the old file (no orphan left in storage)", async () => {
+    const { consent, deps, removed } = await withClip();
+    await confirmUpload(consent.id, B(consent.id), deps);
+    expect(removed).toEqual([A(consent.id)]);
   });
 });

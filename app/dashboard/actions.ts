@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { readEnv } from "@/lib/config";
-import { confirmUpload, newWords, prepareUpload, runClipCheckJob, startConsent } from "@/lib/consent-flow";
+import { confirmUpload, newWords, prepareUpload, removeClip, runClipCheckJob, startConsent } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore } from "@/lib/consent-store";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { notifyAdmins } from "@/lib/admin-notify";
@@ -319,6 +319,18 @@ export async function newCustomerConsentWordsAction(_previous: ActionState, form
     await newWords(consent.id, { store });
     revalidatePath("/dashboard/consent");
     return { status: "ok", message: "New recording words are ready for 30 minutes." };
+  } catch (error) {
+    return { status: "error", message: friendly(error) };
+  }
+}
+
+/** "Wrong video? Remove it": deletes the client's own uploaded recording so a new one can be sent. */
+export async function removeCustomerConsentClipAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const { consent, store } = await ownConsent(formText(formData, "consent_id") ?? "");
+    await removeClip(consent.id, { store, storage: createClipStorage() });
+    revalidatePath("/dashboard/consent");
+    return { status: "ok", message: "Video removed. You can record or upload a new one now." };
   } catch (error) {
     return { status: "error", message: friendly(error) };
   }

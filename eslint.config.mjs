@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The landing site is its own project (own package.json and node_modules).
+    "frontend/**",
     // Tool output folders
     ".trigger/**",
     "supabase/.temp/**",

@@ -127,8 +127,39 @@ export async function confirmUpload(
   if (!info) throw new PlainError("We couldn't find the uploaded clip. Please upload it again.");
   const invalid = validateUpload({ name, type: info.contentType, size: info.size });
   if (invalid) throw new PlainError(invalid);
-  const saved = await deps.store.updateConsent(consentId, { clip_path: objectPath, clip_checks: null }, true);
+  const previous = consent.clip_path;
+  const saved = await deps.store.updateConsent(
+    consentId,
+    { clip_path: objectPath, clip_checks: null, clip_check_status: null, clip_check_error: null },
+    true,
+  );
   if (!saved) throw new PlainError("This consent is already decided. Start a new consent instead.");
+  // A new clip replaces the old one: the old file would only be left behind (and it holds a face).
+  if (previous && previous !== objectPath) await deps.storage.remove(previous).catch(() => null);
+  return saved;
+}
+
+/**
+ * "Remove video": the person (or the team) took the wrong video, so it is deleted and a new one
+ * can be recorded or uploaded. Only while the consent is still pending: after approval or a
+ * rejection the clip is part of the record. The words keep their 30 minutes; when they have run
+ * out, "New words" gives fresh ones.
+ */
+export async function removeClip(consentId: string, deps: StoreDeps & { storage: ClipStorage }): Promise<ConsentRow> {
+  const consent = await load(deps.store, consentId);
+  const decided = decidedError(consent);
+  if (decided) throw new PlainError("This recording was already decided, so it can't be removed here.");
+  if (!consent.clip_path) throw new PlainError("There is no recording to remove.");
+  const saved = await deps.store.updateConsent(
+    consentId,
+    { clip_path: null, clip_checks: null, clip_check_status: null, clip_check_error: null },
+    true,
+  );
+  if (!saved) throw new PlainError("This recording was already decided, so it can't be removed here.");
+  // Gone from the page first; the file itself is deleted right after (a failure is only logged).
+  await deps.storage.remove(consent.clip_path).catch((error) => {
+    console.error("[consents] removed clip left in storage:", error instanceof Error ? error.message : error);
+  });
   return saved;
 }
 
