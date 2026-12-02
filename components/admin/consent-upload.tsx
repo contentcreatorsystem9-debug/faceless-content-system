@@ -123,7 +123,7 @@ export function ConsentUpload({
       // the size is read from the REAL frames, and a smaller answer gets one exact-1080p retry.
       let media = await openCamera(false);
       let size = await showStream(media);
-      if (Math.min(size.width, size.height) < RECORDING.min_short_side_px) {
+      if (Math.min(size.width, size.height) < RECORDING.ideal_short_side_px) {
         const sharper = await openCamera(true).catch(() => null);
         if (sharper) {
           media.getTracks().forEach((track) => track.stop());
@@ -345,6 +345,11 @@ export function ConsentUpload({
                 Put your face inside the oval, light in front of you, phone or laptop at eye level. Say a few words: the sound bar should reach the green part. When you press Start you get 3 seconds.
               </p>
             )}
+            {!problem && camera && camera.width > 0 && Math.min(camera.width, camera.height) < RECORDING.ideal_short_side_px ? (
+              <p className="rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
+                Your camera records at {Math.min(camera.width, camera.height)}p. That works for now, but a 1080p camera or your phone gives a sharper twin.
+              </p>
+            ) : null}
             {!problem && camera && camera.fps > 0 && camera.fps < 25 ? (
               <p className="rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
                 Your camera is giving only {Math.round(camera.fps)} frames a second, which looks jumpy. Add more light in front of you (cameras slow down in dim rooms).

@@ -6,9 +6,9 @@ import type { ConsentRow } from "@/lib/consent-store-types";
 export function clipCheckStatusLine(consent: Pick<ConsentRow, "clip_check_status" | "clip_check_error">): string {
   switch (consent.clip_check_status) {
     case "pending":
-      return "Waiting to start. Refresh in a minute.";
+      return "Waiting to start. This page updates by itself.";
     case "running":
-      return "Running now (about a minute). Refresh to see the results.";
+      return "Running now (about a minute). This page updates by itself.";
     case "done":
       return "Done.";
     case "failed":

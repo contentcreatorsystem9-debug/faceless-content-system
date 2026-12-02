@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
+import { LiveProgress } from "@/components/progress/live-progress";
+import { ProgressLine } from "@/components/progress/progress-steps";
+import { videoProgress } from "@/lib/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getBrand } from "@/lib/brands";
 import { listClientVideos } from "@/lib/video-store";
@@ -35,6 +38,12 @@ async function VideosList({ params }: Pick<PageProps<"/admin/clients/[id]/videos
         <CardTitle>{brand.name} videos ({videos.length})</CardTitle>
       </CardHeader>
       <CardContent>
+        <LiveProgress
+          items={videos.flatMap((video) => {
+            const progress = videoProgress(video.status, "admin");
+            return progress && video.kind !== "likeness_test" ? [{ id: video.id, label: video.post_title ?? "Video", state: progress.state, headline: progress.headline }] : [];
+          })}
+        />
         {videos.length === 0 ? (
           <p className="text-muted-foreground text-sm">No videos yet. Approve a script to create the first video.</p>
         ) : (
@@ -49,6 +58,7 @@ async function VideosList({ params }: Pick<PageProps<"/admin/clients/[id]/videos
                     {video.kind === "likeness_test" ? "Likeness test" : "Post video"} · {new Date(video.created_at).toLocaleDateString()}
                   </p>
                   {video.error ? <p className="text-destructive mt-1 text-xs">{video.error}</p> : null}
+                  <VideoLine status={video.status} kind={video.kind} />
                 </div>
                 <span className={video.status === "failed" ? "text-destructive text-xs font-medium" : "text-muted-foreground text-xs font-medium"}>
                   {statusLabels[video.status] ?? video.status}
@@ -60,4 +70,10 @@ async function VideosList({ params }: Pick<PageProps<"/admin/clients/[id]/videos
       </CardContent>
     </Card>
   );
+}
+
+/** A thin bar while a post video is being made. */
+function VideoLine({ status, kind }: { status: string; kind: string }) {
+  const progress = kind === "likeness_test" ? null : videoProgress(status, "admin");
+  return progress && progress.state !== "done" ? <ProgressLine progress={progress} /> : null;
 }

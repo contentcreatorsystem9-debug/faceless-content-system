@@ -114,7 +114,7 @@ describe("makeVideoAction", () => {
     process.env.MOCK_HEYGEN = "false";
     process.env.TRIGGER_SECRET_KEY = "tr_dev_dummy";
     const result = await makeVideoAction(POST_ID, idle, form({ confirm_spend: "yes" }));
-    expect(result).toEqual({ status: "ok", message: "Video started in the background. Refresh in a few minutes." });
+    expect(result).toEqual({ status: "ok", message: "Video started. This page updates by itself." });
     const videoId = mem.videos[0].id;
     expect(trigger).toHaveBeenCalledWith(
       "render-video",

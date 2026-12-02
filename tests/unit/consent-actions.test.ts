@@ -89,6 +89,7 @@ describe("admin check comes before anything else", () => {
     ["confirm upload", () => actions.confirmUploadAction(ID, "x")],
     ["re-check", () => actions.recheckClipAction(ID, idle)],
     ["approve", () => actions.approveConsentAction(ID, idle, form({ note: "" }))],
+    ["approve anyway", () => actions.approveAnywayAction(ID, idle, form({ reason: "face is clear", watched: "yes" }))],
     ["reject", () => actions.rejectConsentAction(ID, idle, form({ note: "no" }))],
     ["start twin", () => actions.startTwinAction(ID, idle)],
     ["check twin", () => actions.checkTwinAction(ID, idle)],
@@ -172,7 +173,7 @@ describe("upload", () => {
     const clipPath = `${BRAND_ID}/${consent.id}/77777777-7777-4777-8777-777777777777.mov`;
     clips.files[clipPath] = { size: 1 * MB, contentType: "video/quicktime", fixture: "consent-good.mov" };
     const state = await actions.confirmUploadAction(consent.id, clipPath);
-    expect(state).toEqual({ status: "ok", message: "Clip saved. The checks are running in the background. Refresh in a minute." });
+    expect(state).toEqual({ status: "ok", message: "Clip saved. The checks are running; this page updates by itself." });
     expect(createKey).toHaveBeenCalledWith([consent.id, clipPath], { scope: "global" });
     expect(trigger).toHaveBeenCalledWith(
       "check-clip",
@@ -339,5 +340,16 @@ describe("approve starts the twin", () => {
       status: "error",
       message: "Keep the note under 500 characters.",
     });
+  });
+});
+
+describe("Approve anyway: the form is checked before anything", () => {
+  const ID = "c0000000-0000-4000-8000-000000000001";
+  it("needs the 'I watched' box and a reason; nothing is looked up or approved without them", async () => {
+    const get = vi.spyOn(mem.store, "getConsent");
+    expect((await actions.approveAnywayAction(ID, idle, form({ reason: "face is clear" }))).message).toContain("watching");
+    expect((await actions.approveAnywayAction(ID, idle, form({ reason: "ok", watched: "yes" }))).message).toContain("short reason");
+    expect((await actions.approveAnywayAction(ID, idle, form({ watched: "yes" }))).status).toBe("error");
+    expect(get).not.toHaveBeenCalled();
   });
 });

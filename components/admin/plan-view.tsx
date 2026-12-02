@@ -1,3 +1,6 @@
+import { LiveProgress } from "@/components/progress/live-progress";
+import { ProgressLine } from "@/components/progress/progress-steps";
+import { videoProgress } from "@/lib/progress";
 import type { ReactNode } from "react";
 import { ReviewHistory } from "@/components/admin/review-history";
 import { ScriptReviewHistory } from "@/components/admin/script-review-history";
@@ -53,6 +56,12 @@ export function PlanList({
 }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-white/10">
+      <LiveProgress
+        items={posts.flatMap((post) => {
+          const progress = videoProgress(post.status, "admin");
+          return progress ? [{ id: post.id, label: post.title, state: progress.state, headline: progress.headline }] : [];
+        })}
+      />
       <table className="w-full min-w-[760px] text-left text-sm">
         <thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
           <tr>
@@ -104,6 +113,7 @@ export function PlanList({
                 <td className="px-4 py-4">{post.pillar ?? "—"}</td>
                 <td className="px-4 py-4">
                   <span className="whitespace-nowrap rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{status}</span>
+                  <PostProgress status={post.status} />
                 </td>
                 <td className="px-4 py-4">
                   <div className="w-64 text-left">{actions?.(post) ?? <span className="text-muted-foreground text-xs">—</span>}</div>
@@ -124,4 +134,10 @@ function planStatus(post: PostWithScript): string {
   if (post.status === "team_review") return "Human review";
   if (post.status === "scripting") return "Draft";
   return post.status.replaceAll("_", " ");
+}
+
+/** A thin bar under the status while the video is being made. */
+function PostProgress({ status }: { status: string }) {
+  const progress = videoProgress(status, "admin");
+  return progress && progress.state !== "done" ? <ProgressLine progress={progress} /> : null;
 }

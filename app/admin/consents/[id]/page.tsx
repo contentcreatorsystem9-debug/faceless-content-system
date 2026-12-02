@@ -5,7 +5,12 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { ClaimClearOrWait } from "@/components/admin/claim-clear-or-wait";
 import { NoteForm } from "@/components/admin/consent-forms";
 import { ConsentUpload } from "@/components/admin/consent-upload";
+import { ActionForm } from "@/components/admin/action-form";
 import { RemoveVideo } from "@/components/admin/remove-video";
+import { LiveProgress } from "@/components/progress/live-progress";
+import { ProgressSteps } from "@/components/progress/progress-steps";
+import { consentProgress, consentSnapshot } from "@/lib/progress";
+import { onlyFaceFailed } from "@/lib/clip-checks/evaluate";
 import { RecordingGuide } from "@/components/admin/recording-guide";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/auth";
@@ -15,6 +20,7 @@ import { clipPlaybackUrl } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore, listOutboxForConsent } from "@/lib/consent-store";
 import { wordsExpired } from "@/lib/consent-words";
 import {
+  approveAnywayAction,
   approveConsentAction,
   checkTwinAction,
   confirmUploadAction,
@@ -59,6 +65,7 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
   const expired = wordsExpired(consent.words_expire_at);
   // SF4: results for another clip (or saved before clip_path was recorded) don't count.
   const checks = consent.clip_checks?.clip_path === consent.clip_path ? consent.clip_checks : null;
+  const progress = consentProgress(consentSnapshot(consent, avatar), "admin");
 
   return (
     <div className="space-y-4">
@@ -70,6 +77,8 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
         {consent.admin_note ? ` · Note: ${consent.admin_note}` : ""} · Agreed{" "}
         {new Date(consent.checkbox_at).toLocaleString("en-GB")} · IP {consent.ip ?? "unknown"}
       </p>
+      {progress ? <ProgressSteps progress={progress} title="Where this is" /> : null}
+      <LiveProgress items={progress ? [{ id: consent.id, label: brand?.name ?? "Consent", state: progress.state, headline: progress.headline }] : []} />
 
       <Card>
         <CardHeader>
@@ -120,7 +129,7 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
       {consent.clip_path && (
         <Card>
           <CardHeader>
-            <CardTitle>Automatic checks {checks ? (checks.passed ? "— all passed" : "— reshoot needed") : "— not run yet"}</CardTitle>
+            <CardTitle>Automatic checks {checks ? (checks.passed ? "— all passed" : onlyFaceFailed(checks) ? "— AI unsure about the face" : "— reshoot needed") : "— not run yet"}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-muted-foreground text-sm">Check status: {clipCheckStatusLine(consent)}</p>
@@ -150,7 +159,22 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
             <CardTitle>Decide</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
-            <NoteForm action={approveConsentAction.bind(null, consent.id)} label="Approve" pendingLabel="Approving…" noteRequired={false} />
+            {onlyFaceFailed(checks) ? (
+              <div className="space-y-3 rounded-xl border border-amber-500/40 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
+                <p className="font-medium">The AI is not sure about the face. Everything we measure passed.</p>
+                <p>Watch the whole video. If there is one person and the face is clear, approve it with a short reason. Your name, the date and the reason are kept.</p>
+                <ActionForm
+                  action={approveAnywayAction.bind(null, consent.id)}
+                  label="Approve anyway"
+                  pendingLabel="Approving…"
+                  textField={{ name: "reason", label: "What did you see?", minLength: 5, maxLength: 300, placeholder: "One person, face clear the whole time" }}
+                  confirmCheck={{ name: "watched", label: "I watched the whole video." }}
+                  size="sm"
+                />
+              </div>
+            ) : (
+              <NoteForm action={approveConsentAction.bind(null, consent.id)} label="Approve" pendingLabel="Approving…" noteRequired={false} />
+            )}
             <NoteForm action={rejectConsentAction.bind(null, consent.id)} label="Reject" pendingLabel="Rejecting…" noteRequired variant="outline" />
           </CardContent>
         </Card>

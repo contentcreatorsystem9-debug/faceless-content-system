@@ -16,6 +16,7 @@ import {
 } from "@/lib/consent-flow";
 import { validateUpload as browserValidateUpload } from "@/lib/consent-upload-rules";
 import { CONSENT_WORD_LIST } from "@/lib/consent-words";
+import { onlyFaceFailed, type ClipCheckCode } from "@/lib/clip-checks/evaluate";
 
 const BIG_TIP =
   "The clip is too big (over 50 MB). To make it smaller: record at 1080p and 30 fps (not 4K or 60 fps), keep it to about 1 to 1½ minutes, or on iPhone choose Settings → Camera → Formats → Most Compatible.";
@@ -515,5 +516,71 @@ describe("Remove video (the wrong video was uploaded)", () => {
     const { consent, deps, removed } = await withClip();
     await confirmUpload(consent.id, B(consent.id), deps);
     expect(removed).toEqual([A(consent.id)]);
+  });
+});
+
+describe("Approve anyway: only the AI face check is unsure", () => {
+  async function withFailed(codes: ClipCheckCode[]) {
+    const consent = await started();
+    const clipPath = `${BRAND_ID}/${consent.id}/c.mp4`;
+    const all: ClipCheckCode[] = ["duration", "resolution", "fps", "loudness", "silence", "light", "one_face", "face_clear"];
+    await mem.store.updateConsent(consent.id, {
+      clip_path: clipPath,
+      clip_checks: {
+        passed: codes.length === 0,
+        clip_path: clipPath,
+        checked_at: NOW.toISOString(),
+        checks: all.map((code) => ({ code, label: code, passed: !codes.includes(code), value: "x", tip: codes.includes(code) ? "tip" : null })),
+        tips: [],
+        measurements: {} as never,
+      },
+    });
+    return consent;
+  }
+  const deps = () => ({ store: mem.store, now: NOW });
+  const by = { faceOverride: { by: "boss@example.com" } };
+
+  it("is only for face-check failures: any measured failure is not", () => {
+    const checks = (codes: string[]) => ({ passed: codes.length === 0, checks: ["fps", "one_face", "face_clear"].map((code) => ({ code: code as ClipCheckCode, label: code, value: "", tip: null, passed: !codes.includes(code) })) });
+    expect(onlyFaceFailed(checks(["one_face"]))).toBe(true);
+    expect(onlyFaceFailed(checks(["one_face", "face_clear"]))).toBe(true);
+    expect(onlyFaceFailed(checks(["face_clear", "fps"]))).toBe(false);
+    expect(onlyFaceFailed(checks(["fps"]))).toBe(false);
+    expect(onlyFaceFailed(checks([]))).toBe(false);
+    expect(onlyFaceFailed(null)).toBe(false);
+  });
+
+  it("a person approves with a reason: who, when and why are kept, the failed checks stay", async () => {
+    const consent = await withFailed(["face_clear"]);
+    await expect(approveConsent(consent.id, "", deps())).rejects.toThrow("must pass before approval");
+    const { consent: approved, avatar } = await approveConsent(consent.id, "One person, face clear", deps(), by);
+    expect(approved.admin_status).toBe("approved");
+    expect(approved.admin_note).toBe("Approved anyway (AI face check unsure) by boss@example.com, 2026-11-22: One person, face clear");
+    expect(approved.clip_checks?.passed).toBe(false);
+    expect(avatar.consent_id).toBe(consent.id);
+  });
+
+  it("needs a real reason; nothing is approved and no twin is made without it", async () => {
+    const consent = await withFailed(["one_face", "face_clear"]);
+    for (const note of ["", "ok", "    "]) {
+      await expect(approveConsent(consent.id, note, deps(), by)).rejects.toThrow("Write a short reason");
+    }
+    expect((await mem.store.getConsent(consent.id))?.admin_status).toBe("pending");
+    expect(mem.avatars).toHaveLength(0);
+  });
+
+  it("cannot override a measured failure, a missing check, or another clip's checks", async () => {
+    const measured = await withFailed(["face_clear", "resolution"]);
+    await expect(approveConsent(measured.id, "looks fine to me", deps(), by)).rejects.toThrow("must pass before approval");
+    const other = await withFailed(["face_clear"]);
+    await mem.store.updateConsent(other.id, { clip_path: `${BRAND_ID}/${other.id}/newer.mp4` });
+    await expect(approveConsent(other.id, "looks fine to me", deps(), by)).rejects.toThrow("must pass before approval");
+    expect(mem.avatars).toHaveLength(0);
+  });
+
+  it("a clip that passed everything is approved as before, with the note as typed", async () => {
+    const consent = await withFailed([]);
+    const { consent: approved } = await approveConsent(consent.id, "good", deps(), by);
+    expect(approved.admin_note).toBe("good");
   });
 });

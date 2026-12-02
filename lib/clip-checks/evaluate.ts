@@ -60,6 +60,19 @@ const check = (code: ClipCheckCode, label: string, value: string, tip: string | 
   tip,
 });
 
+/** The two checks an AI judges (everything else is measured). */
+export const AI_FACE_CHECKS: readonly ClipCheckCode[] = ["one_face", "face_clear"];
+
+/**
+ * Everything measured passed and only the AI face checks failed: the client is not asked to
+ * reshoot; the team watches the clip and may approve it with a reason ("Approve anyway").
+ */
+export function onlyFaceFailed(result: Pick<ClipChecksResult, "passed" | "checks"> | null | undefined): boolean {
+  if (!result || result.passed) return false;
+  const failed = result.checks.filter((check) => !check.passed);
+  return failed.length > 0 && failed.every((check) => AI_FACE_CHECKS.includes(check.code));
+}
+
 export function evaluateClip(m: ClipMeasurements, frames: FaceFrames, now: Date = new Date()): ClipChecksResult {
   const shortSide = Math.min(m.width, m.height);
   const clearFrames = frames.filter((f) => f.faces === 1 && f.face_clear).length;

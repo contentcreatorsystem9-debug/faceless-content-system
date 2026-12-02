@@ -111,7 +111,7 @@ describe("startLikenessTestAction", () => {
     process.env.MOCK_HEYGEN = "false";
     process.env.TRIGGER_SECRET_KEY = "tr_dev_dummy";
     const result = await actions.startLikenessTestAction(avatar.id, idle, form({ confirm_spend: "yes" }));
-    expect(result).toEqual({ status: "ok", message: "Likeness test started in the background. Refresh in a few minutes." });
+    expect(result).toEqual({ status: "ok", message: "Likeness test started. This page updates by itself." });
     expect(trigger).toHaveBeenCalledWith(
       "likeness-test",
       { avatarId: avatar.id, confirmSpend: true },

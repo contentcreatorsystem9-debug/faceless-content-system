@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ClientFeedbackForm } from "@/components/customer/client-feedback-form";
+import { LiveProgress } from "@/components/progress/live-progress";
+import { ProgressLine } from "@/components/progress/progress-steps";
+import { videoProgress } from "@/lib/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { customerStatus, customerStatusClass, dateLabel, getCustomerWorkspace, hasOpenRequest, latestCustomerScript, planFullyApproved, topicApproved, AFTER_SCRIPT_APPROVAL, type CustomerPost } from "@/lib/customer-dashboard";
 
@@ -31,6 +34,12 @@ async function CalendarContent() {
           )
         ) : null}
       </div>
+      <LiveProgress
+        items={posts.flatMap((post) => {
+          const progress = videoProgress(post.status, "client");
+          return progress ? [{ id: post.id, label: post.title, state: progress.state, headline: progress.headline }] : [];
+        })}
+      />
       <Card>
         <CardHeader>
           <CardTitle>Planned posts</CardTitle>
@@ -97,9 +106,11 @@ async function CalendarContent() {
 
 /** The post's state: where it is in production, plus the client's own decision on the topic. */
 function StatusPill({ post, requested }: { post: CustomerPost; requested: boolean }) {
+  const progress = videoProgress(post.status, "client");
   return (
     <span className="flex shrink-0 flex-col items-start gap-1.5">
       <span className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-xs ${customerStatusClass(post.status)}`}>{customerStatus(post.status)}</span>
+      {progress && progress.state !== "done" ? <ProgressLine progress={progress} /> : null}
       {requested ? (
         <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">Change requested</span>
       ) : topicApproved(post) ? (

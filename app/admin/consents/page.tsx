@@ -1,3 +1,4 @@
+import { onlyFaceFailed } from "@/lib/clip-checks/evaluate";
 import Link from "next/link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { Card, CardContent } from "@/components/ui/card";
@@ -40,7 +41,7 @@ async function ConsentList() {
             {brandNames.get(c.brand_id)}: {c.person_legal_name}
           </Link>
           <span className="text-muted-foreground">
-            {c.admin_status} · {c.clip_checks ? (c.clip_checks.passed ? "checks passed" : "checks failed") : c.clip_path ? "not checked" : "no clip yet"} ·{" "}
+            {c.admin_status} · {c.clip_checks ? (c.clip_checks.passed ? "checks passed" : onlyFaceFailed(c.clip_checks) ? "face: needs your look" : "checks failed") : c.clip_path ? "not checked" : "no clip yet"} ·{" "}
             {new Date(c.created_at).toLocaleDateString("en-GB")}
           </span>
         </li>

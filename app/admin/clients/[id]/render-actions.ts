@@ -43,7 +43,7 @@ export async function makeVideoAction(postId: string, _prev: ActionState, formDa
       const idempotencyKey = await idempotencyKeys.create(`render-${video.id}`, { scope: "global" });
       await tasks.trigger<typeof renderVideoTask>("render-video", { videoId: video.id, confirmSpend }, { idempotencyKey });
       revalidatePath(page);
-      return { status: "ok", message: "Video started in the background. Refresh in a few minutes." };
+      return { status: "ok", message: "Video started. This page updates by itself." };
     }
     const started = await renderVideo(video.id, { videos, heygen: client, spend: createSpendStore(), confirmSpend });
     if (started.status === "waiting") {

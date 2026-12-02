@@ -6,7 +6,7 @@ import path from "node:path";
 import { parseAdminEmails } from "@/lib/admin";
 import type { ClaudeDeps } from "@/lib/claude";
 import { reshootRecipients } from "@/lib/email-recipients";
-import type { ClipChecksResult } from "@/lib/clip-checks/evaluate";
+import { onlyFaceFailed, type ClipChecksResult } from "@/lib/clip-checks/evaluate";
 import { runClipChecks } from "@/lib/clip-checks/run";
 import { generateConsentWords, uploadBlockedReason, wordsExpireAt, type RandomInt } from "@/lib/consent-words";
 import type { AvatarRow, ClipStorage, ConsentRow, ConsentStore } from "@/lib/consent-store-types";
@@ -259,8 +259,9 @@ export async function checkConsentClip(
   if (!(await deps.store.saveClipChecks(consentId, clipPath, result))) {
     throw new PlainError(CLIP_CHANGED);
   }
-  // Decision 6: reshoot tips go to the admins only; they talk to the client.
-  if (!result.passed) {
+  // Decision 6: reshoot tips go to the admins only; they talk to the client. When only the AI's
+  // face judgement failed there is nothing to reshoot yet: the team looks at the clip first.
+  if (!result.passed && !onlyFaceFailed(result)) {
     for (const to of reshootRecipients(deps.adminEmails ?? parseAdminEmails(process.env.ADMIN_EMAILS))) {
       await deps.store.insertOutbox({
         brand_id: brand.id,
@@ -316,19 +317,36 @@ function decidedError(consent: ConsentRow): PlainError | null {
 
 const cleanNote = (note: string) => note.trim().slice(0, 500) || null;
 
-/** Approve the clip: the only place an avatar row (the twin) can begin. */
+/** The shortest reason accepted for "Approve anyway". */
+export const OVERRIDE_REASON_MIN = 5;
+
+/**
+ * Approve the clip: the only place an avatar row (the twin) can begin.
+ * `faceOverride` ("Approve anyway", a person decides): allowed only when everything measured
+ * passed and just the AI face checks failed, and needs a reason; who, when and why are kept in
+ * admin_note (server only), and the failed checks stay saved on the consent.
+ */
 export async function approveConsent(
   consentId: string,
   note: string,
   deps: StoreDeps,
+  options: { faceOverride?: { by: string } } = {},
 ): Promise<{ consent: ConsentRow; avatar: AvatarRow }> {
   const consent = await load(deps.store, consentId);
   const decided = decidedError(consent);
   if (decided) throw decided;
   if (!consent.clip_path) throw new PlainError("Upload the clip first.");
-  // SF4: the pass must be for THIS clip.
-  if (!consent.clip_checks?.passed || consent.clip_checks.clip_path !== consent.clip_path) throw new PlainError("The clip checks must pass before approval. Ask for a reshoot.");
-  const approved = await deps.store.updateConsent(consentId, { admin_status: "approved", admin_note: cleanNote(note) }, true);
+  // SF4: the checks must be for THIS clip.
+  const checks = consent.clip_checks?.clip_path === consent.clip_path ? consent.clip_checks : null;
+  const overriding = Boolean(options.faceOverride) && onlyFaceFailed(checks);
+  if (!checks?.passed && !overriding) throw new PlainError("The clip checks must pass before approval. Ask for a reshoot.");
+  let savedNote = cleanNote(note);
+  if (overriding) {
+    if (!savedNote || savedNote.length < OVERRIDE_REASON_MIN) throw new PlainError("Write a short reason: what you saw in the video.");
+    const day = (deps.now ?? new Date()).toISOString().slice(0, 10);
+    savedNote = cleanNote(`Approved anyway (AI face check unsure) by ${options.faceOverride!.by}, ${day}: ${savedNote}`);
+  }
+  const approved = await deps.store.updateConsent(consentId, { admin_status: "approved", admin_note: savedNote }, true);
   if (!approved) throw new PlainError("This consent is already decided.");
   const avatar = await deps.store.insertAvatar({ brand_id: consent.brand_id, consent_id: consent.id, status: "training" });
   return { consent: approved, avatar };

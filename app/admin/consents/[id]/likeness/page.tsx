@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionButton } from "@/components/admin/action-button";
 import { ActionForm } from "@/components/admin/action-form";
+import { LiveProgress } from "@/components/progress/live-progress";
 import { ClaimClearOrWait } from "@/components/admin/claim-clear-or-wait";
 import { AdminPage } from "@/components/admin/admin-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,6 +59,14 @@ async function LikenessDetail({ params }: Pick<PageProps<"/admin/consents/[id]/l
 
   return (
     <div className="space-y-4">
+      <LiveProgress
+        items={items.map((i) => ({
+          id: i.video.id,
+          label: "Likeness test video",
+          state: i.video.status === "failed" ? "failed" : i.video.status === "rendering" || i.video.status === "queued" ? "running" : "done",
+          headline: i.video.status === "failed" ? "A test render failed" : i.video.status === "rendering" || i.video.status === "queued" ? "Rendering" : "A test video is ready to watch",
+        }))}
+      />
       <p className="text-muted-foreground text-sm">
         Twin status: {avatar.status.replaceAll("_", " ")} · HeyGen consent: {consent.heygen_consent_status ?? "not started"} · Chosen
         engine: {avatar.chosen_engine ?? "none yet"}

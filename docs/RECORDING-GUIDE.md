@@ -10,7 +10,7 @@ This page is shown to customers before they record, and sent by email when a res
 
 ## Camera
 
-- **Easiest:** press **Turn on camera** in the app, on your laptop or your phone. The app checks your camera is sharp enough (1080p) and shows you what to say while you record. Most laptop cameras that are not 1080p will be refused; then use your phone.
+- **Easiest:** press **Turn on camera** in the app, on your laptop or your phone. The app checks your camera and shows you what to say while you record. A 1080p camera (most phones) gives the sharpest twin; a lower one works for now but looks softer.
 - **Or film it yourself** with your phone's **back camera**, at **1080p, 30 fps**, and upload the file (up to 50 MB).
 - Hold the phone **upright (vertical)**, on a tripod or a stack of books, **at eye level**.
 - Frame from **the top of your head to the middle of your chest**, centred, with a little space above your head.

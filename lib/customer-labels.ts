@@ -37,9 +37,9 @@ export function customerHeygenConsentStatus(status: string | null | undefined): 
 export function customerClipCheckLine(status: string | null | undefined): string {
   switch (status) {
     case "pending":
-      return "Waiting to start. Refresh in a minute.";
+      return "Waiting to start. This page updates by itself.";
     case "running":
-      return "Checking your recording now (about a minute). Refresh to see the results.";
+      return "Checking your recording now (about a minute). This page updates by itself.";
     case "done":
       return "Done.";
     case "failed":

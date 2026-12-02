@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { onlyFaceFailed } from "@/lib/clip-checks/evaluate";
 import { readEnv } from "@/lib/config";
 import { confirmUpload, newWords, prepareUpload, removeClip, runClipCheckJob, startConsent } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore } from "@/lib/consent-store";
@@ -280,10 +281,13 @@ async function runCustomerChecks(consentId: string): Promise<ActionState> {
   if (readEnv("TRIGGER_SECRET_KEY")) {
     const idempotencyKey = await idempotencyKeys.create([consent.id, consent.clip_path], { scope: "global" });
     await tasks.trigger<typeof checkClipTask>("check-clip", { consentId: consent.id, clipPath: consent.clip_path }, { idempotencyKey, idempotencyKeyTTL: "10m" });
-    return { status: "ok", message: "Recording uploaded. Automatic checks are running; refresh this page in a minute." };
+    return { status: "ok", message: "Your recording was sent to your team. We are checking it now; this page updates by itself." };
   }
   const outcome = await runClipCheckJob(consent.id, consent.clip_path, { store, storage: createClipStorage() });
   if (outcome.status === "done" && outcome.passed) return { status: "ok", message: "Recording uploaded and all automatic checks passed." };
+  if (outcome.status === "done" && onlyFaceFailed((await store.getConsent(consent.id))?.clip_checks)) {
+    return { status: "ok", message: "Recording uploaded. Our team will take a look at it; you don't need to do anything now." };
+  }
   if (outcome.status === "done") return { status: "error", message: "Recording uploaded, but a reshoot is needed. See the tips below." };
   return { status: "error", message: "The recording checks could not finish. Please try again." };
 }
@@ -300,7 +304,9 @@ export async function confirmCustomerConsentUploadAction(consentId: string, obje
       subject: `Recording uploaded: ${brand.name}`,
       lines: [
         `${brand.name} uploaded their consent recording.`,
-        `Automatic checks: ${result.status === "ok" ? "passed or still running" : "a reshoot may be needed"}.`,
+        onlyFaceFailed((await createConsentStore().getConsent(consentId))?.clip_checks)
+          ? "Automatic checks: the AI is not sure about the face. Please watch it and decide (Approve anyway or Reject)."
+          : `Automatic checks: ${result.status === "ok" ? "passed or still running" : "a reshoot may be needed"}.`,
         "",
         "Next: open the client → Consent clip and twin, watch it, then approve or reject.",
       ],

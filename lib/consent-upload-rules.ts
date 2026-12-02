@@ -62,8 +62,10 @@ export const RECORDING = {
   audio_bits: 128_000,
   /** Stop early if the file gets this big (some cameras ignore the bitrate). */
   stop_bytes: 47 * 1024 * 1024,
-  /** Our clip checks need 1080 on the short side (lib/qa/config.ts CLIP_CHECKS.min_short_side_px). */
-  min_short_side_px: 1080,
+  /** The least the clip checks accept (lib/qa/config.ts CLIP_CHECKS.min_short_side_px; TEMPORARY 576). */
+  min_short_side_px: 576,
+  /** What we still ask the camera for: below this the recorder says a sharper one is better. */
+  ideal_short_side_px: 1080,
 };
 
 export type RecordingPrompt = { from: number; title: string; say: string };
@@ -104,6 +106,6 @@ export function cameraProblem(width: number, height: number, onPhone = false): s
   const short = Math.min(width, height);
   if (short >= RECORDING.min_short_side_px) return null;
   return onPhone
-    ? `Your phone gives this browser only ${short}p, which is not sharp enough for a realistic twin (it needs 1080p). Try this page in Chrome, or film with your phone's camera app at 1080p, 30 fps, and press "Upload a file instead".`
-    : `This camera records at ${short}p, which is not sharp enough for a realistic twin (it needs 1080p). Open this page on your phone and record there, or connect a 1080p webcam.`;
+    ? `Your phone gives this browser only ${short}p, which is not sharp enough for a realistic twin (it needs ${RECORDING.min_short_side_px}p or more). Try this page in Chrome, or film with your phone's camera app at 1080p, 30 fps, and press "Upload a file instead".`
+    : `This camera records at ${short}p, which is not sharp enough for a realistic twin (it needs ${RECORDING.min_short_side_px}p or more). Open this page on your phone and record there, or connect a better webcam.`;
 }

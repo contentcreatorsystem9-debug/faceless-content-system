@@ -41,12 +41,14 @@ describe("what to say on screen", () => {
 });
 
 describe("camera sharpness", () => {
-  it("1080p laptop (wide) and phone (upright) cameras pass; 720p is refused with a way out", () => {
+  it("1080p, 720p and the WhatsApp size pass for now; anything under 576p is refused with a way out", () => {
     expect(cameraProblem(1920, 1080)).toBeNull();
     expect(cameraProblem(1080, 1920)).toBeNull();
-    expect(cameraProblem(1280, 720)).toMatch(/720p.*phone/);
+    expect(cameraProblem(1280, 720)).toBeNull();
+    expect(cameraProblem(576, 1024)).toBeNull();
+    expect(cameraProblem(640, 480)).toMatch(/480p.*phone/);
     expect(cameraProblem(0, 0)).toBeNull();
     // On a phone the way out is Chrome or the camera app + upload (not "use your phone").
-    expect(cameraProblem(576, 1024, true)).toMatch(/576p.*Upload a file instead/);
+    expect(cameraProblem(480, 854, true)).toMatch(/480p.*Upload a file instead/);
   });
 });

@@ -61,7 +61,7 @@ export async function startLikenessTestAction(avatarId: string, _prev: ActionSta
       const idempotencyKey = await idempotencyKeys.create(`likeness-${avatarId}`, { scope: "global" });
       await tasks.trigger<typeof likenessTestTask>("likeness-test", { avatarId, confirmSpend }, { idempotencyKey, idempotencyKeyTTL: "10m" });
       refresh();
-      return { status: "ok", message: "Likeness test started in the background. Refresh in a few minutes." };
+      return { status: "ok", message: "Likeness test started. This page updates by itself." };
     }
     if (!isMockHeygen() || !client.mock) {
       return { status: "error", message: "Real renders run in the background: add TRIGGER_SECRET_KEY first. Nothing was sent to HeyGen." };

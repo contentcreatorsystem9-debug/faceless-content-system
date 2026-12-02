@@ -7,10 +7,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { logAdminError, plainAdminMessage } from "@/lib/admin-errors";
 import { requireAdmin } from "@/lib/auth";
+import { onlyFaceFailed } from "@/lib/clip-checks/evaluate";
 import { isMockHeygen, readEnv } from "@/lib/config";
 import {
   approveConsent,
   confirmUpload,
+  OVERRIDE_REASON_MIN,
   newWords,
   prepareUpload,
   rejectConsent,
@@ -137,11 +139,13 @@ async function runChecks(consentId: string): Promise<ActionState> {
   if (readEnv("TRIGGER_SECRET_KEY")) {
     const idempotencyKey = await idempotencyKeys.create([consentId, clipPath], { scope: "global" });
     await tasks.trigger<typeof checkClipTask>("check-clip", { consentId, clipPath }, { idempotencyKey, idempotencyKeyTTL: "10m" });
-    return { status: "ok", message: "Clip saved. The checks are running in the background. Refresh in a minute." };
+    return { status: "ok", message: "Clip saved. The checks are running; this page updates by itself." };
   }
   const outcome = await runClipCheckJob(consentId, clipPath, { store, storage: createClipStorage() });
   const here = "Checks ran on this server (no background jobs set up)";
   if (outcome.status === "done") {
+    const faceOnly = !outcome.passed && onlyFaceFailed((await store.getConsent(consentId))?.clip_checks);
+    if (faceOnly) return { status: "ok", message: `Clip saved. ${here}: only the AI face check is unsure. Watch it, then Approve anyway or Reject.` };
     return outcome.passed
       ? { status: "ok", message: `Clip saved. ${here}: all passed.` }
       : { status: "error", message: `Clip saved. ${here}: some failed. See the tips below.` };
@@ -231,6 +235,27 @@ export async function approveConsentAction(consentId: string, _prev: ActionState
   } catch (error) {
     revalidatePath(page(consentId));
     return failure("[admin] approve consent failed", { consentId }, error);
+  }
+}
+
+const overrideSchema = z.object({
+  reason: z.string().trim().min(OVERRIDE_REASON_MIN, "Write a short reason: what you saw in the video.").max(300, "Keep the reason under 300 characters."),
+  watched: z.literal("yes", { message: "Tick the box after watching the whole video." }),
+});
+
+/** "Approve anyway": a person overrules the AI's face judgement (everything measured passed). */
+export async function approveAnywayAction(consentId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const parsed = overrideSchema.safeParse({ reason: text(formData, "reason") ?? "", watched: text(formData, "watched") });
+  if (!parsed.success) return { status: "error", message: parsed.error.issues[0].message };
+  try {
+    await approveConsent(consentId, parsed.data.reason, { store: createConsentStore() }, { faceOverride: { by: admin.email || "unknown admin" } });
+    const state = await startTwin(consentId);
+    revalidatePath(page(consentId));
+    return state;
+  } catch (error) {
+    revalidatePath(page(consentId));
+    return failure("[admin] approve anyway failed", { consentId }, error);
   }
 }
 
