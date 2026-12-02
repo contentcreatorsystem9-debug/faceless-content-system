@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { scriptOutput } from "@/lib/ai-schemas";
 import { findPhrase, type TimedWord } from "@/lib/broll";
 import { SCENES } from "@/lib/qa/config";
-import type { Beat } from "@/lib/style-kits";
+import type { Beat, SplitLook } from "@/lib/style-kits";
 
 // The script's beats (scripts.edit_plan.beats: role + the first words of each part) → timed
 // beats, using the caption words (lib/captions.ts alignWords: display_text words with the
@@ -15,7 +15,12 @@ import type { Beat } from "@/lib/style-kits";
 //  - a beat shorter than SCENES.min_scene_s joins the beat before it;
 //  - fewer than 2 beats left → null (no scenes: the editor makes a plain edit).
 
-export type ScriptBeat = z.infer<typeof scriptOutput>["edit_plan"]["beats"][number];
+/** The director adds `look` (the card over a split screen); saved scripts have none. */
+export type ScriptBeat = z.infer<typeof scriptOutput>["edit_plan"]["beats"][number] & {
+  look?: SplitLook | "none";
+  names?: string[];
+  timeline?: string[];
+};
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -49,5 +54,8 @@ export function timeBeats(beats: ScriptBeat[], words: TimedWord[], durationS: nu
     end_s: round(i + 1 < kept.length ? kept[i + 1].start : durationS),
     ...(item.beat.text.trim() ? { text: item.beat.text.trim() } : {}),
     ...(item.beat.broll.trim() ? { broll: item.beat.broll.trim() } : {}),
+    ...(item.beat.look ? { look: item.beat.look } : {}),
+    ...(item.beat.names?.length ? { names: item.beat.names } : {}),
+    ...(item.beat.timeline?.length ? { timeline: item.beat.timeline } : {}),
   }));
 }

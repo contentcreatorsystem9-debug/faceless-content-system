@@ -80,7 +80,7 @@ describe("audioFilterGraph", () => {
     expect(audioFilterGraph({ music: { input: 3, durationS: 12 }, loudness: MEASURED })).toBe(
       [
         `[0:a]${F},asplit=2[voice][sc]`,
-        `[3:a]${F},atrim=duration=12,afade=t=in:d=0.5,afade=t=out:st=10.5:d=1.5,volume=-22dB[bed]`,
+        `[3:a]${F},atrim=duration=12,afade=t=in:d=0.5,afade=t=out:st=10.5:d=1.5,volume=-16dB[bed]`,
         "[bed][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[music]",
         `[voice][music]amix=inputs=2:duration=first:normalize=0,${loudnormApplyFilter(MEASURED)},aresample=48000[aout]`,
       ].join(";"),

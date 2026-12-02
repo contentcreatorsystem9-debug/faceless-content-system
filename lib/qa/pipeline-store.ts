@@ -1,4 +1,5 @@
 import "server-only";
+import { isAiLabelOn } from "@/lib/config";
 import { z } from "zod";
 import type { PronunciationEntry } from "@/lib/pronunciation/dictionary";
 import type { DeliverOutcome, GateContext, PipelineStore, RerenderOutcome } from "@/lib/qa/pipeline-types";
@@ -102,7 +103,8 @@ export function createPipelineStore(): PipelineStore {
       const { avatar_id: _avatar, ...videoRow } = video;
       void _avatar;
       return {
-        video: { ...videoRow, duration_s: video.duration_s === null ? null : Number(video.duration_s) },
+        // The edit and Gates 4 and 5 must agree on the tag: off unless AI_LABEL=on.
+        video: { ...videoRow, ai_label: Boolean(videoRow.ai_label) && isAiLabelOn(), duration_s: video.duration_s === null ? null : Number(video.duration_s) },
         script: {
           ...script.data,
           display_text: script.data.display_text ?? "",

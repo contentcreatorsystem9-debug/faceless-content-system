@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAPTION_STYLE_NAMES } from "@/lib/captions";
+import { scenePlanSchema } from "@/lib/scene-revision";
 import { SCENE_TYPES, type SceneType } from "@/lib/style-kits";
 
 // videos.edit_manifest (p5-a2): what the editor (lib/edit-flow.ts) actually built, saved with the
@@ -11,7 +12,7 @@ const word = z.object({
   text: z.string(),
   start_s: z.number(),
   end_s: z.number(),
-  source: z.enum(["matched", "substituted", "merged", "split", "interpolated"]),
+  source: z.enum(["matched", "substituted", "merged", "split", "interpolated", "shared"]),
   stt_indexes: z.array(z.number().int().min(0)),
 });
 
@@ -28,7 +29,8 @@ export const editManifestSchema = z.object({
   /** The face stays on until hook_end_s and from cta_start_s (lib/broll.ts planBroll), or null. */
   protected: z.object({ hook_end_s: z.number(), cta_start_s: z.number() }).nullable(),
   /** The music bed (lib/music.ts) and its gain before ducking, or null for no music. */
-  music: z.object({ bed_id: z.string(), gain_db: z.number() }).nullable(),
+  /** chosen: the team picked the volume, so a rebuild keeps it. */
+  music: z.object({ bed_id: z.string(), gain_db: z.number(), chosen: z.boolean().optional() }).nullable(),
   ai_label: z.boolean(),
   watermark: z.boolean(),
   /** Requested extras missing from the real ffmpeg argv (lib/edit.ts notYetApplied). */
@@ -48,7 +50,7 @@ export const editManifestSchema = z.object({
     .array(
       z.object({
         clip: z.string(),
-        provider: z.literal("Pexels"),
+        provider: z.enum(["Pexels", "Pixabay"]),
         video_url: z.string(),
         author: z.string().nullable(),
         author_url: z.string().nullable(),
@@ -61,6 +63,13 @@ export const editManifestSchema = z.object({
    * for or the script has no usable beats. Older manifests: "none".
    */
   scenes_renderer: z.enum(["none", "remotion", "fallback"]).default("none"),
+  /** Who chose the scenes: "ai" = the scene director, "script" = the beats saved with the script. */
+  scene_plan_by: z.enum(["ai", "script"]).optional(),
+  /** The scene plan as drawn, so a re-edit changes only what the team asked for (lib/scene-revision.ts). */
+  scene_plan: scenePlanSchema.nullable().optional(),
+  /** How many team re-edits this video has had, and what each one asked. */
+  revision: z.number().int().min(0).optional(),
+  revisions: z.array(z.object({ comment: z.string(), summary: z.string(), by: z.string(), at: z.string() })).optional(),
   /** The scenes in the video, in order (clips = stock clip ids shown in that scene), or null. */
   scenes: z
     .array(z.object({ type: z.enum(SCENE_TYPES), start_s: z.number(), end_s: z.number(), clips: z.array(z.string()) }))

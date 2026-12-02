@@ -1,4 +1,6 @@
 import "server-only";
+import { isAiLabelOn } from "@/lib/config";
+import { createProgressReporter, progressPath } from "@/lib/edit-progress";
 import type { CleanupStore, CleanupVideo, RunFileStorage } from "@/lib/edit-cleanup";
 import type { EditFiles, EditStore, EditVideoRow } from "@/lib/edit-flow";
 import { EDIT } from "@/lib/qa/config";
@@ -25,7 +27,9 @@ export function createEditStore(): EditStore {
         .eq("id", id)
         .maybeSingle();
       if (error) fail("load video", error);
-      return (data as EditVideoRow | null) ?? null;
+      const row = (data as EditVideoRow | null) ?? null;
+      // The "AI-generated" tag is off unless AI_LABEL=on (lib/config.ts isAiLabelOn).
+      return row ? { ...row, ai_label: row.ai_label && isAiLabelOn() } : null;
     },
     async startEdit(id, run) {
       // p4-b1: rpc start_edit (one run at a time; same run or a stale claim may re-claim).
@@ -234,4 +238,16 @@ export function createEditFiles(
       await withStorageRetry("remove final video", () => bucket.remove([path]), options);
     },
   };
+}
+
+/** Writes the edit's progress file (lib/edit-progress.ts). A failure is ignored by the reporter. */
+export function createEditProgressWriter(brandId: string, videoId: string): (percent: number, stage: string) => void {
+  const bucket = createAdminClient().storage.from(VIDEO_BUCKET);
+  return createProgressReporter(async (progress) => {
+    const { error } = await bucket.upload(progressPath(brandId, videoId), JSON.stringify(progress), {
+      contentType: "application/json",
+      upsert: true,
+    });
+    if (error) throw new Error(error.message);
+  });
 }

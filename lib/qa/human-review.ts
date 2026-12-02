@@ -19,7 +19,7 @@ export const CHECKLIST_LABELS: Record<ChecklistItem, string> = {
   captions: "Captions right and clear of the face",
   broll: "B-roll fits",
   music: "Music quiet under the voice",
-  label: "AI label there (and trial tag only on trials)",
+  label: "AI label as set for this video (and trial tag only on trials)",
 };
 
 /** A reject reason: one checklist item that failed, or "other". */

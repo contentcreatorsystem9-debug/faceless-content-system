@@ -1,10 +1,12 @@
 import { AbortTaskRunError, logger, schemaTask } from "@trigger.dev/sdk";
 import { editJobSchema, runEditJob, runFfmpeg } from "../lib/edit-flow";
-import { createEditFiles, createEditStore } from "../lib/edit-store";
+import { createEditFiles, createEditProgressWriter, createEditStore } from "../lib/edit-store";
+import { runClaudeTask } from "../lib/claude";
 import { PlainError } from "../lib/plain-error";
 import { EDIT } from "../lib/qa/config";
 import { afterEditTask, resyncAfterEdit, type NextTask } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
+import { createDirector } from "../lib/scene-director";
 import { startNext } from "./next-step";
 
 // The editor (Phase 4): raw HeyGen MP4 → 1080x1920, 30 fps reel with
@@ -64,6 +66,14 @@ export const editVideoTask = schemaTask({
         // p4-b1: the claim token. A retry of this run keeps the same run id, so it may re-claim;
         // any other run is refused while this claim is fresh.
         runToken: ctx.run.id,
+        // Percent for the admin pages. rawPath is raw/<brand>/<video>.mp4.
+        progress: createEditProgressWriter(payload.rawPath.split("/")[1]!, payload.videoId),
+        // Chooses the scenes and stock footage from the final script (lib/scene-director.ts).
+        director: createDirector(async () => {
+          const gate = await createPipelineStore().getGateContext(payload.videoId);
+          if (!gate) throw new Error("the video has no brand to direct for");
+          return gate.brand;
+        }, (task, context) => runClaudeTask(task, context)),
       });
       logger.log("Edit finished", { videoId: payload.videoId, status: outcome.status });
       // p5-a2: an edit that reached final_qa goes to Gate 4 (technical-qa), one key per edit run.

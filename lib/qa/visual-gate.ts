@@ -236,6 +236,7 @@ export async function runVisualGate(videoId: string, deps: VisualGateDeps): Prom
       teamReviewsEveryVideo: brand.is_managed ? await deps.store.teamReviewsEveryVideo(video.brand_id) : false,
       sampled: (deps.sample ?? sampledForReview)(video.id),
       autoFixed: await passedAfterAutoFix(script.id, failedBefore, deps.store),
+      revised: (editManifestSchema.safeParse(video.edit_manifest).data?.revision ?? 0) > 0,
     });
     if (reasons.length > 0) {
       const out = await toTeam(reasons.map((r) => HUMAN_REVIEW_TEXT[r]).join(" "));

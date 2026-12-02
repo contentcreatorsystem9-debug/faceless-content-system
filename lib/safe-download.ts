@@ -48,6 +48,8 @@ export type TransportInit = {
 export type Transport = (url: string, init: TransportInit) => Promise<Response>;
 
 export type SafeDownloadOptions = {
+  /** What the link must return. Default "video"; "image" is for stock preview pictures. */
+  kind?: "video" | "image";
   /** Default: node:https with the pinned lookup (createHttpsTransport). Tests pass a fake. */
   transport?: Transport;
   /** Tests pass a fake. Default: node:dns lookup with all addresses. */
@@ -387,7 +389,7 @@ async function downloadHops(
         method: "GET",
         redirect: "manual",
         signal,
-        headers: { Accept: "video/*" },
+        headers: { Accept: `${opts.kind ?? "video"}/*` },
         lookup: createPinnedLookup(opts.resolve),
       });
     } catch (error) {
@@ -418,7 +420,7 @@ async function downloadHops(
       throw refuse("http_error", `The video host answered ${response.status}.${retryable ? " It will be tried again." : ""}`, retryable);
     }
     const contentType = mediaType(response.headers.get("content-type"));
-    if (!contentType.startsWith("video/")) {
+    if (!contentType.startsWith(`${opts.kind ?? "video"}/`)) {
       await response.body?.cancel().catch(() => null);
       throw refuse("not_video", "The video link did not return a video file. Nothing was saved.");
     }

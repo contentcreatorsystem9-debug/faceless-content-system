@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { readEnv } from "@/lib/config";
 import { graphicsLayerPropsSchema, layerFrames, type GraphicsLayerProps } from "@/lib/graphics-layer";
-import { addAppAlias } from "@/remotion/webpack-alias";
+import { bundleRemotion } from "@/lib/remotion-bundle";
 
 // Renders the Remotion graphics layer (docs/REMOTION-PLAN.md step 4) to a
 // TRANSPARENT video file: VP9 with an alpha channel in a .webm. Not wired into
@@ -25,13 +25,8 @@ let bundled: Promise<string> | null = null;
 
 /** Builds the Remotion bundle once per process (it takes a few seconds). */
 async function serveUrl(): Promise<string> {
-  bundled ??= import("@remotion/bundler").then(({ bundle }) =>
-    bundle({
-      entryPoint: REMOTION_ENTRY,
-      publicDir: path.join(PROJECT_ROOT, "assets"),
-      webpackOverride: (config) => addAppAlias(config, PROJECT_ROOT),
-    }),
-  );
+  // In its own process: the bundler cannot load under the worker's "react-server" condition.
+  bundled ??= bundleRemotion({ entryPoint: REMOTION_ENTRY, publicDir: path.join(PROJECT_ROOT, "assets"), root: PROJECT_ROOT });
   return bundled;
 }
 

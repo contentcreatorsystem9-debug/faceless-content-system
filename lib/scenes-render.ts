@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readEnv } from "@/lib/config";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
-import { addAppAlias } from "@/remotion/webpack-alias";
+import { bundleRemotion } from "@/lib/remotion-bundle";
 
 // Renders the whole PICTURE of a scenes video (remotion/StyleTemplate.tsx): the twin, b-roll,
 // split screens, circles, cards, panels, captions and the end card, as a silent H.264 MP4.
@@ -22,7 +22,9 @@ export type ScenesMedia = {
   /** The raw HeyGen render (or, in previews, a stand-in clip); null = a drawn stand-in. */
   face: { file: string; duration_s: number } | null;
   /** Scene b-roll label (the search words) → the downloaded clip and its length. */
-  broll: Record<string, { file: string; duration_s: number }>;
+  broll: Record<string, { file: string; duration_s: number; width?: number; height?: number }>;
+  /** Scene b-roll label → a photo, for parts with no video. */
+  photos?: Record<string, { file: string; width?: number; height?: number }>;
 };
 
 export type RenderScenesResult = {
@@ -46,6 +48,8 @@ export async function renderScenesVideo(input: {
   scale?: number;
   timeoutMs?: number;
   concurrency?: number | null;
+  /** 0 to 1 while the frames are drawn. */
+  onProgress?: (fraction: number) => void;
 }): Promise<RenderScenesResult> {
   const started = Date.now();
   const publicDir = path.join(input.workDir, "scenes-public");
@@ -73,16 +77,17 @@ export async function renderScenesVideo(input: {
   const broll: StyleTemplateProps["broll"] = {};
   let i = 0;
   for (const [label, clip] of Object.entries(input.media.broll))
-    broll[label] = { src: await publish(clip.file, `broll-${i++}`), duration_s: clip.duration_s };
-  const props: StyleTemplateProps = { ...input.props, face, broll };
+    broll[label] = { src: await publish(clip.file, `broll-${i++}`), duration_s: clip.duration_s, width: clip.width, height: clip.height };
+  const photos: NonNullable<StyleTemplateProps["photos"]> = {};
+  let n = 0;
+  for (const [label, photo] of Object.entries(input.media.photos ?? {})) {
+    photos[label] = { src: await publish(photo.file, `photo-${n++}`), width: photo.width, height: photo.height };
+  }
+  const props: StyleTemplateProps = { ...input.props, face, broll, photos };
 
-  const { bundle } = await import("@remotion/bundler");
   const { renderMedia, selectComposition } = await import("@remotion/renderer");
-  const serveUrl = await bundle({
-    entryPoint: path.join(ROOT, "remotion", "index.ts"),
-    publicDir,
-    webpackOverride: (config) => addAppAlias(config, ROOT),
-  });
+  // In its own process: the bundler cannot load under the worker's "react-server" condition.
+  const serveUrl = await bundleRemotion({ entryPoint: path.join(ROOT, "remotion", "index.ts"), publicDir, root: ROOT });
   const bundled = Date.now();
   const browserExecutable =
     readEnv("REMOTION_BROWSER_EXECUTABLE") ??
@@ -103,7 +108,14 @@ export async function renderScenesVideo(input: {
       inputProps: props,
       outputLocation: input.outFile,
       codec: "h264",
+      // This picture is encoded once more by FFmpeg, so encode it fast at high quality here.
+      x264Preset: "veryfast",
+      crf: 16,
+      // Drawing on the graphics chip was about a third faster on the Windows laptop (same picture).
+      // Linux servers have no graphics chip, so Remotion's default stays there.
+      chromiumOptions: process.platform === "win32" ? { gl: "angle" as const } : {},
       muted: true,
+      onProgress: ({ progress }) => input.onProgress?.(progress),
       overwrite: true,
       scale: input.scale ?? 1,
       concurrency: input.concurrency ?? Math.max(1, os.cpus().length),

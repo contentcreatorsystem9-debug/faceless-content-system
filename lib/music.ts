@@ -75,9 +75,11 @@ export function parseLoudnormJson(stderr: string): LoudnormMeasured {
 
 export type AudioGraphInput = {
   /** The music input's index on the ffmpeg command line, and the video length (fade out at the end). */
-  music?: { input: number; durationS: number } | null;
+  music?: { input: number; durationS: number; gain_db?: number } | null;
   /** Pass-1 numbers (pass 2), "measure" (pass 1), or null (no loudness step: stems only). */
   loudness: LoudnormMeasured | "measure" | null;
+  /** The sound-effects track's input index (lib/sfx.ts), mixed over voice and music. */
+  sfx?: { input: number } | null;
   /** "voice" / "music": render one side of the same chain only (Gate 4 stem check). Default "mix". */
   stem?: "mix" | "voice" | "music";
 };
@@ -89,18 +91,23 @@ const round = (s: number) => Math.round(s * 1000) / 1000;
 export function audioFilterGraph(input: AudioGraphInput): string {
   const tail =
     input.loudness === null ? "" : input.loudness === "measure" ? `,${loudnormMeasureFilter()}` : `,${loudnormApplyFilter(input.loudness)},aresample=48000`;
-  if (!input.music) return `[0:a]${FORMAT}${tail}[aout]`;
+  const fx = input.sfx ? `[${input.sfx.input}:a]${FORMAT}[fx]` : null;
+  if (!input.music) {
+    if (!fx) return `[0:a]${FORMAT}${tail}[aout]`;
+    return `[0:a]${FORMAT}[voice];${fx};[voice][fx]amix=inputs=2:duration=first:normalize=0${tail}[aout]`;
+  }
   const d = round(input.music.durationS);
   const duck = MUSIC.duck;
   const parts = [
     `[0:a]${FORMAT},asplit=2[voice][sc]`,
     `[${input.music.input}:a]${FORMAT},atrim=duration=${d},afade=t=in:d=${MUSIC.fade_in_s},` +
-      `afade=t=out:st=${round(Math.max(0, d - MUSIC.fade_out_s))}:d=${MUSIC.fade_out_s},volume=${MUSIC.bed_gain_db}dB[bed]`,
+      `afade=t=out:st=${round(Math.max(0, d - MUSIC.fade_out_s))}:d=${MUSIC.fade_out_s},volume=${input.music.gain_db ?? MUSIC.bed_gain_db}dB[bed]`,
     `[bed][sc]sidechaincompress=threshold=${duck.threshold}:ratio=${duck.ratio}:attack=${duck.attack_ms}:release=${duck.release_ms}[music]`,
   ];
   const stem = input.stem ?? "mix";
   if (stem === "voice") parts.push(`[music]anullsink;[voice]anull${tail}[aout]`);
   else if (stem === "music") parts.push(`[voice]anullsink;[music]anull${tail}[aout]`);
+  else if (fx) parts.push(fx, `[voice][music]amix=inputs=2:duration=first:normalize=0[talk]`, `[talk][fx]amix=inputs=2:duration=first:normalize=0${tail}[aout]`);
   else parts.push(`[voice][music]amix=inputs=2:duration=first:normalize=0${tail}[aout]`);
   return parts.join(";");
 }

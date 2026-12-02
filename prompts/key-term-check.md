@@ -12,3 +12,4 @@ Rules:
 - For `mispronounced`, `respelling` tells an English text-to-speech voice how to say `written`: plain English letters with hyphens between syllables ("Ayesha" → "Aa-ee-sha", "Gulberg" → "Gul-berg"). No digits, no phonetic symbols. Say it the way people in the brand's audience countries say it.
 - For `same_sound`, `respelling` is "".
 - `language` is the brand's language (en, roman_urdu or hinglish).
+- For roman_urdu and hinglish, `heard` may be in Urdu or Hindi letters. Judge by how it sounds, not by the alphabet; `respelling` stays in English letters.

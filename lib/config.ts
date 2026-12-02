@@ -42,6 +42,15 @@ export function isMockStt(): boolean {
  * there is no real client at all: mock = local fixture clips; "false" = a
  * plain "not set up yet" error (lib/broll.ts).
  */
+/**
+ * Owner decision (2 Dec 2026): no "AI-generated" tag burned into videos. AI_LABEL=on brings it
+ * back everywhere (each video's own ai_label then decides, as before). Platforms ask creators to
+ * mark realistic AI videos when posting.
+ */
+export function isAiLabelOn(): boolean {
+  return process.env.AI_LABEL?.trim() === "on";
+}
+
 export function isMockPexels(): boolean {
   return process.env.MOCK_PEXELS?.trim() !== "false";
 }
@@ -155,6 +164,7 @@ export const ENV_CHECKLIST: { name: string; phase: number; secret: boolean; note
   { name: "HEYGEN_WEBHOOK_SECRET", phase: 3, secret: true, note: "Checks HeyGen webhooks" },
   { name: "STT_API_KEY", phase: 4, secret: true, note: "Speech-to-text" },
   { name: "PEXELS_API_KEY", phase: 4, secret: true, note: "Stock b-roll" },
+  { name: "PIXABAY_API_KEY", phase: 4, secret: true, note: "Stock b-roll (asked before Pexels)" },
   { name: "RESEND_API_KEY", phase: 5, secret: true, note: "Email" },
   { name: "LEMONSQUEEZY_API_KEY", phase: 7, secret: true, note: "Card payments" },
 ];

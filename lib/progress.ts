@@ -1,4 +1,5 @@
 import { onlyFaceFailed, type ClipChecksResult } from "@/lib/clip-checks/evaluate";
+import { leftInWords, overallPercent, secondsLeft, type EditProgress } from "@/lib/edit-progress";
 
 // Where a piece of background work is, as steps (2 Dec 2026, owner: "show progress to the client
 // and the admin, and say when it is done"). Pure: the same rules feed the progress bar, the
@@ -20,7 +21,18 @@ export type Progress = {
   current: number;
   state: ProgressState;
   headline: string;
+  /** A real percent when we have one; else the bar follows the steps. */
+  percent?: number;
 };
+
+/** Adds the percent (and the time left) of a running video to its progress. */
+export function withPercent(progress: Progress | null, status: string, edit: EditProgress | null): Progress | null {
+  if (!progress || progress.state !== "running") return progress;
+  const percent = overallPercent(status, edit);
+  if (percent === null) return progress;
+  const left = status === "editing" && edit ? leftInWords(secondsLeft(edit)) : "";
+  return { ...progress, percent, headline: `${progress.headline} · ${percent}%${left ? ` · ${left}` : ""}` };
+}
 
 const VIDEO_STEPS = {
   client: ["Video being made", "Quality check", "Editing", "Final check", "Ready"],

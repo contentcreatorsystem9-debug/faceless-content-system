@@ -1,14 +1,16 @@
-// The four top-level areas are the only things an admin needs to navigate
-// every day. Client-specific work lives inside /admin/clients/[id].
+// The top-level areas an admin needs every day. Client-specific work lives inside
+// /admin/clients/[id]; the QA queue and the video list cover every client (owner, 2 Dec 2026).
 export const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", about: "See what needs attention across all clients." },
   { href: "/admin/clients", label: "Clients", about: "Open a client workspace and manage their content." },
+  { href: "/admin/qa", label: "QA queue", about: "Videos waiting for your check." },
+  { href: "/admin/videos", label: "Videos", about: "Every video and how far it is." },
   { href: "/admin/jobs", label: "Jobs", about: "See background work that is processing or failed." },
   { href: "/admin/settings", label: "Settings", about: "Check providers, environment and safety switches." },
 ] as const;
 
 // Legacy metadata is kept for the existing technical pages and direct links.
-// These pages are no longer shown in the primary navigation.
+// Page titles and descriptions; some of these pages are also in the menu above.
 export const ADMIN_SECTIONS = [
   { href: "/admin/clients", label: "Clients", phase: 2, about: "Add done-for-you clients, brand profiles and monthly plans." },
   { href: "/admin/consents", label: "Consents & twins", phase: 3, about: "Check consent clips, create twins and run likeness tests." },

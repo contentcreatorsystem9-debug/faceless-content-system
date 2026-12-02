@@ -75,12 +75,12 @@ export function finalMeasureArgs(file: string): string[] {
 }
 
 /** The editor's audio chain on the raw voice + the bed, rendering one stem only, measured with ebur128. */
-export function stemMeasureArgs(input: { raw: string; bed: string; durationS: number; stem: "voice" | "music" }): string[] {
+export function stemMeasureArgs(input: { raw: string; bed: string; durationS: number; stem: "voice" | "music"; gainDb?: number }): string[] {
   for (const file of [input.raw, input.bed]) if (!path.isAbsolute(file)) throw new Error("Stem inputs must be absolute file paths.");
   return [
     ...LEAD, "-i", input.raw, "-stream_loop", "-1", "-i", input.bed,
     "-filter_complex",
-    `${audioFilterGraph({ music: { input: 1, durationS: input.durationS }, loudness: null, stem: input.stem })};[aout]ebur128=peak=true:framelog=quiet[m]`,
+    `${audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.gainDb }, loudness: null, stem: input.stem })};[aout]ebur128=peak=true:framelog=quiet[m]`,
     "-map", "[m]", "-f", "null", "-",
   ];
 }
@@ -154,13 +154,15 @@ export async function runTechnicalGate(videoId: string, deps: TechnicalGateDeps)
       let stems: { voice: number; music: number } | null = null;
       const extra: QaIssue[] = [];
       if (manifest.data.music && video.raw_path) {
-        const bed = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir);
+        // The same track the edit used (the team may have chosen another one).
+        const used = manifest.data.music.bed_id.startsWith("storage:") ? manifest.data.music.bed_id.slice("storage:".length) : null;
+        const bed = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir, undefined, used);
         if (bed.id === manifest.data.music.bed_id) {
           const rawFile = path.join(workDir, "raw.mp4");
           await writeFile(rawFile, await deps.files.download(video.raw_path));
           const measure = async (stem: "voice" | "music") =>
             parseEbur128(
-              (await ffmpeg(stemMeasureArgs({ raw: rawFile, bed: bed.file, durationS: manifest.data.raw_duration_s, stem }), { timeoutS: TECH_QA.measure_timeout_s }))
+              (await ffmpeg(stemMeasureArgs({ raw: rawFile, bed: bed.file, durationS: manifest.data.raw_duration_s, stem, gainDb: manifest.data.music?.gain_db }), { timeoutS: TECH_QA.measure_timeout_s }))
                 .stderr,
             )?.i ?? NaN;
           const voice = await measure("voice");

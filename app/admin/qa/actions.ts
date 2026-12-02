@@ -1,5 +1,6 @@
 "use server";
 
+import { tasks } from "@trigger.dev/sdk";
 import { revalidatePath } from "next/cache";
 import { logAdminError, plainAdminMessage } from "@/lib/admin-errors";
 import { requireAdmin } from "@/lib/auth";
@@ -8,6 +9,14 @@ import { confirmPlanSlot } from "@/lib/plan-slots";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { humanReviewFromForm, reviewQueuedVideo } from "@/lib/qa/human-review";
 import { createHumanReviewStore } from "@/lib/qa/queue-store";
+import { runClaudeTask } from "@/lib/claude";
+import { createPipelineStore } from "@/lib/qa/pipeline-store";
+import { MUSIC_LEVEL_LABELS } from "@/lib/music-levels";
+import { trackLabel } from "@/lib/music-store";
+import { proposeRevision, startRevision } from "@/lib/qa/revision";
+import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
+import { ACTION_LABELS } from "@/lib/scene-revision";
+import type { editVideoTask } from "@/trigger/edit-video";
 
 // p5-b3: Admin → QA queue → Approve / Reject (Gate 6). Admin FIRST, then zod (approve: every
 // checklist box; reject: a reason), then rpc review_queued_video (only a video still in the queue,
@@ -23,5 +32,52 @@ export async function reviewVideoAction(_prev: ActionState, formData: FormData):
   } catch (error) {
     if (!(error instanceof PlainError)) logAdminError("[admin] QA queue review failed", { videoId: parsed.data.videoId }, error);
     return { status: "error", message: plainAdminMessage(error, "Something went wrong. Please try again in a minute.") };
+  }
+}
+
+// Re-edit with comments (lib/qa/revision.ts). Admin FIRST, then the form is parsed.
+export async function previewRevisionAction(_prev: RevisionState, formData: FormData): Promise<RevisionState> {
+  await requireAdmin();
+  const input = previewFromForm(formData);
+  if (!input) return { status: "error", message: "Please check the form." };
+  try {
+    const proposal = await proposeRevision(input, { store: createPipelineStore(), run: (task, ctx) => runClaudeTask(task, ctx) });
+    const lines = proposal.changes.map(
+      (c) => `Scene ${c.scene}: ${ACTION_LABELS[c.action]}${c.search ? ` (${c.search})` : ""}${c.text ? ` "${c.text}"` : ""}`,
+    );
+    if (proposal.music) lines.push(`Background music: ${trackLabel(proposal.music)}`);
+    if (proposal.level) lines.push(`Music volume: ${MUSIC_LEVEL_LABELS[proposal.level]}`);
+    const something = proposal.changes.length > 0 || Boolean(proposal.music) || Boolean(proposal.level);
+    const message = [proposal.summary, proposal.cannot ? `Editing cannot do: ${proposal.cannot}` : ""].filter(Boolean).join(" ");
+    return {
+      status: something ? "ok" : "error",
+      message: message || (something ? "Check the list, then start." : "Nothing to change was found. Pick a change next to a scene."),
+      proposal: { ...proposal, comment: input.comment, lines },
+    };
+  } catch (error) {
+    if (!(error instanceof PlainError)) logAdminError("[admin] re-edit preview failed", { videoId: input.videoId }, error);
+    return { status: "error", message: plainAdminMessage(error, "The comment could not be read. Please try again.") };
+  }
+}
+
+export async function startRevisionAction(_prev: RevisionState, formData: FormData): Promise<RevisionState> {
+  const admin = await requireAdmin();
+  const input = startFromForm(formData);
+  if (!input) return { status: "error", message: "Please press “See what will change” again." };
+  try {
+    await startRevision(
+      { ...input, admin: admin.email },
+      {
+        store: createPipelineStore(),
+        start: async (job, key) => {
+          await tasks.trigger<typeof editVideoTask>("edit-video", job, { idempotencyKey: `${key}-${Date.now()}` });
+        },
+      },
+    );
+    revalidatePath("/admin/qa");
+    return { status: "ok", message: "Re-edit started. It shows with its percent at the top of this page and comes back here when done." };
+  } catch (error) {
+    if (!(error instanceof PlainError)) logAdminError("[admin] re-edit failed to start", { videoId: input.videoId }, error);
+    return { status: "error", message: plainAdminMessage(error, "The re-edit could not be started. Please try again.") };
   }
 }

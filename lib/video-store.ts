@@ -1,3 +1,5 @@
+import { editProgressSchema, progressPath, type EditProgress } from "@/lib/edit-progress";
+import { videoProgress, withPercent, type Progress } from "@/lib/progress";
 import "server-only";
 import type { AvatarRow } from "@/lib/consent-store-types";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -235,16 +237,17 @@ export async function getAdminVideo(id: string): Promise<AdminVideoSummary | nul
   return (data as AdminVideoSummary | null) ?? null;
 }
 
-/** The newest videos, for the admin Videos list (call after requireAdmin). */
-export async function listAdminVideos(limit = 50): Promise<AdminVideoSummary[]> {
+/** The newest videos of every client, with the client and post names (call after requireAdmin). */
+export async function listAdminVideos(limit = 50): Promise<(AdminVideoSummary & { brand_name?: string | null; post_title?: string | null })[]> {
   if (isLocalDemoMode()) return demoAdminVideos().slice(0, limit);
   const { data, error } = await createAdminClient()
     .from("videos")
-    .select(ADMIN_VIDEO_COLUMNS)
+    .select(`${ADMIN_VIDEO_COLUMNS}, brand:brands(name), post:posts(title)`)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) fail("list videos", error);
-  return (data as AdminVideoSummary[] | null) ?? [];
+  const rows = (data ?? []) as unknown as (AdminVideoSummary & { brand: { name: string } | null; post: { title: string } | null })[];
+  return rows.map(({ brand, post, ...video }) => ({ ...video, brand_name: brand?.name ?? null, post_title: post?.title ?? null }));
 }
 
 /** Videos for one client workspace. The post title makes the list understandable to admins. */
@@ -277,4 +280,24 @@ export function createVideoFiles(): VideoFiles {
       return data.signedUrl;
     },
   };
+}
+
+/** The edit's percent for the admin pages (call after requireAdmin). Null when there is none. */
+export async function getEditProgress(brandId: string, videoId: string): Promise<EditProgress | null> {
+  if (isLocalDemoMode()) return null;
+  try {
+    const { data, error } = await createAdminClient().storage.from(VIDEO_BUCKET).download(progressPath(brandId, videoId));
+    if (error || !data) return null;
+    const parsed = editProgressSchema.safeParse(JSON.parse(await data.text()));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A video's admin progress with its real percent (call after requireAdmin). */
+export async function adminVideoProgress(video: { id: string; brand_id: string; kind: string; status: string }): Promise<Progress | null> {
+  if (video.kind === "likeness_test") return null;
+  const edit = video.status === "editing" ? await getEditProgress(video.brand_id, video.id) : null;
+  return withPercent(videoProgress(video.status, "admin"), video.status, edit);
 }

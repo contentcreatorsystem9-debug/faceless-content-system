@@ -300,7 +300,7 @@ describe("runEditJob", () => {
       expect(m.row).toMatchObject({ status: "final_qa" });
     });
 
-    it("a b-roll scene without a clip shows the face instead; a Gate 5 caption fix and avoided clips carry over", async () => {
+    it("a b-roll scene without a clip becomes a card over the face; a Gate 5 caption fix and avoided clips carry over", async () => {
       const m = memory();
       const scenes = okScenes();
       const broll = { search: vi.fn(async () => [stockClip("mock:bad")]) };
@@ -309,8 +309,45 @@ describe("runEditJob", () => {
         { ...m, broll, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
       );
       const input = scenes.mock.calls[0][0] as unknown as { props: { scenes: { type: string }[]; caption_style: string } };
-      expect(input.props.scenes.map((s) => s.type)).toEqual(["full_face", "face_card", "full_face", "end_card"]);
+      expect(input.props.scenes.map((s) => s.type)).toEqual(["full_face", "face_card", "side_card", "end_card"]);
       expect(input.props.caption_style).toBe("small_box");
+    });
+
+    it("the director chooses the scenes and a second search; its picture check gets the spoken line", async () => {
+      const m = memory();
+      const scenes = okScenes();
+      const search = vi.fn(async (keyword: string, options: { pick?: { context: string } }) => {
+        void options;
+        return keyword === "busy cafe counter" ? [] : [stockClip("mock:backup")];
+      });
+      const director = {
+        direct: vi.fn(async () => ({
+          beats: beats.map((b) => (b.role === "example" ? { ...b, broll: "busy cafe counter" } : b)),
+          backups: { "busy cafe counter": "coffee shop" },
+        })),
+        pick: vi.fn(async () => [1]),
+      };
+      await runEditJob(scenesJob, { ...m, broll: { search }, director, scenes, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+      expect(director.direct).toHaveBeenCalledWith(expect.objectContaining({ styleKit: "energetic", durationS: 6 }));
+      expect(search.mock.calls.map((c) => c[0])).toEqual(["busy cafe counter", "coffee shop"]);
+      expect(search.mock.calls[0]![1].pick?.context).toContain("grow your café");
+      const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+      expect(manifest).toMatchObject({ scenes_renderer: "remotion", scene_plan_by: "ai" });
+      expect(manifest.scenes![2]).toMatchObject({ type: "split", clips: ["mock:backup"] });
+    });
+
+    it("a director that fails changes nothing: the scenes saved with the script are used", async () => {
+      const m = memory();
+      const director = {
+        direct: vi.fn(async () => {
+          throw new Error("model busy");
+        }),
+        pick: vi.fn(async () => [1]),
+      };
+      const broll = { search: vi.fn(async () => [stockClip("mock:cafe")]) };
+      await runEditJob(scenesJob, { ...m, broll, director, scenes: okScenes(), ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+      const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+      expect(manifest).toMatchObject({ scenes_renderer: "remotion", scene_plan_by: "script" });
     });
 
     it("calm kits never get the circle: a story part becomes a split screen", async () => {

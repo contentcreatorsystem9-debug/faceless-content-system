@@ -68,7 +68,7 @@ export function QaReviewForm({
           <span>Note (optional: what and where)</span>
           <input type="text" name="note" maxLength={300} className="border-input block w-full rounded-md border px-2 py-1" />
         </label>
-        <Button type="submit" variant="outline" disabled={rejecting}>
+        <Button type="submit" disabled={rejecting} className="bg-red-600 text-white hover:bg-red-700">
           {rejecting ? "Rejecting…" : "Reject"}
         </Button>
         {rejectState.message && (

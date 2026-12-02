@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
 import { LateHeygenIdLine } from "@/components/admin/late-heygen-id";
+import { LiveProgress } from "@/components/progress/live-progress";
+import { ProgressSteps } from "@/components/progress/progress-steps";
 import { Card, CardContent } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/auth";
-import { getAdminVideo } from "@/lib/video-store";
+import { adminVideoProgress, getAdminVideo } from "@/lib/video-store";
 
 // Admin → Videos → one video (read only). p4-b1 (Rowan 5b): shows a HeyGen id
 // recorded from a late webhook, when there is one. More detail comes in Phase 5.
@@ -30,7 +32,15 @@ async function VideoDetail({ params }: Pick<PageProps<"/admin/videos/[id]">, "pa
   if (!UUID.test(id)) notFound();
   const video = await getAdminVideo(id);
   if (!video) notFound();
+  const progress = await adminVideoProgress(video);
   return (
+    <>
+      {progress ? (
+        <>
+          <ProgressSteps progress={progress} />
+          <LiveProgress items={[{ id: video.id, label: "Video", state: progress.state, headline: progress.headline }]} />
+        </>
+      ) : null}
     <Card>
       <CardContent className="space-y-2">
         <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
@@ -56,5 +66,6 @@ async function VideoDetail({ params }: Pick<PageProps<"/admin/videos/[id]">, "pa
         <LateHeygenIdLine lateHeygenVideoId={video.late_heygen_video_id} />
       </CardContent>
     </Card>
+    </>
   );
 }

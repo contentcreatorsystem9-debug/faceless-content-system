@@ -329,6 +329,42 @@ export function mockEmailLine(input: { client_name: string; subject: string }): 
   return { line: `Thanks for building this with us, ${input.client_name}. We think you will like what is waiting for you.` };
 }
 
+/** Sample direction: hook, one story or point per remaining sentence, cta; at_words copied from the text. */
+export function mockSceneDirector(input: { display_text: string }) {
+  const sentences = input.display_text.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const beats = sentences.slice(0, 11).map((sentence, i) => {
+    const at_words = sentence.split(/\s+/).slice(0, 3).join(" ");
+    if (i === 0) return { role: "hook" as const, at_words, text: "", broll: "", backup: "" };
+    if (i === sentences.length - 1) return { role: "cta" as const, at_words, text: "", broll: "", backup: "" };
+    return i % 2 === 1
+      ? { role: "story" as const, at_words, text: "", broll: "person working at desk", backup: "office desk" }
+      : { role: "point" as const, at_words, text: sentence.split(/\s+/).slice(0, 4).join(" ").replace(/[.!?,]+$/, ""), broll: "", backup: "" };
+  });
+  // A one-sentence script still has a hook and a cta.
+  if (beats.length === 1) beats.push({ role: "cta" as const, at_words: beats[0]!.at_words, text: "", broll: "", backup: "" });
+  return { beats };
+}
+
+/** Sample reading: "scene 3" in the comment (else the second scene) gets a different clip. */
+export function mockRevisionNotes(input: { comment: string; scenes: { n: number }[] }) {
+  const asked = Number(input.comment.match(/scene\s*(\d+)/i)?.[1] ?? 2);
+  const scene = input.scenes.some((s) => s.n === asked) ? asked : input.scenes[0]!.n;
+  return {
+    changes: [{ scene, action: "new_clip" as const, search: "office desk", text: "" }],
+    summary: `Scene ${scene} ki clip badlegi.`,
+    cannot: "",
+  };
+}
+
+export function mockBrollPick() {
+  return { fits: [1, 2, 3], reason: "Sample answer." };
+}
+
+/** Mock mode never needs it (the mock transcripts are in Latin letters): the words come back unchanged. */
+export function mockNativeScript(input: { items: string[] }): { items: string[] } {
+  return { items: [...input.items] };
+}
+
 export function mockPronunciation(input: { words: string[] }): PronunciationOutput {
   return { suggestions: input.words.map((written) => ({ written, say_as: mockRespell(written) })) };
 }

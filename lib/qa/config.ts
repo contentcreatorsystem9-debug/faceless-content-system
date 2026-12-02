@@ -171,7 +171,9 @@ export const BROLL = {
  * music stem must be at least 15 dB quieter than the voice stem.
  */
 export const MUSIC = {
-  bed_gain_db: -22,
+  // -22 left the music 25 dB under the voice, inaudible (3 Dec 2026). -16 gives about 19 dB with
+  // our tracks (all -13 to -15 LUFS); Gate 4 still needs at least min_voice_over_music_db.
+  bed_gain_db: -16,
   fade_in_s: 0.5,
   fade_out_s: 1.5,
   /** sidechaincompress (ffmpeg 7.1 `-h filter=sidechaincompress`): threshold is linear 0.000976563..1. */

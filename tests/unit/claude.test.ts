@@ -57,6 +57,17 @@ const INPUTS: { [K in ClaudeTaskName]: unknown } = {
   script_rewrite: { script: SCRIPT, issues: [{ code: "hook", detail: "Hook is too long" }], max_seconds: 45, words_per_second: 2.4 },
   pronunciation_suggest: { words: ["Ayesha", "Gulberg"] },
   client_email_line: { client_name: "Dr. Ayesha Clinic", subject: "Your content plan is ready", message: ["Your content plan is ready."] },
+  native_script: { script: "arabic", items: ["Air", "BnB"] },
+  scene_director: {
+    display_text: "Stop scrolling. Here is one tip. Follow for more.",
+    hook: "Stop scrolling.",
+    cta: "Follow for more.",
+    format: "talking",
+    duration_s: 12,
+    roles: [{ role: "hook", shows: "face" }, { role: "cta", shows: "end card" }],
+  },
+  broll_pick: { line: "We rented our flat to guests.", search: "living room guests" },
+  revision_notes: { comment: "scene 2 ki clip badlo", scenes: [{ n: 2, from_s: 3, to_s: 6, shows: "Split screen", said: "our flat" }] },
   key_term_check: { language: "en", terms: [{ written: "Ayesha", heard: "asia" }] },
   clip_face_check: { clip_name: "consent-good.mp4", frame_count: 6 },
   visual_qa: {

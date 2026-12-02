@@ -19,7 +19,7 @@ export type Watched = { id: string; label: string; state: ProgressState; headlin
 
 type Toast = { key: string; tone: "done" | "failed" | "info"; title: string; text: string };
 
-export function LiveProgress({ items }: { items: Watched[] }) {
+export function LiveProgress({ items, top = false }: { items: Watched[]; /** Show the finished messages at the top of the screen (admin pages). */ top?: boolean }) {
   const router = useRouter();
   const snapshot = items.map((i) => `${i.id}:${i.state}:${i.headline}`).join("|");
   const [seen, setSeen] = useState(() => ({ snapshot, states: new Map(items.map((i) => [i.id, i.state])) }));
@@ -62,18 +62,24 @@ export function LiveProgress({ items }: { items: Watched[] }) {
 
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed inset-x-3 bottom-3 z-50 flex flex-col items-end gap-2 sm:left-auto" aria-live="polite">
+    <div className={`pointer-events-none fixed inset-x-3 z-50 flex flex-col items-center gap-2 ${top ? "top-20" : "bottom-3 sm:items-end"}`} aria-live="polite">
       {toasts.map((t) => {
-        const Icon = t.tone === "done" ? CheckCircle2 : t.tone === "failed" ? CircleAlert : Info;
-        const colour = t.tone === "done" ? "border-emerald-500/50 text-emerald-700 dark:text-emerald-300" : t.tone === "failed" ? "border-destructive/50 text-destructive" : "border-primary/40 text-primary";
+        const Icon = t.tone === "done" ? CheckCircle2 : t.tone === "failed" ? CircleAlert : top ? CheckCircle2 : Info;
+        // Solid colours so a message cannot be missed: green for good news, red for a failure.
+        const colour =
+          t.tone === "failed"
+            ? "from-red-600 to-rose-500"
+            : t.tone === "done" || top
+              ? "from-emerald-600 to-teal-500"
+              : "from-sky-600 to-indigo-500";
         return (
-          <div key={t.key} role="status" className={`bg-card flex w-full max-w-sm items-start gap-3 rounded-2xl border-2 p-4 shadow-lg ${colour}`}>
-            <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <div key={t.key} role="status" className={`animate-in fade-in slide-in-from-top-4 pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl bg-gradient-to-r p-4 text-white shadow-2xl duration-300 ${colour}`}>
+            <Icon className="mt-0.5 size-7 shrink-0" aria-hidden />
             <div className="min-w-0 flex-1">
-              <p className="text-foreground text-sm font-semibold">{t.title}</p>
-              <p className="text-sm">{t.text}</p>
+              <p className="text-base font-semibold">{t.title}</p>
+              <p className="text-sm text-white/90">{t.text}</p>
             </div>
-            <button type="button" aria-label="Close" onClick={() => setToasts((all) => all.filter((x) => x.key !== t.key))} className="text-muted-foreground hover:text-foreground">
+            <button type="button" aria-label="Close" onClick={() => setToasts((all) => all.filter((x) => x.key !== t.key))} className="text-white/80 hover:text-white">
               <X className="size-4" />
             </button>
           </div>

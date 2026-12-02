@@ -12,6 +12,14 @@ import {
   emailLineOutput,
   keyTermInput,
   keyTermOutput,
+  nativeScriptInput,
+  nativeScriptOutput,
+  sceneDirectorInput,
+  sceneDirectorOutput,
+  brollPickInput,
+  brollPickOutput,
+  revisionNotesInput,
+  revisionNotesOutput,
   planInput,
   planOutput,
   pronunciationInput,
@@ -32,6 +40,10 @@ import {
   mockScriptQa,
   mockScriptRewrite,
   mockEmailLine,
+  mockNativeScript,
+  mockSceneDirector,
+  mockBrollPick,
+  mockRevisionNotes,
   type MockScenario,
 } from "@/lib/claude-mocks";
 import { splitSamples } from "@/lib/brand-input";
@@ -170,6 +182,51 @@ export const CLAUDE_TASKS = {
     output: emailLineOutput,
     stream: false,
     timeoutMs: 20_000,
+  },
+  /** The editor: what is on screen for each part of the final script. */
+  scene_director: {
+    model: "main",
+    effort: "medium",
+    maxTokens: 12_000,
+    prompt: "scene-director.md",
+    input: sceneDirectorInput,
+    output: sceneDirectorOutput,
+    stream: false,
+    timeoutMs: 120_000,
+  },
+  /** The editor: which stock preview pictures (ClaudeContext.images, at most 3) fit a line. */
+  broll_pick: {
+    model: "fast",
+    effort: "low",
+    maxTokens: 2_000,
+    prompt: "broll-pick.md",
+    input: brollPickInput,
+    output: brollPickOutput,
+    stream: false,
+    timeoutMs: 60_000,
+  },
+  /** QA queue: the team's comment about a video, as scene changes. */
+  revision_notes: {
+    model: "main",
+    effort: "medium",
+    maxTokens: 8_000,
+    prompt: "revision-notes.md",
+    input: revisionNotesInput,
+    output: revisionNotesOutput,
+    stream: false,
+    timeoutMs: 90_000,
+  },
+  /** Gate 3: the Roman Urdu / Hinglish script in native letters, to compare with speech-to-text. */
+  native_script: {
+    // MAIN: the small model translated words ("saare" became "sab"), which reads as a wrong word.
+    model: "main",
+    effort: "low",
+    maxTokens: 12_000,
+    prompt: "native-script.md",
+    input: nativeScriptInput,
+    output: nativeScriptOutput,
+    stream: false,
+    timeoutMs: 90_000,
   },
   /** Gate 3 (p5-a2): a key term heard differently: same sound or a real mispronunciation? */
   key_term_check: {
@@ -672,6 +729,14 @@ function mockAnswer(task: ClaudeTaskName, brand: ClaudeBrand, input: unknown, sc
       return mockScriptRewrite(brand, scriptRewriteInput.parse(input), scenario);
     case "pronunciation_suggest":
       return mockPronunciation(pronunciationInput.parse(input));
+    case "scene_director":
+      return mockSceneDirector(sceneDirectorInput.parse(input));
+    case "broll_pick":
+      return mockBrollPick();
+    case "revision_notes":
+      return mockRevisionNotes(revisionNotesInput.parse(input));
+    case "native_script":
+      return mockNativeScript(nativeScriptInput.parse(input));
     case "key_term_check":
       return mockKeyTermCheck(keyTermInput.parse(input));
     case "client_email_line":

@@ -43,6 +43,24 @@ export function createMusicStore(): MusicStore {
   };
 }
 
+/** "atlasaudio-calm-background-594869.mp3" → "Atlasaudio calm background 594869", for the team's list. */
+export function trackLabel(name: string): string {
+  const plain = name.replace(AUDIO, "").replace(/[-_]+/g, " ").trim();
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+export const isTrackName = (name: string) => AUDIO.test(name) && !name.includes("/");
+
+/** Every track with a short signed link, so the team can listen before choosing (call after requireAdmin). */
+export async function listTracks(seconds = 900): Promise<{ name: string; label: string; url: string }[]> {
+  const bucket = createAdminClient().storage.from(MUSIC_BUCKET);
+  const names = (await createMusicStore().list()).filter(isTrackName);
+  if (names.length === 0) return [];
+  const { data, error } = await bucket.createSignedUrls(names.map((n) => `${MUSIC_FOLDER}/${n}`), seconds);
+  if (error) throw new Error(`[music] sign links: ${error.message}`);
+  return names.map((name, i) => ({ name, label: trackLabel(name), url: data?.[i]?.signedUrl ?? "" }));
+}
+
 /** Same seed → same track, as long as the set of tracks does not change. */
 export function pickName(names: string[], seed: string): string | null {
   const beds = names.filter((n) => AUDIO.test(n)).sort();
@@ -52,8 +70,10 @@ export function pickName(names: string[], seed: string): string | null {
 }
 
 /** Downloads this video's track from Storage into `dir`. Throws the plain MUSIC_NOT_SET_UP when the folder is empty. */
-export async function storageMusicBed(seed: string, dir: string, store: MusicStore): Promise<MusicBedFile> {
-  const name = pickName(await store.list(), seed);
+export async function storageMusicBed(seed: string, dir: string, store: MusicStore, wanted?: string | null): Promise<MusicBedFile> {
+  const names = await store.list();
+  // The team's choice (or the track used last time) when it is still there; else one by the seed.
+  const name = wanted && names.includes(wanted) ? wanted : pickName(names, seed);
   if (!name) throw new PlainError(MUSIC_NOT_SET_UP);
   const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
   const file = path.join(dir, `music-${safe}`);
@@ -63,10 +83,10 @@ export async function storageMusicBed(seed: string, dir: string, store: MusicSto
 }
 
 /** The bed for this video: test tones (MOCK_MUSIC) or the real Storage set. */
-export async function pickMusicBed(seed: string, dir: string, store: () => MusicStore = createMusicStore): Promise<MusicBedFile> {
+export async function pickMusicBed(seed: string, dir: string, store: () => MusicStore = createMusicStore, wanted?: string | null): Promise<MusicBedFile> {
   if (isMockMusic()) {
     assertMockAllowed("MOCK_MUSIC");
     return fixtureMusicLibrary().pick(seed);
   }
-  return storageMusicBed(seed, dir, store());
+  return storageMusicBed(seed, dir, store(), wanted);
 }

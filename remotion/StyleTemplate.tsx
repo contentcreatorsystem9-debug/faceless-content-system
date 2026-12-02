@@ -3,6 +3,7 @@ import {
   AbsoluteFill,
   continueRender,
   delayRender,
+  Img,
   interpolate,
   Loop,
   OffthreadVideo,
@@ -12,8 +13,9 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { SideCard, SplitCard } from "./SideCard";
 import { CAPTION_STYLES, type CaptionStyleName } from "../lib/captions";
-import { STYLE_KITS, type Scene, type StyleKit, type StyleKitName } from "../lib/style-kits";
+import { FACE_SCENES, HEADLINE_S, headlineText, popScale, statShown, STYLE_KITS, type Scene, type StyleKit, type StyleKitName } from "../lib/style-kits";
 
 // A full 9:16 PREVIEW of one style kit (npm run style:templates). The video is a list of scenes
 // (lib/style-kits.ts planScenes: the script says when, the kit says which): full face, face +
@@ -38,8 +40,14 @@ export type StyleTemplateProps = {
   /** The kit's caption style, or a lower one after a Gate 5 caption fix. */
   caption_style: CaptionStyleName;
   scenes: Scene[];
+  /** b-roll label → photo, for parts with no video. */
+  photos?: Record<string, { src: string; width?: number; height?: number }>;
   /** Scene b-roll label → media path (null = stand-in). */
-  broll: Record<string, { src: string; duration_s: number } | null>;
+  broll: Record<string, { src: string; duration_s: number; width?: number; height?: number } | null>;
+  /** A number from the video's id: transitions and card sides differ between videos. */
+  variant?: number;
+  /** The script's key words. */
+  emphasis?: string[];
   /** Previews only: draws helper labels ("B-roll: …", a look-alike AI label). Never in real videos. */
   preview?: boolean;
   /** Trial video: FFmpeg puts the trial tag where the kit tag goes, so the kit tag is left out. */
@@ -129,7 +137,7 @@ function FaceWindow({ box, scale = 1, shiftY = 0, zoom = 1, children }: { box: C
   );
 }
 
-function Broll({ clip, label, kit, box, preview }: { clip: StyleTemplateProps["broll"][string] | undefined; label: string; kit: StyleKit; box: CSSProperties; preview?: boolean }) {
+function Broll({ clip, photo, label, kit, box, preview }: { clip: StyleTemplateProps["broll"][string] | undefined; photo?: { src: string; width?: number; height?: number }; label: string; kit: StyleKit; box: CSSProperties; preview?: boolean }) {
   const frame = useCurrentFrame();
   const zoom = interpolate(frame, [0, 4 * FPS], [1.04, 1.14], { extrapolateRight: "clamp" });
   return (
@@ -137,8 +145,11 @@ function Broll({ clip, label, kit, box, preview }: { clip: StyleTemplateProps["b
       {clip ? (
         // A clip shorter than its scene loops (never a frozen last frame).
         <Loop durationInFrames={Math.max(1, Math.floor(clip.duration_s * FPS) - 1)}>
-          <OffthreadVideo src={staticFile(clip.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }} />
+          <OffthreadVideo src={staticFile(clip.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         </Loop>
+      ) : photo ? (
+        // No video was found: the photo moves slowly instead.
+        <Img src={staticFile(photo.src)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1 + (zoom - 1) * 2}) translateX(${(zoom - 1.09) * 220}px)` }} />
       ) : (
         <div style={{ width: "100%", height: "100%", background: `linear-gradient(135deg, ${kit.panel} 0%, #5a6070 100%)`, transform: `scale(${zoom})` }} />
       )}
@@ -233,9 +244,8 @@ function StatScene({ text, kit }: { text: string; kit: StyleKit }) {
   const { fps } = useVideoConfig();
   const [value, label = ""] = text.split("|");
   const s = spring({ frame, fps, config: { damping: 13 } });
-  // Count up when the value starts with a number ("70%", "7 days", "2x").
-  const m = value.match(/^(\d+)(.*)$/);
-  const shown = m ? `${Math.round(Number(m[1]) * Math.min(1, frame / (0.7 * fps)))}${m[2]}` : value;
+  // Counts up when the value is a count ("70%", "7 days", "2x"); a year is shown as it is.
+  const shown = statShown(value, frame / (0.7 * fps));
   const dark = kit.panel !== "#FFFFFF";
   return (
     <AbsoluteFill
@@ -260,6 +270,11 @@ function StatScene({ text, kit }: { text: string; kit: StyleKit }) {
       >
         {label}
       </div>
+      {/^\d{1,3}\s*%/.test(value) ? (
+        <div style={{ marginTop: 44, width: 760, height: 34, borderRadius: 17, background: "rgba(128,128,128,0.3)", overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${Math.min(100, parseInt(value, 10)) * Math.min(1, frame / (1.2 * fps))}%`, background: kit.highlight, borderRadius: 17 }} />
+        </div>
+      ) : null}
     </AbsoluteFill>
   );
 }
@@ -364,7 +379,6 @@ function BeforeAfter({ scene, props, kit, startFrame, lengthFrames }: { scene: S
           <div style={{ fontFamily: "Poppins Bold", fontSize: 40, color: "#FFFFFF", textShadow: "0 3px 10px rgba(0,0,0,0.8)" }}>{afterLabel}</div>
         </div>
       </div>
-      <div style={{ position: "absolute", left: 0, top: SEAM - 5, width: W, height: 10, background: kit.highlight }} />
       <FaceCircle props={props} kit={kit} startFrame={startFrame} size={240} top={SEAM - 120} />
     </AbsoluteFill>
   );
@@ -587,13 +601,39 @@ function EndCard({ props, kit }: { props: StyleTemplateProps; kit: StyleKit }) {
   );
 }
 
-function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: StyleTemplateProps; kit: StyleKit; cardNumber: number }) {
+/** How a scene arrives: a quick slide or zoom (calm kits only fade), plus a colour swipe for energetic. */
+function Enter({ scene, kit, kitName, index, variant, children }: { scene: Scene; kit: StyleKit; kitName: StyleKitName; index: number; variant: number; children: ReactNode }) {
   const frame = useCurrentFrame();
+  if (index === 0) return <AbsoluteFill>{children}</AbsoluteFill>;
+  const p = interpolate(frame, [0, 8], [0, 1], { extrapolateRight: "clamp" });
+  const ease = 1 - (1 - p) * (1 - p);
+  if (kitName === "trust") return <AbsoluteFill style={{ opacity: 0.35 + 0.65 * ease }}>{children}</AbsoluteFill>;
+  // Scenes that show the speaker large simply cut in: no zoom or slide on a person.
+  const face = FACE_SCENES.includes(scene.type) || scene.type === "split";
+  if (face) return <AbsoluteFill>{children}</AbsoluteFill>;
+  // The zoom is larger than the slide, so no black edge ever shows.
+  // Three ways in, one per video: sideways, from below, or a plain zoom.
+  const way = variant % 3;
+  const shift = way === 2 ? 0 : (index % 2 === 0 ? 1 : -1) * 40 * (1 - ease);
+  const slide = way === 0 ? shift : 0;
+  const rise = way === 1 ? Math.abs(shift) : 0;
+  const swipe = interpolate(frame, [0, 8], [-0.5, 1.5], { extrapolateRight: "clamp" });
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{ transform: `translate(${slide}px, ${rise}px) scale(${1 + 0.1 * (1 - ease)})` }}>{children}</AbsoluteFill>
+      {kitName === "energetic" && way === 0 && frame < 8 ? (
+        <div style={{ position: "absolute", top: -100, bottom: -100, left: swipe * W - 90, width: 180, background: kit.highlight, opacity: 0.85, transform: "skewX(-14deg)" }} />
+      ) : null}
+    </AbsoluteFill>
+  );
+}
+
+function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: StyleTemplateProps; kit: StyleKit; cardNumber: number }) {
   const start = f(scene.start_s);
   const length = f(scene.end_s - scene.start_s);
-  const zoom = scene.punch_in ? interpolate(frame, [0, length], [1.0, 1.09]) : 1;
+  // The speaker is never zoomed (owner, 2 Dec 2026): the picture stays still, the cards move.
   const face = (box: CSSProperties = { inset: 0 }, shiftY = 0) => (
-    <FaceWindow box={box} shiftY={shiftY} zoom={zoom}>
+    <FaceWindow box={box} shiftY={shiftY}>
       <FacePlane face={props.face} kit={kit} startFrame={start} />
     </FaceWindow>
   );
@@ -612,10 +652,14 @@ function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: Sty
     case "split":
       return (
         <AbsoluteFill>
-          <Broll clip={brollClip} preview={props.preview} label={scene.broll ?? ""} kit={kit} box={{ left: 0, top: 0, width: W, height: SEAM }} />
+          <Broll clip={brollClip} photo={props.photos?.[scene.broll?.split("|")[0]?.trim() ?? ""]} preview={props.preview} label={scene.broll ?? ""} kit={kit} box={{ left: 0, top: 0, width: W, height: SEAM }} />
           {/* The head sits about 20% down the plane: show that part in the bottom half. */}
           {face({ left: 0, top: SEAM, width: W, height: H - SEAM }, -(H - SEAM) * 0.2 - 192)}
+          {/* The coloured line between the two halves (owner: keep this one, in the middle only). */}
           <div style={{ position: "absolute", left: 0, right: 0, top: SEAM - 5, height: 10, background: kit.highlight }} />
+          {scene.look ? (
+            <SplitCard look={scene.look} scene={scene} kit={kit} words={props.pages.flat().filter((w) => w.start_s >= scene.start_s - 0.05 && w.start_s < scene.end_s - 0.05)} length={length} />
+          ) : null}
         </AbsoluteFill>
       );
     case "broll_circle":
@@ -667,6 +711,22 @@ function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: Sty
           <QuestionBubble text={scene.text ?? ""} kit={kit} lengthFrames={length} />
         </AbsoluteFill>
       );
+    case "side_card":
+      return (
+        <AbsoluteFill>
+          {face()}
+          <SideCard
+            scene={scene}
+            style={scene.card ?? "list"}
+            kit={kit}
+            photo={scene.photo ? (props.photos?.[scene.photo]?.src ?? null) : null}
+            percent={scene.percent}
+            words={props.pages.flat().filter((w) => w.start_s >= scene.start_s - 0.05 && w.start_s < scene.end_s - 0.05)}
+            length={length}
+            mirrored={(props.variant ?? 0) % 2 === 1}
+          />
+        </AbsoluteFill>
+      );
     case "end_card":
       return <EndCard props={props} kit={kit} />;
   }
@@ -679,7 +739,7 @@ function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: Sty
 function Headline({ props, kit, lengthFrames }: { props: StyleTemplateProps; kit: StyleKit; lengthFrames: number }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const words = props.headline.split(" ");
+  const words = headlineText(props.headline).split(" ");
   const out = interpolate(frame, [lengthFrames - 9, lengthFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const boxed = kit.panel !== "#111111";
   return (
@@ -694,7 +754,7 @@ function Headline({ props, kit, lengthFrames }: { props: StyleTemplateProps; kit
               display: "inline-block",
               fontFamily: kit.headline_font.family,
               textTransform: kit.headline_font.uppercase ? "uppercase" : "none",
-              fontSize: kit.headline_font.family === "Anton" ? 104 : 68,
+              fontSize: kit.headline_font.family === "Anton" ? 84 : 58,
               lineHeight: 1.15,
               color: key ? onPanel(kit) : boxed ? kit.panel_text : "#FFFFFF",
               background: key ? kit.highlight : boxed ? kit.panel : "transparent",
@@ -722,7 +782,7 @@ function LowerThird({ props, kit, lengthFrames }: { props: StyleTemplateProps; k
   const s = spring({ frame, fps, config: { damping: 16 } });
   const out = interpolate(frame, [lengthFrames - 8, lengthFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
-    <div style={{ position: "absolute", left: 60, top: 1200, display: "flex", opacity: out, transform: `translateX(${(1 - s) * -700}px)` }}>
+    <div style={{ position: "absolute", left: 60, top: TOP, display: "flex", opacity: out, transform: `translateX(${(1 - s) * -700}px)` }}>
       <div style={{ width: 12, background: kit.highlight, borderRadius: "8px 0 0 8px" }} />
       <div style={{ background: kit.panel, color: kit.panel_text, padding: "14px 30px", borderRadius: "0 12px 12px 0" }}>
         <div style={{ fontFamily: "Poppins Bold", fontSize: 40 }}>{props.name}</div>
@@ -762,7 +822,7 @@ function Captions({ props, kit, bottom, onLight }: { props: StyleTemplateProps; 
           display: "flex",
           flexWrap: "wrap",
           justifyContent: "center",
-          gap: "0 0.28em",
+          gap: "0 0.34em",
           fontFamily: `"${style.font}"`,
           fontSize: style.size,
           lineHeight: style.line_height,
@@ -777,7 +837,7 @@ function Captions({ props, kit, bottom, onLight }: { props: StyleTemplateProps; 
         {page.map((w, i) => {
           const active = t >= w.start_s && t < w.end_s;
           const since = t - w.start_s;
-          const pop = active && since < 0.16 ? 1 + (kit.motion.pop_scale - 1) * Math.sin((since / 0.16) * Math.PI) : 1;
+          const pop = active && since < 0.16 ? 1 + (popScale(kit.motion.pop_scale, w.text.length) - 1) * Math.sin((since / 0.16) * Math.PI) : 1;
           return (
             <span
               key={i}
@@ -810,23 +870,29 @@ export function StyleTemplate(props: StyleTemplateProps) {
     { family: "Poppins SemiBold", file: "Poppins-SemiBold.ttf" },
   ]);
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
   const t = frame / FPS;
   const current = props.scenes.find((s) => t >= s.start_s && t < s.end_s) ?? props.scenes[props.scenes.length - 1];
   const first = props.scenes[0];
   let cards = 0;
   const cardNumbers = props.scenes.map((s) => (s.type === "face_card" ? ++cards : 0));
+  // The big hook shows first (captions wait, so the words are not written twice), then the name.
+  const headlineS = first ? Math.min(HEADLINE_S, first.end_s - first.start_s) : 0;
+  const nameS = first ? first.end_s - first.start_s - headlineS : 0;
   // Captions: just above the seam in a split screen, else low; none on the end card.
   const captionBottom = current?.type === "split" ? H - SEAM + 24 : 400;
   const lightMap = current?.type === "map_pin" && (kit.panel === "#FFFFFF" || kit.panel === "#14213D");
   const onLight = (current?.type === "stat" && kit.panel === "#FFFFFF") || lightMap;
   const dimEdges = !["stat", "end_card", "map_pin"].includes(current?.type ?? "");
+  // The lower and list cards sit where the captions are, and say the words themselves.
+  const cardCaptions = current?.type === "side_card" && current.card !== "corner";
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       {props.scenes.map((scene, i) => (
         <Sequence key={i} from={f(scene.start_s)} durationInFrames={Math.max(1, f(scene.end_s - scene.start_s))}>
-          <SceneView scene={scene} props={props} kit={kit} cardNumber={cardNumbers[i]} />
+          <Enter scene={scene} kit={kit} kitName={props.kit} index={i} variant={props.variant ?? 0}>
+            <SceneView scene={scene} props={props} kit={kit} cardNumber={cardNumbers[i]} />
+          </Enter>
         </Sequence>
       ))}
       {dimEdges ? (
@@ -859,20 +925,19 @@ export function StyleTemplate(props: StyleTemplateProps) {
               AI-generated
             </div>
           ) : null}
-          <Captions props={props} kit={kit} bottom={captionBottom} onLight={onLight} />
+          {t >= headlineS && !cardCaptions ? <Captions props={props} kit={kit} bottom={captionBottom} onLight={onLight} /> : null}
         </>
       ) : null}
       {first ? (
-        <Sequence durationInFrames={f(first.end_s - first.start_s)}>
-          <Headline props={props} kit={kit} lengthFrames={f(first.end_s - first.start_s)} />
+        <Sequence durationInFrames={Math.max(1, f(headlineS))}>
+          <Headline props={props} kit={kit} lengthFrames={Math.max(1, f(headlineS))} />
         </Sequence>
       ) : null}
-      {first ? (
-        <Sequence from={f(0.4)} durationInFrames={Math.max(1, f(first.end_s - first.start_s - 0.4))}>
-          <LowerThird props={props} kit={kit} lengthFrames={Math.max(1, f(first.end_s - first.start_s - 0.4))} />
+      {first && nameS >= 0.8 ? (
+        <Sequence from={f(headlineS)} durationInFrames={f(nameS)}>
+          <LowerThird props={props} kit={kit} lengthFrames={f(nameS)} />
         </Sequence>
       ) : null}
-      <div style={{ position: "absolute", top: 0, left: 0, height: 10, width: `${(frame / durationInFrames) * 100}%`, background: kit.highlight }} />
     </AbsoluteFill>
   );
 }

@@ -23,7 +23,8 @@ export const EDIT_OUTPUT = {
   fps: 30,
   video_codec: "libx264",
   /** x264 speed/size trade-off; "medium" is x264's own default. */
-  preset: "medium",
+  // "faster" saved about a third of the encoding time for a picture that measured the same (SSIM 0.994 vs 0.996).
+  preset: "faster",
   /** Constant quality (lower = better and bigger). 20 keeps a 60 s reel well under 100 MB. */
   crf: 20,
   pix_fmt: "yuv420p",
@@ -96,7 +97,8 @@ function centreMark(heightEm: number, margin: number): { size: number; y_centre:
 }
 
 export type BrollCut = { path: string; start_s: number; duration_s: number };
-export type MusicBed = { path: string };
+/** gain_db: the team's volume choice (lib/music-levels.ts); else MUSIC.bed_gain_db. */
+export type MusicBed = { path: string; gain_db?: number };
 export type EditExtras = {
   broll?: BrollCut[];
   music?: MusicBed | null;
@@ -118,6 +120,8 @@ export type EditExtras = {
    * comes from the raw video; music, loudness, AI label and trial marks are added as usual.
    */
   scenes_video?: { path: string } | null;
+  /** Soft sound effects (lib/sfx.ts), a .wav as long as the video. */
+  sfx?: { path: string } | null;
 };
 
 export type EditArgsInput = {
@@ -236,7 +240,9 @@ export type VideoGraphOptions = {
 
 /** The scenes picture, fitted to the output (also matched by notYetApplied). */
 export function scenesBase(input: number): string {
-  return `[${input}:v]${COVER}`;
+  // Remotion draws full-range colour (it came out as yuvj420p), which Gate 4 refuses: convert to
+  // the normal TV range (yuv420p).
+  return `[${input}:v]${COVER},scale=out_range=tv,format=yuv420p`;
 }
 
 /** The overlay that lays the transparent captions layer on the video (also matched by notYetApplied). */
@@ -287,14 +293,27 @@ const musicInput = (file: string) => ["-stream_loop", "-1", "-i", file];
  * loudnorm print_format=json; nothing is written (-f null). lib/music.ts
  * parseLoudnormJson reads the numbers from stderr.
  */
-export function buildLoudnessMeasureArgs(input: { input: string; musicPath: string | null; durationS: number }): string[] {
+export function buildLoudnessMeasureArgs(input: {
+  input: string;
+  musicPath: string | null;
+  durationS: number;
+  sfxPath?: string | null;
+  musicGainDb?: number;
+}): string[] {
   const source = checkPath(input.input, "input video");
   const music = input.musicPath ? checkPath(input.musicPath, "music file") : null;
+  const sfx = input.sfxPath ? checkPath(input.sfxPath, "sound effects") : null;
   return [
     ...LEAD,
     "-i", source,
     ...(music ? musicInput(music) : []),
-    "-filter_complex", audioFilterGraph({ music: music ? { input: 1, durationS: input.durationS } : null, loudness: "measure" }),
+    ...(sfx ? ["-i", sfx] : []),
+    "-filter_complex",
+    audioFilterGraph({
+      music: music ? { input: 1, durationS: input.durationS, gain_db: input.musicGainDb } : null,
+      sfx: sfx ? { input: music ? 2 : 1 } : null,
+      loudness: "measure",
+    }),
     "-map", "[aout]", "-f", "null", "-",
   ];
 }
@@ -315,6 +334,8 @@ export function buildEditArgs(input: EditArgsInput): string[] {
   const scenes = extras.scenes_video ? checkPath(extras.scenes_video.path, "scenes video") : null;
   if (scenes && (broll.length > 0 || layer)) throw new Error("A scenes video replaces the b-roll and the captions layer; do not pass both.");
   const scenesIndex = layerIndex + (layer ? 1 : 0);
+  const sfx = extras.sfx ? checkPath(extras.sfx.path, "sound effects") : null;
+  const sfxIndex = scenesIndex + (scenes ? 1 : 0);
   const graph = [
     videoFilterGraph(captions, fonts, {
       broll: broll.map((cut, i) => ({ input: 1 + i, start_s: cut.start_s, duration_s: cut.duration_s })),
@@ -323,7 +344,11 @@ export function buildEditArgs(input: EditArgsInput): string[] {
       layer: layer ? { input: layerIndex, top_y: layer.top_y } : null,
       scenes: scenes ? { input: scenesIndex } : null,
     }),
-    audioFilterGraph({ music: music ? { input: musicIndex, durationS: input.durationS! } : null, loudness: extras.loudness ?? null }),
+    audioFilterGraph({
+      music: music ? { input: musicIndex, durationS: input.durationS!, gain_db: extras.music!.gain_db } : null,
+      sfx: sfx ? { input: sfxIndex } : null,
+      loudness: extras.loudness ?? null,
+    }),
   ].join(";");
   const o = EDIT_OUTPUT;
   return [
@@ -335,6 +360,7 @@ export function buildEditArgs(input: EditArgsInput): string[] {
     // libvpx-vp9 is the decoder that keeps a VP9 .webm's alpha channel (ffmpeg's own VP9 decoder drops it).
     ...(layer ? ["-c:v", "libvpx-vp9", "-i", layer.path] : []),
     ...(scenes ? ["-i", scenes] : []),
+    ...(sfx ? ["-i", sfx] : []),
     "-filter_complex", graph,
     "-map", "[vout]", "-map", "[aout]", // the voice track is required: no sound = an error, not a silent reel
     "-c:v", o.video_codec, "-preset", o.preset, "-crf", String(o.crf), "-pix_fmt", o.pix_fmt,

@@ -287,7 +287,7 @@ export function classifyFix(issues: QaIssue[], manifest: EditManifest): VisualFi
   return { kind: "reedit", captionStyle, avoidClips, note: `Gate 5: re-edited once: ${parts.join("; ")}.` };
 }
 
-export type HumanReviewReason = "first_videos" | "realism_margin" | "managed" | "auto_fixed" | "random";
+export type HumanReviewReason = "first_videos" | "realism_margin" | "managed" | "auto_fixed" | "revised" | "random";
 
 /** Team wording for posts.status_reason / videos.error (the QA queue shows it). */
 export const HUMAN_REVIEW_TEXT: Record<HumanReviewReason, string> = {
@@ -295,6 +295,7 @@ export const HUMAN_REVIEW_TEXT: Record<HumanReviewReason, string> = {
   realism_margin: `Realism score under ${HUMAN_REVIEW.below_realism_score}: the team watches it before the customer.`,
   managed: "Done-for-you brand: the team watches every video before the customer.",
   auto_fixed: "Auto-fixed: it passed only after one automatic fix, so the team watches it before the customer.",
+  revised: "Re-edited as you asked: watch it again before the customer.",
   random: `Picked at random (1 in ${HUMAN_REVIEW.random_one_in}): the team watches it before the customer.`,
 };
 
@@ -308,12 +309,15 @@ export function humanReviewReasons(input: {
   sampled: boolean;
   /** p5-b4 (QA-SPEC Gate 6 "any video flagged by Gates 3 to 5 after its automatic fix"): it passed only after a fix. */
   autoFixed: boolean;
+  /** The team asked for a re-edit: it always comes back to the team. */
+  revised?: boolean;
 }): HumanReviewReason[] {
   const reasons: HumanReviewReason[] = [];
   if (input.priorPosts < HUMAN_REVIEW.first_videos_per_brand) reasons.push("first_videos");
   if (input.realism < HUMAN_REVIEW.below_realism_score) reasons.push("realism_margin");
   if (input.managed && input.teamReviewsEveryVideo) reasons.push("managed");
   if (input.autoFixed) reasons.push("auto_fixed");
+  if (input.revised) reasons.push("revised");
   if (reasons.length === 0 && input.sampled) reasons.push("random");
   return reasons;
 }

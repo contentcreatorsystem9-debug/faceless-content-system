@@ -7,7 +7,7 @@ import path from "node:path";
 import { z } from "zod";
 import { logAdminError } from "@/lib/admin-errors";
 import { scriptOutput } from "@/lib/ai-schemas";
-import { getBrollProvider, planBroll, type BrollProvider } from "@/lib/broll";
+import { getBrollProvider, planBroll, type BrollProvider, type Orientation } from "@/lib/broll";
 import { CAPTION_STYLES, CAPTION_STYLE_NAMES, alignWords, buildAss, groupPages } from "@/lib/captions";
 import { ffprobeBin, ffmpegBin, parseProbe, probeArgs } from "@/lib/clip-checks/media";
 import { buildEditArgs, buildLoudnessMeasureArgs, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
@@ -19,8 +19,13 @@ import type { EditManifest } from "@/lib/qa/edit-manifest";
 import { buildGraphicsLayerProps, GRAPHICS_LAYER, type GraphicsLayerProps } from "@/lib/graphics-layer";
 import { getSttProvider, transcriptSchema, type SttProvider, type Transcript } from "@/lib/stt";
 import { timeBeats } from "@/lib/scene-timing";
+import type { ClaudeImage } from "@/lib/claude";
+import type { Director } from "@/lib/scene-director";
+import { buildSfxArgs, sfxCues } from "@/lib/sfx";
+import { SCENES_RENDER_END, SCENES_SEARCH_END, STAGE_START } from "@/lib/edit-progress";
+import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
 import type { ScenesMedia } from "@/lib/scenes-render";
-import { BROLL_SCENES, planScenes, STYLE_KIT_NAMES, type Beat } from "@/lib/style-kits";
+import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat } from "@/lib/style-kits";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
@@ -95,6 +100,15 @@ export const editJobSchema = z.object({
   cta: z.string().trim().min(1).max(1000),
   /** scripts.broll_keywords: extra cuts when fewer than 2 edit_plan moments fit. */
   brollKeywords: z.array(z.string().min(1)).max(10).default([]),
+  /** A music track from Storage assets/music/ (the team's choice, or the one used last time). */
+  musicName: z.string().max(200).nullable().optional(),
+  /** The team's music volume (lib/music-levels.ts). */
+  musicGainDb: z.number().min(-30).max(-12).optional(),
+  /** The scene plan to draw again (a re-edit or a Gate rebuild): no director, same clips where possible. */
+  savedPlan: scenePlanSchema.nullable().optional(),
+  /** Team re-edits so far and what they asked (kept in the manifest). */
+  revision: z.number().int().min(0).default(0),
+  revisions: z.array(z.object({ comment: z.string(), summary: z.string(), by: z.string(), at: z.string() })).default([]),
   /** p5-b2: b-roll clip ids Gate 5 rejected (stray text/logo): never picked again for this video. */
   avoidBrollClips: z.array(z.string().min(1).max(200)).max(20).default([]),
 });
@@ -167,6 +181,14 @@ export type EditDeps = {
   probeDurationS?: (file: string) => Promise<number>;
   /** Renders the Remotion captions layer to outFile. Default: lib/graphics-render.ts (loaded only when asked for). */
   graphics?: (props: GraphicsLayerProps, outFile: string) => Promise<{ render_s: number; frames: number }>;
+  /**
+   * The AI director (lib/scene-director.ts): chooses the scenes and stock searches from the final
+   * script and looks at stock pictures before they are used. Without it (or when it fails) the
+   * beats of the script writer are used and the first results from Pexels are taken.
+   */
+  director?: Director;
+  /** How far the edit is (percent, step name). Optional; it never affects the edit. */
+  progress?: (percent: number, stage: string) => void;
   /** Renders the scenes video (the whole picture) to input.outFile. Default: lib/scenes-render.ts (loaded only when asked for). */
   scenes?: (input: {
     props: StyleTemplateProps;
@@ -174,6 +196,8 @@ export type EditDeps = {
     fontsDir: string;
     workDir: string;
     outFile: string;
+    /** 0 to 1 while the frames are drawn. */
+    onProgress?: (fraction: number) => void;
   }) => Promise<{ render_s: number; frames: number }>;
 };
 
@@ -293,7 +317,7 @@ export const probeDurationS = (file: string): Promise<number> =>
 
 const refuse = (why: string) => new PlainError(`This video can't be edited: ${why}.`);
 
-type Stage = "download" | "transcript" | "fonts" | "probe" | "scenes" | "broll" | "music" | "loudness" | "graphics" | "ffmpeg" | "upload";
+type Stage = "download" | "transcript" | "fonts" | "probe" | "director" | "scenes" | "broll" | "music" | "loudness" | "graphics" | "ffmpeg" | "upload";
 
 /** The hook word shown in the highlight colour: the first emphasis word in the hook, else its longest word. */
 export function headlineKey(hook: string, emphasis: string[]): string {
@@ -338,6 +362,17 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     deps.files.remove(finalPath).catch((e) => logAdminError("[edit] cleanup failed", { videoId: video.id }, e));
   const workDir = await mkdtemp(path.join(deps.tmpRoot ?? os.tmpdir(), "edit-"));
   let stage: Stage = "download";
+  // How long each step took, logged once per edit (where the minutes go).
+  const startedAt = Date.now();
+  let stageAt = startedAt;
+  const took: string[] = [];
+  const enter = (next: Stage) => {
+    took.push(`${stage}=${Math.round((Date.now() - stageAt) / 100) / 10}s`);
+    stage = next;
+    stageAt = Date.now();
+    deps.progress?.(STAGE_START[next] ?? 0, next);
+  };
+  deps.progress?.(STAGE_START.download!, "download");
   let uploadStarted = false;
   const brollCleanups: (() => Promise<void>)[] = [];
   /** This run lost the claim: it changes nothing it does not own; its own upload (if any) goes. */
@@ -369,7 +404,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     const rawFile = path.join(workDir, "raw.mp4");
     await writeFile(rawFile, await deps.files.download(video.raw_path));
 
-    stage = "transcript";
+    enter("transcript");
     let transcript = job.transcript ?? null;
     if (!transcript) {
       const saved = transcriptSchema.safeParse(video.transcript);
@@ -393,7 +428,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       "utf8",
     );
 
-    stage = "fonts";
+    enter("fonts");
     const fontsDir = deps.fontsDir ?? captionFontsDir();
     try {
       await Promise.all(Object.values(CAPTION_STYLES).map((s) => access(path.join(fontsDir, s.font_file))));
@@ -401,7 +436,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       throw new PlainError(EDIT_ERRORS.fonts, { cause: error });
     }
 
-    stage = "probe";
+    enter("probe");
     const durationS = await (deps.probeDurationS ?? probeDurationS)(rawFile);
 
     const provider = deps.broll ?? getBrollProvider();
@@ -409,9 +444,33 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     const usedClips = new Set<string>();
     // p5-b2: clips Gate 5 rejected (stray text/logo) are never picked again for this video.
     const avoided = new Set(job.avoidBrollClips);
-    /** The best clip for `keyword` at least `minS` long: not avoided, unused first. Files are always cleaned up. */
-    const findClip = async (keyword: string, minS: number) => {
-      const found = await provider.search(keyword, { orientation: "portrait", minDuration_s: minS });
+    /** The caption words said between two times: the line a stock clip would cover. */
+    const lineBetween = (from: number, to: number) =>
+      alignWords(job.displayText, transcript!)
+        .filter((w) => w.start_s >= from - 0.05 && w.start_s < to)
+        .map((w) => w.text)
+        .join(" ")
+        .slice(0, 600);
+    /** A photo for `keyword` that fits `line`, not used yet. A failed photo search is not an error. */
+    const findPhoto = async (keyword: string, line: string, orientation: Orientation, prefer?: string) => {
+      const director = deps.director;
+      const pick = director && line ? { context: line, choose: (images: ClaudeImage[]) => director.pick({ line, search: keyword, images }) } : undefined;
+      const found = (await provider.searchPhotos?.(keyword, { orientation, ...(pick ? { pick } : {}), ...(prefer ? { prefer } : {}) }).catch((error) => {
+        logAdminError("[edit] photo search failed", { videoId: video.id }, error);
+        return [];
+      })) ?? [];
+      for (const c of found) if (c.cleanup && !brollCleanups.includes(c.cleanup)) brollCleanups.push(c.cleanup);
+      const photo = found.find((c) => !avoided.has(c.id) && !usedClips.has(c.id));
+      if (!photo) return null;
+      usedClips.add(photo.id);
+      if (photo.credit && !brollCredits.some((c) => c.clip === photo.id)) brollCredits.push({ clip: photo.id, ...photo.credit });
+      return photo;
+    };
+    /** The best clip for `keyword` at least `minS` long: fits `line`, not avoided, unused first. Files are always cleaned up. */
+    const findClip = async (keyword: string, minS: number, line: string, orientation: Orientation = "portrait", prefer?: string) => {
+      const director = deps.director;
+      const pick = director && line ? { context: line, choose: (images: ClaudeImage[]) => director.pick({ line, search: keyword, images }) } : undefined;
+      const found = await provider.search(keyword, { orientation, minDuration_s: minS, ...(pick ? { pick } : {}), ...(prefer ? { prefer } : {}) });
       // Audit fix 21: every downloaded file is removed after the edit, used or not.
       for (const c of found) if (c.cleanup && !brollCleanups.includes(c.cleanup)) brollCleanups.push(c.cleanup);
       const clips = found.filter((c) => !avoided.has(c.id));
@@ -423,23 +482,98 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       return clip;
     };
 
-    /** Searches the scene clips, builds the props and renders the scenes picture. Throws on any failure. */
-    const makeScenes = async (beats: Beat[]): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]> }> => {
-      const parts = (b: string | undefined) => (b ?? "").split("|").map((x) => x.trim()).filter(Boolean);
-      const media: ScenesMedia = { face: { file: rawFile, duration_s: durationS }, broll: {} };
-      const clipIds: Record<string, string> = {};
-      // One clip per b-roll label; a scene whose clip is missing falls back to another scene (planScenes).
-      for (const scene of planScenes(beats, job.styleKit).filter((x) => BROLL_SCENES.includes(x.type))) {
-        for (const label of parts(scene.broll)) {
-          if (clipIds[label]) continue;
-          const clip = await findClip(label, Math.min(SCENES.min_clip_s, scene.end_s - scene.start_s));
-          if (!clip) continue;
-          media.broll[label] = { file: clip.file, duration_s: clip.duration_s };
-          clipIds[label] = clip.id;
+    /** What was drawn, saved for a later re-edit. */
+    let drawnPlan: ScenePlan | null = null;
+    /**
+     * A saved plan, drawn again: the same clip for each search when it is still offered, new ones
+     * only where the team asked. A search that now finds nothing becomes a card over the face.
+     */
+    const replan = async (plan: ScenePlan, media: ScenesMedia, clipIds: Record<string, string>, photoIds: Record<string, string>) => {
+      const scenes = plan.scenes.map((s) => ({ ...s }));
+      for (const scene of scenes) {
+        const wanted = (scene.broll ?? "").split("|").map((x) => x.trim()).filter(Boolean);
+        const line = lineBetween(scene.start_s, scene.end_s);
+        const wide: Orientation = scene.type === "split" ? "landscape" : "portrait";
+        const minS = Math.min(SCENES.min_clip_s, scene.end_s - scene.start_s);
+        const photoFor = async (label: string) => {
+          if (photoIds[label]) return true;
+          const photo = await findPhoto(label, line, wide, plan.photos[label]);
+          if (!photo) return false;
+          media.photos![label] = { file: photo.file, width: photo.width, height: photo.height };
+          photoIds[label] = photo.id;
+          return true;
+        };
+        if (BROLL_SCENES.includes(scene.type)) {
+          let complete = wanted.length > 0;
+          for (const label of wanted) {
+            if (clipIds[label]) continue;
+            if (!scene.still) {
+              const clip = await findClip(label, minS, line, wide, plan.clips[label]);
+              if (clip) {
+                media.broll[label] = { file: clip.file, duration_s: clip.duration_s, width: clip.width, height: clip.height };
+                clipIds[label] = clip.id;
+                continue;
+              }
+            }
+            if (!(scene.type === "split" && (await photoFor(label)))) complete = false;
+          }
+          if (!complete) Object.assign(scene, { type: "side_card" as const, card: "lower" as const, still: undefined, look: undefined });
+        } else if (scene.type === "side_card" && scene.photo && !(await photoFor(scene.photo))) {
+          delete scene.photo;
         }
       }
-      const usable = beats.map((b) => (parts(b.broll).every((l) => clipIds[l]) ? b : { ...b, broll: undefined }));
-      const scenes = planScenes(usable, job.styleKit);
+      return scenes;
+    };
+
+    /** Searches the scene clips, builds the props and renders the scenes picture. Throws on any failure. */
+    const makeScenes = async (
+      beats: Beat[],
+      backups: Record<string, string>,
+    ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]> }> => {
+      const parts = (b: string | undefined) => (b ?? "").split("|").map((x) => x.trim()).filter(Boolean);
+      const media: ScenesMedia = { face: { file: rawFile, duration_s: durationS }, broll: {}, photos: {} };
+      const clipIds: Record<string, string> = {};
+      // One clip per b-roll label of the planned picture scenes.
+      const photoIds: Record<string, string> = {};
+      const seed = [...video.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+      const plan = async () => {
+        // Lines about progress get a bar (lib/style-kits.ts progressIn).
+        const told = beats.map((b) => {
+          const progress = progressIn(lineBetween(b.start_s, b.end_s));
+          return progress ? { ...b, progress } : b;
+        });
+        /** A split screen shows its footage whole, so it wants wide footage. */
+        const shape = (type: string): Orientation => (type === "split" ? "landscape" : "portrait");
+        for (const scene of planScenes(told, job.styleKit).filter((x) => BROLL_SCENES.includes(x.type))) {
+          for (const label of parts(scene.broll)) {
+            if (clipIds[label]) continue;
+            const minS = Math.min(SCENES.min_clip_s, scene.end_s - scene.start_s);
+            const line = lineBetween(scene.start_s, scene.end_s);
+            // Nothing fits the first search: the second one from the director.
+            const wide = shape(scene.type);
+            const clip = (await findClip(label, minS, line, wide)) ?? (backups[label] ? await findClip(backups[label]!, minS, line, wide) : null);
+            if (!clip) continue;
+            media.broll[label] = { file: clip.file, duration_s: clip.duration_s, width: clip.width, height: clip.height };
+            clipIds[label] = clip.id;
+          }
+        }
+        // No video: a photo for that part (split screens and cards move over it).
+        const first = planScenes(told, job.styleKit, { seed, videoMissing: (label) => !clipIds[label] });
+        for (const scene of first) {
+          const label = parts(scene.broll)[0];
+          if (!label || clipIds[label] || photoIds[label] || (scene.type !== "side_card" && scene.type !== "split")) continue;
+          const line = lineBetween(scene.start_s, scene.end_s);
+          const wide = shape(scene.type);
+          const photo = (await findPhoto(label, line, wide)) ?? (backups[label] ? await findPhoto(backups[label]!, line, wide) : null);
+          if (!photo) continue;
+          media.photos![label] = { file: photo.file, width: photo.width, height: photo.height };
+          photoIds[label] = photo.id;
+        }
+        // Same rhythm again, now knowing what was found.
+        return planScenes(told, job.styleKit, { seed, videoMissing: (label) => !clipIds[label], hasPhoto: (label) => Boolean(photoIds[label]) });
+      };
+      const scenes = job.savedPlan ? await replan(job.savedPlan, media, clipIds, photoIds) : await plan();
+      drawnPlan = { scenes, clips: clipIds, photos: photoIds, kit: job.styleKit };
       const props: StyleTemplateProps = {
         kit: job.styleKit,
         duration_s: Math.round(durationS * 1000) / 1000,
@@ -453,7 +587,10 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         ),
         caption_style: job.captionStyle,
         scenes,
+        emphasis: job.editPlan.emphasis_words,
+        variant: seed,
         broll: {},
+        photos: {},
         face: null,
         name: job.scenesBrand?.name ?? "",
         handle: "",
@@ -462,7 +599,10 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       };
       const outFile = path.join(workDir, "scenes.mp4");
       const render = deps.scenes ?? (async (input: Parameters<NonNullable<EditDeps["scenes"]>>[0]) => (await import("@/lib/scenes-render")).renderScenesVideo(input));
-      await withTimeout(render({ props, media, fontsDir, workDir, outFile }), SCENES.render_timeout_s * 1000, "scenes video");
+      deps.progress?.(SCENES_SEARCH_END, "drawing");
+      const onProgress = (fraction: number) => deps.progress?.(SCENES_SEARCH_END + fraction * (SCENES_RENDER_END - SCENES_SEARCH_END), "drawing");
+      const done = await withTimeout(render({ props, media, fontsDir, workDir, outFile, onProgress }), SCENES.render_timeout_s * 1000, "scenes video");
+      console.info(`[edit] scenes render video=${video.id} frames=${done.frames} render=${done.render_s}s`);
       if ((await stat(outFile)).size === 0) throw new Error("the scenes video file is empty");
       console.info(`[edit] scenes video=${video.id} kit=${job.styleKit} scenes=${scenes.map((x) => x.type).join(",")}`);
       return {
@@ -471,7 +611,11 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           type: x.type,
           start_s: x.start_s,
           end_s: x.end_s,
-          clips: BROLL_SCENES.includes(x.type) ? parts(x.broll).map((l) => clipIds[l]).filter(Boolean) : [],
+          clips: BROLL_SCENES.includes(x.type)
+            ? parts(x.broll).map((l) => clipIds[l] ?? photoIds[l]).filter(Boolean)
+            : x.photo
+              ? [photoIds[x.photo]!]
+              : [],
         })),
       };
     };
@@ -481,11 +625,40 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     let scenesVideo: { path: string } | null = null;
     let scenesRenderer: EditManifest["scenes_renderer"] = "none";
     let scenesManifest: EditManifest["scenes"] = null;
-    const timed = job.sceneRenderer === "remotion" ? timeBeats(job.editPlan.beats, alignWords(job.displayText, transcript), durationS) : null;
+    let timed: Beat[] | null = null;
+    let backups: Record<string, string> = {};
+    let planBy: "ai" | "script" = "script";
+    if (job.savedPlan) {
+      // The plan is already timed; the beats are not needed.
+      timed = job.savedPlan.scenes.map((s) => ({ role: "story" as const, start_s: s.start_s, end_s: s.end_s }));
+    } else if (job.sceneRenderer === "remotion") {
+      const words = alignWords(job.displayText, transcript);
+      if (deps.director) {
+        enter("director");
+        try {
+          const plan = await deps.director.direct({
+            displayText: job.displayText,
+            hook: job.hook,
+            cta: job.cta,
+            format: job.format,
+            durationS,
+            styleKit: job.styleKit,
+          });
+          timed = timeBeats(plan.beats, words, durationS);
+          if (timed) {
+            backups = plan.backups;
+            planBy = "ai";
+          }
+        } catch (error) {
+          logAdminError("[edit] scene director failed; using the scenes of the script", { videoId: video.id }, error);
+        }
+      }
+      timed ??= timeBeats(job.editPlan.beats, words, durationS);
+    }
     if (timed) {
-      stage = "scenes";
+      enter("scenes");
       try {
-        const made = await makeScenes(timed);
+        const made = await makeScenes(timed, backups);
         scenesVideo = { path: made.file };
         scenesManifest = made.scenes;
         scenesRenderer = "remotion";
@@ -498,7 +671,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     // p4-b2: b-roll. The plan is pure (lib/broll.ts); each cut gets the provider's best clip
     // that is long enough, a different clip per cut when there is one. A cut with no clip is dropped.
     // A scenes video already holds its b-roll: no cut-ins then.
-    stage = "broll";
+    enter("broll");
     const plan = scenesVideo
       ? null
       : planBroll({
@@ -513,7 +686,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     const broll: BrollCut[] = [];
     const brollClips: string[] = [];
     for (const cut of plan?.cuts ?? []) {
-      const clip = await findClip(cut.keyword, cut.duration_s);
+      const clip = await findClip(cut.keyword, cut.duration_s, lineBetween(cut.start_s - 1, cut.start_s + cut.duration_s + 1));
       if (!clip) continue;
       broll.push({ path: clip.file, start_s: cut.start_s, duration_s: cut.duration_s });
       brollClips.push(clip.id);
@@ -536,13 +709,27 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             ? BROLL_TEAM_REASONS.no_clips
             : BROLL_TEAM_REASONS.none_fit;
 
-    stage = "music";
-    const bed = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir);
+    enter("music");
+    const bed = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir, undefined, job.musicName);
 
     // p4-b2: loudness pass 1 (the same audio chain, measure only); pass 2 is in the final command.
-    stage = "loudness";
+    // Soft sounds where the picture or a card changes (scenes videos; none in the calm kit).
+    // A failure only means a video without them.
+    let sfxFile: string | null = null;
+    const cues = scenesManifest ? sfxCues(scenesManifest, job.styleKit) : [];
+    if (cues.length > 0) {
+      const file = path.join(workDir, "sfx.wav");
+      try {
+        await deps.ffmpeg(buildSfxArgs({ cues, durationS, output: file }), { timeoutS: EDIT.loudness_timeout_s });
+        sfxFile = file;
+      } catch (error) {
+        logAdminError("[edit] sound effects failed; the video is made without them", { videoId: video.id }, error);
+      }
+    }
+
+    enter("loudness");
     const measured = parseLoudnormJson(
-      (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: bed.file, durationS }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
+      (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: bed.file, durationS, sfxPath: sfxFile, musicGainDb: job.musicGainDb }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
     );
 
     // Remotion captions layer (optional). Any failure or time-out falls back to the .ass captions:
@@ -552,7 +739,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     let layerFile: string | null = null;
     // The animated layer draws the big_words look only; the other styles keep their .ass captions.
     if (!scenesVideo && job.captionRenderer === "remotion" && job.captionStyle === GRAPHICS_LAYER.base_style) {
-      stage = "graphics";
+      enter("graphics");
       try {
         const props = buildGraphicsLayerProps({ displayText: job.displayText, transcript, durationS, highlightColour: job.brandColour });
         const file = path.join(workDir, "captions-layer.webm");
@@ -568,26 +755,30 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       }
     }
 
-    stage = "ffmpeg";
+    enter("ffmpeg");
     const finalFile = path.join(workDir, "final.mp4");
     const extras: EditExtras = {
       broll,
-      music: { path: bed.file },
+      music: { path: bed.file, ...(job.musicGainDb !== undefined ? { gain_db: job.musicGainDb } : {}) },
       loudness: measured,
       ai_label: job.aiLabel || video.ai_label,
       watermark: job.watermark || video.watermark,
       faststart: true,
       graphics_layer: layerFile && graphicsLayer ? { path: layerFile, top_y: graphicsLayer.top_y } : null,
       scenes_video: scenesVideo,
+      sfx: sfxFile ? { path: sfxFile } : null,
     };
     const args = buildEditArgs({ input: rawFile, output: finalFile, captionsPath: captionsFile, fontsDir, durationS, extras });
     await deps.ffmpeg(args);
     if ((await stat(finalFile)).size === 0) throw new Error("ffmpeg wrote an empty file");
 
-    stage = "upload";
+    enter("upload");
     uploadStarted = true;
     // p4-b3 (QA SF1): our own run-scoped object; the row points at it only after finishEdit below.
     await deps.files.upload(finalPath, new Uint8Array(await readFile(finalFile)), "video/mp4");
+    deps.progress?.(100, "done");
+    took.push(`upload=${Math.round((Date.now() - stageAt) / 100) / 10}s`);
+    console.info(`[edit] timing video=${video.id} total=${Math.round((Date.now() - startedAt) / 1000)}s ${took.join(" ")}`);
     // p4-b1 (QA SF3): never final_qa while a requested extra (the AI label above all) is missing
     // from the command ffmpeg actually ran. The file is kept (final_path saved) for the team.
     const notApplied = notYetApplied(extras, args);
@@ -600,7 +791,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       captions: groupPages(alignWords(job.displayText, transcript), job.captionStyle),
       broll: broll.map((cut, i) => ({ start_s: cut.start_s, duration_s: cut.duration_s, clip: brollClips[i] })),
       protected: plan?.protected ?? null,
-      music: { bed_id: bed.id, gain_db: MUSIC.bed_gain_db },
+      music: { bed_id: bed.id, gain_db: job.musicGainDb ?? MUSIC.bed_gain_db, ...(job.musicGainDb !== undefined ? { chosen: true } : {}) },
       ai_label: extras.ai_label === true,
       watermark: extras.watermark === true,
       not_applied: notApplied,
@@ -610,6 +801,10 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       broll_credits: brollCredits,
       scenes_renderer: scenesRenderer,
       scenes: scenesManifest,
+      ...(scenesManifest ? { scene_plan_by: planBy } : {}),
+      scene_plan: scenesManifest ? drawnPlan : null,
+      revision: job.revision,
+      revisions: job.revisions,
     };
     if (notApplied.length > 0 || brollProblem) {
       const reason = [notApplied.length > 0 ? missingExtrasMessage(notApplied) : null, brollProblem].filter(Boolean).join(" ");

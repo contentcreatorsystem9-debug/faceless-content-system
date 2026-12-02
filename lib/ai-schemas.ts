@@ -1,7 +1,8 @@
 // The shape of every answer we ask Claude for. Claude's JSON is checked
 // against these before we use it, in real mode and in mock mode.
 import { z } from "zod";
-import { BEAT_ROLES, SCENE_TYPES } from "@/lib/style-kits";
+import { sceneChangeSchema } from "@/lib/scene-revision";
+import { BEAT_ROLES, SCENE_TYPES, SPLIT_LOOKS } from "@/lib/style-kits";
 
 export const pillarSchema = z.object({
   name: z.string().trim().min(2).max(60),
@@ -139,6 +140,73 @@ export const emailLineOutput = z.object({
 });
 
 export type EmailLineOutput = z.infer<typeof emailLineOutput>;
+
+/** Gate 3: the script's words in Urdu or Hindi letters, so they can be compared with what was heard. */
+export const nativeScriptInput = z.object({
+  script: z.enum(["arabic", "devanagari"]),
+  items: z.array(z.string().min(1)).min(1).max(900),
+});
+
+export const nativeScriptOutput = z.object({ items: z.array(z.string()).max(900) });
+
+/** The scene director (lib/scene-director.ts): the final script → what is on screen, part by part. */
+export const sceneDirectorInput = z.object({
+  display_text: z.string().min(1).max(5000),
+  hook: z.string().min(1),
+  cta: z.string().min(1),
+  format: z.enum(["talking", "story"]),
+  duration_s: z.number().positive(),
+  /** The roles this brand's style kit can show, with what each one puts on screen. */
+  roles: z.array(z.object({ role: z.enum(BEAT_ROLES), shows: z.string() })).min(2),
+});
+
+export const sceneDirectorOutput = z.object({
+  beats: z
+    .array(
+      z.object({
+        role: z.enum(BEAT_ROLES),
+        at_words: z.string().trim().min(1).max(80),
+        text: z.string().max(200),
+        broll: z.string().max(100),
+        backup: z.string().max(100),
+        /** People the script names in this part (a name card). */
+        names: z.array(z.string().max(60)).max(3).default([]),
+        /** The story's steps so far, in the script's words (a timeline card). */
+        timeline: z.array(z.string().max(40)).max(4).default([]),
+        /** If this part is a split screen: a card over the picture in this look, or "none". */
+        look: z.enum(["none", ...SPLIT_LOOKS]).default("none"),
+      }),
+    )
+    .min(2)
+    .max(12),
+});
+
+/** Which preview pictures of stock clips fit the line they would cover (vision). */
+export const brollPickInput = z.object({
+  line: z.string().min(1).max(600),
+  search: z.string().min(1).max(120),
+});
+
+// Loose on purpose (a long reason must not throw the answer away); the code keeps only real picture numbers.
+export const brollPickOutput = z.object({
+  fits: z.array(z.number()),
+  reason: z.string().default(""),
+});
+
+/** QA re-edit (lib/qa/revision.ts): the team's comment → which scenes to change and how. */
+export const revisionNotesInput = z.object({
+  comment: z.string().min(1).max(600),
+  scenes: z
+    .array(z.object({ n: z.number().int(), from_s: z.number(), to_s: z.number(), shows: z.string(), said: z.string() }))
+    .min(1)
+    .max(30),
+});
+
+export const revisionNotesOutput = z.object({
+  changes: z.array(sceneChangeSchema).max(30),
+  summary: z.string().default(""),
+  cannot: z.string().default(""),
+});
 
 export const keyTermInput = z.object({
   /** brands.language: en | roman_urdu | hinglish. */

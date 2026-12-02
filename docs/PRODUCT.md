@@ -29,7 +29,7 @@ Competitors such as Brandios (see docs/COMPETITOR-NOTES.md) sell similar autopil
 - **Checked before you see it.** Pronunciation, lip-sync, captions and realism are checked on every video. Competitors leave quality checking to the customer.
 - **One simple count.** "10 videos, each up to 60 seconds." No 15-second units, no 720p vs Full HD trade-off, no separate counts for pictures, remakes and packs.
 - **The best look for everyone.** Every plan gets 1080p and the most realistic engine.
-- **Honest by default.** An "AI-generated" label is on every video unless you turn it off.
+- **Honest.** You mark your videos as AI where the platform asks; an "AI-generated" tag on the video itself can be switched on (off by default, owner decision 2 Dec 2026).
 - **Built for Pakistan and the Gulf.** Roman Urdu and Hinglish scripts, local posting times, local payments, and a done-for-you option.
 
 ## Simplicity rules (apply to every screen)
@@ -53,7 +53,7 @@ Competitors such as Brandios (see docs/COMPETITOR-NOTES.md) sell similar autopil
 3. **How it works:** (1) Record one clip. (2) Approve your plan. (3) Get finished reels every week.
 4. **Cost comparison:** one small table of what a videographer, editor and scriptwriter cost per month in Pakistan and the Gulf, against our plan. Fill in real local numbers before launch.
 5. **Plans:** three cards (Creator, Pro, Agency): name, price, videos per month, max length, one button each.
-6. **Trust:** nothing with your face goes out without your OK; every video is checked for pronunciation, lip-sync and captions before you see it; an AI label on every video; you own your videos; delete everything anytime; cancel anytime.
+6. **Trust:** nothing with your face goes out without your OK; every video is checked for pronunciation, lip-sync and captions before you see it; an optional AI tag; you own your videos; delete everything anytime; cancel anytime.
 7. **FAQ (5 questions):** Will it look like me? Is it safe and legal? Which languages? What if I don't like a video? Can I cancel or get a refund?
 8. **Footer:** Terms, Privacy, AI and consent, contact (WhatsApp link and email).
 
@@ -104,7 +104,7 @@ Included in every plan, because they cost us very little: the monthly content pl
 - **Talking reel:** face on screen most of the time. B-roll covers 25% or less.
 - **Story reel:** face on screen for the hook and the call to action. B-roll and big captions in between (60% or less).
 
-Both: 9:16 at 1080x1920, word-by-word captions, quiet music, and an "AI-generated" label (on by default, can be turned off per video). Claude picks the format for each post when planning, and the customer can switch it.
+Both: 9:16 at 1080x1920, word-by-word captions, quiet music, and an optional "AI-generated" tag (off unless AI_LABEL=on; owner decision 2 Dec 2026). Claude picks the format for each post when planning, and the customer can switch it.
 
 ## Planning rules
 

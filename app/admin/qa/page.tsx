@@ -1,9 +1,13 @@
+import { listTracks } from "@/lib/music-store";
 import { AdminPage } from "@/components/admin/admin-page";
 import { QueueItemView } from "@/components/admin/qa-queue-item";
 import { adminSection } from "@/lib/admin-sections";
 import { requireAdmin } from "@/lib/auth";
-import { listQueue } from "@/lib/qa/queue-store";
-import { reviewVideoAction } from "./actions";
+import { LiveProgress } from "@/components/progress/live-progress";
+import { BeingMadeBar } from "@/components/progress/being-made-bar";
+import { listBeingMade, listQueue } from "@/lib/qa/queue-store";
+import { adminVideoProgress } from "@/lib/video-store";
+import { previewRevisionAction, reviewVideoAction, startRevisionAction } from "./actions";
 
 const section = adminSection("/admin/qa");
 
@@ -19,15 +23,46 @@ export default function QaQueuePage() {
 
 async function Queue() {
   await requireAdmin();
-  const items = await listQueue();
-  if (items.length === 0) return <p className="text-muted-foreground text-sm">Nothing waiting. Every checked video has gone on.</p>;
+  const [items, making] = await Promise.all([listQueue(), listBeingMade()]);
+  // Music to choose from on a re-edit; the page works without it.
+  const tracks = await listTracks().catch(() => []);
+  const busy = (await Promise.all(making.map(async (video) => ({ video, progress: await adminVideoProgress(video) })))).flatMap(
+    ({ video, progress }) => (progress ? [{ video, progress }] : []),
+  );
+  const live = (
+    <>
+      <BeingMadeBar videos={busy.map(({ video, progress }) => ({ id: video.id, title: video.title, progress }))} />
+      {/* Videos in the queue are watched too, so one that finishes says so. */}
+      <LiveProgress
+        top
+        items={[
+          ...busy.map(({ video, progress }) => ({ id: video.id, label: video.title, state: progress.state, headline: progress.headline })),
+          ...items.map((item) => ({
+            id: item.id,
+            label: `${item.post?.title ?? "Video"} · ${item.brand?.name ?? "Unknown client"}`,
+            state: "waiting" as const,
+            headline: "Video is ready for your check in the QA queue",
+          })),
+        ]}
+      />
+    </>
+  );
+  if (items.length === 0) {
+    return (
+      <div className="space-y-6">
+        {live}
+        <p className="text-muted-foreground text-sm">Nothing waiting. Every checked video has gone on.</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
+      {live}
       <p className="text-muted-foreground text-sm">
         {items.length} video{items.length === 1 ? "" : "s"} waiting, oldest first.
       </p>
       {items.map((item) => (
-        <QueueItemView key={item.id} item={item} action={reviewVideoAction} />
+        <QueueItemView key={item.id} item={item} action={reviewVideoAction} preview={previewRevisionAction} start={startRevisionAction} tracks={tracks} />
       ))}
     </div>
   );

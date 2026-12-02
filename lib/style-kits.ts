@@ -140,6 +140,8 @@ export const SCENE_TYPES = [
   "map_pin",
   /** A question in a speech bubble at the top; the twin answers below. */
   "question",
+  /** The twin full screen with a small animated card (photo or icon and words); see Scene.card. */
+  "side_card",
   /** Closing card: name, handle, call to action. */
   "end_card",
 ] as const;
@@ -182,10 +184,10 @@ export const SCENES_FOR_ROLE: Record<BeatRole, SceneType[]> = {
 
 /** Scenes each kit may use. Calm kits never use the circle; premium never uses point cards. */
 export const KIT_SCENES: Record<StyleKitName, SceneType[]> = {
-  professional: ["full_face", "face_card", "split", "stat", "myth_fact", "checklist", "document_zoom", "review_card", "question", "end_card"],
-  trust: ["full_face", "face_card", "split", "stat", "myth_fact", "checklist", "before_after", "review_card", "question", "end_card"],
+  professional: ["full_face", "face_card", "split", "stat", "myth_fact", "checklist", "document_zoom", "review_card", "question", "side_card", "end_card"],
+  trust: ["full_face", "face_card", "split", "stat", "myth_fact", "checklist", "before_after", "review_card", "question", "side_card", "end_card"],
   energetic: [...SCENE_TYPES],
-  premium: ["full_face", "split", "broll_circle", "stat", "before_after", "review_card", "map_pin", "end_card"],
+  premium: ["full_face", "split", "broll_circle", "stat", "before_after", "review_card", "map_pin", "side_card", "end_card"],
 };
 
 /** The small tag at the top of every video, by niche. */
@@ -206,7 +208,8 @@ export function tagForNiche(niche: string | null | undefined): string {
 }
 
 /** A slow zoom-in on every other face shot, so a long talking shot never feels still. */
-export const KIT_PUNCH_IN: Record<StyleKitName, boolean> = { professional: true, trust: false, energetic: true, premium: true };
+// Off for every kit since 2 Dec 2026 (owner: the speaker must not keep zooming).
+export const KIT_PUNCH_IN: Record<StyleKitName, boolean> = { professional: false, trust: false, energetic: false, premium: false };
 
 export type Beat = {
   role: BeatRole;
@@ -220,9 +223,54 @@ export type Beat = {
   text?: string;
   /** What b-roll to show (search words); compare uses "before words|after words". */
   broll?: string;
+  /** The director's wish for a split screen: a card look, or "none". Unset = the editor chooses. */
+  look?: SplitLook | "none";
+  /** People named in this part (name card). */
+  names?: string[];
+  /** Steps of the story so far (timeline card). */
+  timeline?: string[];
+  /** The words of this part speak of progress (progressIn). */
+  progress?: { percent: number | null };
 };
 
-export type Scene = { type: SceneType; start_s: number; end_s: number; text?: string; broll?: string; punch_in: boolean };
+export type CardStyle = "corner" | "lower" | "list" | "progress" | "names" | "timeline";
+/** At most this many progress bars in one video. */
+export const MAX_PROGRESS_CARDS = 2;
+const PROGRESS_WORDS =
+  /%|\b(percent|fisad|fisaad|progress|taraqqi|tarraqi|tarakki|growth|grow|grows|growing|barh|barha|barhta|barhti|barhne|izafa|level|mukammal|complete|aadha|half|target|goal)\b/i;
+
+/** Does this spoken line talk about progress? `percent` only when it says one. */
+export function progressIn(line: string): { percent: number | null } | null {
+  if (!PROGRESS_WORDS.test(line)) return null;
+  const said = line.match(/(\d{1,3})\s*(%|percent|fisad|fisaad)/i);
+  const percent = said ? Number(said[1]) : null;
+  return { percent: percent !== null && percent <= 100 ? percent : null };
+}
+/** The looks of the optional card over the picture of a split screen. */
+export const SPLIT_LOOKS = ["glass", "banner", "marker", "sticker"] as const;
+export type SplitLook = (typeof SPLIT_LOOKS)[number];
+/** The calm kit keeps to the two quiet looks. */
+const CALM_LOOKS: readonly SplitLook[] = ["glass", "banner"];
+export type Scene = {
+  type: SceneType;
+  start_s: number;
+  end_s: number;
+  text?: string;
+  broll?: string;
+  /** side_card only: which of the three card looks. */
+  card?: CardStyle;
+  /** side_card only: the b-roll label whose photo the card shows. */
+  photo?: string;
+  /** progress card only: the percent the script said. */
+  percent?: number;
+  /** split only: shows a photo (the team asked for one). */
+  still?: boolean;
+  /** names / timeline card: what it lists. */
+  items?: string[];
+  /** split only: a card with the part's words over the picture, in this look. Often none. */
+  look?: SplitLook;
+  punch_in: boolean;
+};
 
 /** Scenes that show stock b-roll (need a clip for each `broll` part). */
 export const BROLL_SCENES: readonly SceneType[] = ["split", "broll_circle", "before_after"];
@@ -235,25 +283,191 @@ function hasBroll(type: SceneType, broll: string | undefined): boolean {
   return type === "before_after" ? parts.length >= 2 : parts.length >= 1;
 }
 
-/** Script beats → the scenes of one video, using only what the kit allows. Pure. */
-export function planScenes(beats: Beat[], kit: StyleKitName): Scene[] {
+/** Scenes where the speaker is seen full screen (cards and bubbles sit on top). */
+export const FACE_SCENES: readonly SceneType[] = ["full_face", "face_card", "checklist", "myth_fact", "review_card", "question", "side_card"];
+/** Roles whose own design sits over the face. */
+const OVERLAY_FOR_ROLE: Partial<Record<BeatRole, SceneType>> = { question: "question", myth: "myth_fact", steps: "checklist", proof: "review_card" };
+/** Roles that read best as a card over the face rather than as footage. */
+const CARD_ROLES: readonly BeatRole[] = ["point", "question", "myth", "steps", "proof"];
+/** Roles with their own full-screen design. */
+const DESIGN_FOR_ROLE: Partial<Record<BeatRole, SceneType>> = { compare: "before_after", document: "document_zoom", place: "map_pin" };
+/** Numbered point cards in one video; more of them looked all the same. */
+export const MAX_POINT_CARDS = 2;
+/** The owner wants the split screen two or three times in a video. */
+export const SPLITS = { min: 2, max: 3 } as const;
+/** Besides the opening, this many parts show the speaker with nothing on top. */
+const CLEAN_FACE_SHOTS = 1;
+
+export type PlanOptions = {
+  /** b-roll searches that found no video. */
+  videoMissing?: (label: string) => boolean;
+  /** b-roll searches that found a photo instead. */
+  hasPhoto?: (label: string) => boolean;
+  /** Any number from the video's id, so two videos do not start with the same card style. */
+  seed?: number;
+};
+
+/**
+ * Script beats → the scenes of one video, using only what the kit allows. Pure.
+ * The AI says what each part is about; this code sets the rhythm (2 Dec 2026), so every script
+ * gets the same lively edit:
+ *  - it opens on the face and closes on the end card; at least one more part is the face alone;
+ *  - a part with a number gets the big number;
+ *  - face and picture take turns: never two parts in a row without the speaker (full screen, or
+ *    the lower half of a split screen), also before a big number;
+ *  - SPLITS split screens when the script has the parts for it;
+ *  - a related VIDEO first. Without one: a split screen with a moving photo, or else a small
+ *    animated card over the face (corner, lower or tick list; never a plain full-screen card);
+ *  - at most MAX_POINT_CARDS point cards, and never the same designed scene twice in a row.
+ * The rhythm is decided as if every video were found, so a missing clip changes only its own part.
+ */
+export function planScenes(beats: Beat[], kit: StyleKitName, options: PlanOptions = {}): Scene[] {
+  const videoMissing = options.videoMissing ?? (() => false);
+  const hasPhoto = options.hasPhoto ?? (() => false);
+  const seed = options.seed ?? 0;
   const allowed = KIT_SCENES[kit];
+  let previous: SceneType | null = null;
+  let lastFootage: SceneType | null = null;
+  let cards = 0;
+  let splits = 0;
+  let bars = 0;
+  // One name card and one timeline per video.
+  let named = false;
+  let timelined = false;
+  const wantsList = (beat: Beat) => (!named && Boolean(beat.names?.length)) || (!timelined && (beat.timeline?.length ?? 0) >= 2);
+
+  const choose = (beat: Beat, i: number): SceneType => {
+    if (i === 0) return "full_face";
+    const can = (t: SceneType | undefined): t is SceneType =>
+      t !== undefined && t !== previous && allowed.includes(t) && hasBroll(t, beat.broll) && (!NEEDS_TEXT.includes(t) || Boolean(beat.text?.trim()));
+    if (beat.role === "cta") return allowed.includes("end_card") ? "end_card" : "full_face";
+    if (beat.role === "stat" && can("stat")) return "stat";
+
+    const overlay = [OVERLAY_FOR_ROLE[beat.role], cards < MAX_POINT_CARDS ? ("face_card" as const) : undefined].find(can);
+    const design = [DESIGN_FOR_ROLE[beat.role]].find(can);
+    const order: SceneType[] = beat.role === "story" ? ["broll_circle", "split"] : ["split", "broll_circle"];
+    const choices = beat.broll?.trim() ? order.filter((t) => allowed.includes(t) && t !== previous && (t !== "split" || splits < SPLITS.max)) : [];
+    const footage = choices.find((t) => t !== lastFootage) ?? choices[0];
+
+    const split = choices.includes("split") ? ("split" as const) : undefined;
+    // The wanted split screens come first: a split shows the speaker too, so it fits anywhere.
+    // (A run with mostly "point" parts once ended with no split and no footage at all.)
+    if (split && splits < SPLITS.min) return split;
+    // People named, or the story so far: their card over the face.
+    if (wantsList(beat) && allowed.includes("side_card")) return "side_card";
+    // Then a line about progress gets its bar (a card over the face).
+    if (beat.progress && bars < MAX_PROGRESS_CARDS && allowed.includes("side_card") && previous !== "side_card") return "side_card";
+    const hiddenBefore = previous !== null && !FACE_SCENES.includes(previous) && previous !== "split";
+    if (hiddenBefore || beats[i + 1]?.role === "stat") return overlay ?? split ?? "full_face";
+    if (previous === "full_face" && CARD_ROLES.includes(beat.role) && overlay) return overlay;
+    const picture = design ?? footage;
+    // No picture for this part: its own card when it has one, else the small card (never two running).
+    return picture ?? overlay ?? (previous === "side_card" ? "full_face" : "side_card");
+  };
+
+  const labelsOf = (beat: Beat) => (beat.broll ?? "").split("|").map((p) => p.trim()).filter(Boolean);
+  let withPhoto = 0;
+  let without = 0;
+  /** The card of a part: with a photo it is the corner or lower card; without, those or the tick list. */
+  const sideCard = (labels: string[]): Pick<Scene, "type" | "card" | "photo"> => {
+    const photo = labels.find(hasPhoto);
+    const style = photo
+      ? (["corner", "lower"] as const)[(seed + withPhoto++) % 2]!
+      : (["list", "corner", "lower"] as const)[(seed + without++) % 3]!;
+    return { type: "side_card", card: style, ...(photo && style !== "list" ? { photo } : {}) };
+  };
+
+  const planned = beats.map((beat, i) => {
+    const wanted = choose(beat, i);
+    if (wanted === "split") splits++;
+    if (BROLL_SCENES.includes(wanted)) lastFootage = wanted;
+    if (wanted === "face_card") cards++;
+    previous = wanted;
+
+    const labels = labelsOf(beat);
+    let shown: Pick<Scene, "type" | "card" | "photo" | "percent" | "items"> = { type: wanted };
+    if (BROLL_SCENES.includes(wanted)) {
+      const needed = wanted === "before_after" ? labels.slice(0, 2) : labels.slice(0, 1);
+      // No video: a split screen can hold a photo; anything else becomes a card over the face.
+      if (needed.some(videoMissing) && !(wanted === "split" && hasPhoto(needed[0]!))) shown = sideCard(labels);
+    } else if (wanted === "side_card" && !named && beat.names?.length) {
+      named = true;
+      shown = { type: "side_card", card: "names", items: beat.names.slice(0, 3) };
+    } else if (wanted === "side_card" && !timelined && (beat.timeline?.length ?? 0) >= 2) {
+      timelined = true;
+      shown = { type: "side_card", card: "timeline", items: beat.timeline!.slice(0, 4) };
+    } else if (wanted === "side_card" && beat.progress && bars < MAX_PROGRESS_CARDS) {
+      bars++;
+      shown = { type: "side_card", card: "progress", ...(beat.progress.percent !== null ? { percent: beat.progress.percent } : {}) };
+    } else if (wanted === "side_card") {
+      shown = sideCard(labels);
+    }
+    return { beat, ...shown };
+  });
+
+  // At least one more part where the speaker is alone on screen.
+  const alone = planned.filter((p, i) => i > 0 && p.type === "full_face").length;
+  if (alone < CLEAN_FACE_SHOTS) {
+    // Only in a video with more than two cards (a point card gives way first): short videos keep theirs.
+    const spares = planned.filter((p, i) => i > 0 && (p.type === "side_card" || p.type === "face_card"));
+    const special = ["progress", "names", "timeline"];
+    const spare = spares.findLast((p) => p.type === "face_card") ?? spares.findLast((p) => !special.includes(p.card ?? ""));
+    if (spares.length > 2 && spare) Object.assign(spare, { type: "full_face", card: undefined, photo: undefined });
+  }
+
+  return capLong(finish());
+
+  function finish(): Scene[] {
   let faceShots = 0;
-  return beats.map((beat) => {
-    const type =
-      SCENES_FOR_ROLE[beat.role].find(
-        (t) => allowed.includes(t) && hasBroll(t, beat.broll) && (!NEEDS_TEXT.includes(t) || Boolean(beat.text?.trim())),
-      ) ?? "full_face";
+  let splitShots = 0;
+  let lastLook: SplitLook | undefined;
+  const looks: readonly SplitLook[] = kit === "trust" ? CALM_LOOKS : SPLIT_LOOKS;
+  /** A card is optional: the director decides; without one, every other split of the video. */
+  const splitLook = (beat: Beat): SplitLook | undefined => {
+    const turn = seed + splitShots++;
+    if (!beat.text?.trim() || beat.look === "none" || (beat.look === undefined && turn % 2 !== 0)) return undefined;
+    let look = beat.look && looks.includes(beat.look) ? beat.look : looks[turn % looks.length]!;
+    // Never the same look twice running.
+    if (look === lastLook) look = looks[(looks.indexOf(look) + 1) % looks.length]!;
+    lastLook = look;
+    return look;
+  };
+  return planned.map(({ beat, type, card, photo, percent, items }) => {
+    const look = type === "split" ? splitLook(beat) : undefined;
     const face = type === "full_face" || type === "face_card";
     const punch_in = face && KIT_PUNCH_IN[kit] && faceShots++ % 2 === 1;
     return {
       type,
       start_s: beat.start_s,
       end_s: beat.end_s,
-      ...(beat.text ? { text: beat.text } : {}),
+      // A number that became a point card ("4|ghante") reads as words there.
+      ...(beat.text ? { text: type === "face_card" ? beat.text.split("|").join(" ") : beat.text } : {}),
       ...(beat.broll ? { broll: beat.broll } : {}),
+      ...(card ? { card } : {}),
+      ...(photo ? { photo } : {}),
+      ...(percent !== undefined ? { percent } : {}),
+      ...(items ? { items } : {}),
+      ...(look ? { look } : {}),
       punch_in,
     };
+  });
+  }
+}
+
+/** The longest a scene stays before the speaker comes back (seconds). */
+export const MAX_SCENE_S: Partial<Record<SceneType, number>> = { stat: 3.6, split: 6, broll_circle: 6, before_after: 6 };
+const MIN_REST_S = 1.5;
+
+/**
+ * A number or a clip that would stay far past its own sentence ("3 guests" sat there while the
+ * story moved on) hands the rest of its part back to the speaker.
+ */
+function capLong(scenes: Scene[]): Scene[] {
+  return scenes.flatMap((scene) => {
+    const max = MAX_SCENE_S[scene.type];
+    if (!max || scene.end_s - scene.start_s < max + MIN_REST_S) return [scene];
+    const cut = Math.round((scene.start_s + max) * 1000) / 1000;
+    return [{ ...scene, end_s: cut }, { type: "full_face" as const, start_s: cut, end_s: scene.end_s, punch_in: false }];
   });
 }
 
@@ -276,4 +490,33 @@ export const VIDEO_LAYOUTS: Record<"talking" | "story", VideoLayout> = {
 
 export function layoutForFormat(format: string | null | undefined): VideoLayout {
   return format === "story" ? VIDEO_LAYOUTS.story : VIDEO_LAYOUTS.talking;
+}
+
+// ---------------------------------------------------------------------------
+// Small on-screen text rules (2 Dec 2026, from the first real-looking edit). Pure, so tested.
+// ---------------------------------------------------------------------------
+
+/** The big hook text stays on screen this long, then the name tag takes its place. */
+export const HEADLINE_S = 2.4;
+const HEADLINE_MAX_WORDS = 7;
+
+/** A long hook is cut for the big text (it covered the speaker's face); captions say the rest. */
+export function headlineText(hook: string): string {
+  const words = hook.trim().split(/\s+/);
+  return words.length <= HEADLINE_MAX_WORDS ? words.join(" ") : `${words.slice(0, HEADLINE_MAX_WORDS).join(" ")}…`;
+}
+
+/**
+ * The big number of a stat scene while it counts up (progress 0 to 1). Only counts of things
+ * count up: a year ("2007") showed 1625, then 1911, so years appear as they are.
+ */
+export function statShown(value: string, progress: number): string {
+  const m = value.match(/^(\d+)(.*)$/);
+  if (!m || /^(19|20)\d{2}$/.test(m[1]!)) return value;
+  return `${Math.round(Number(m[1]) * Math.min(1, Math.max(0, progress)))}${m[2]}`;
+}
+
+/** How far the spoken word grows: long words grow less, or they run into the next word. */
+export function popScale(base: number, letters: number): number {
+  return 1 + (base - 1) * Math.min(1, 4 / Math.max(1, letters));
 }

@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { Activity, LayoutDashboard, Settings, Users } from "lucide-react";
+import { Activity, Film, LayoutDashboard, ListChecks, Settings, Users } from "lucide-react";
 import { ADMIN_NAV } from "@/lib/admin-sections";
 
 const icons = {
   "/admin": LayoutDashboard,
   "/admin/clients": Users,
+  "/admin/qa": ListChecks,
+  "/admin/videos": Film,
   "/admin/jobs": Activity,
   "/admin/settings": Settings,
 } as const;

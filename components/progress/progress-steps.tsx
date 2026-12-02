@@ -10,7 +10,7 @@ const TONE = {
   failed: { bar: "bg-destructive", text: "text-destructive" },
 } as const;
 
-const percent = (p: Progress) => Math.round(((p.state === "done" ? p.steps.length : p.current + 0.5) / p.steps.length) * 100);
+const percent = (p: Progress) => p.percent ?? Math.round(((p.state === "done" ? p.steps.length : p.current + 0.5) / p.steps.length) * 100);
 
 function Icon({ state, className = "size-4" }: { state: Progress["state"]; className?: string }) {
   if (state === "running") return <Loader2 className={`${className} animate-spin`} aria-hidden />;

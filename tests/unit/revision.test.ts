@@ -1,0 +1,149 @@
+// QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
+import { describe, expect, it, vi } from "vitest";
+import { proposeRevision, startRevision, NOT_IN_QUEUE, NO_PLAN } from "@/lib/qa/revision";
+import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
+import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
+import { humanReviewReasons } from "@/lib/qa/visual-checks";
+
+const plan: ScenePlan = {
+  scenes: [
+    { type: "full_face", start_s: 0, end_s: 3, punch_in: false },
+    { type: "split", start_s: 3, end_s: 6, broll: "air mattress", look: "banner", text: "Flat mein", punch_in: false },
+    { type: "broll_circle", start_s: 6, end_s: 9, broll: "hotel lobby", punch_in: false },
+    { type: "end_card", start_s: 9, end_s: 11, punch_in: false },
+  ],
+  clips: { "air mattress": "pexels:1", "hotel lobby": "pixabay:2" },
+  photos: {},
+};
+
+describe("applying changes to the saved plan", () => {
+  it("changes only the named scene and never brings the disliked clip back", () => {
+    const { plan: next, avoid } = applyChanges(plan, [{ scene: 2, action: "new_clip", search: "inflatable mattress", text: "" }]);
+    expect(next.scenes[1]).toMatchObject({ type: "split", broll: "inflatable mattress" });
+    expect(next.scenes[2]).toEqual(plan.scenes[2]);
+    expect(next.clips).toEqual({ "hotel lobby": "pixabay:2" });
+    expect(avoid).toEqual(["pexels:1"]);
+    expect(plan.clips["air mattress"]).toBe("pexels:1"); // the saved plan itself is untouched
+  });
+
+  it("can show a photo, a card, only the speaker, or just remove the words", () => {
+    expect(applyChanges(plan, [{ scene: 3, action: "photo", search: "", text: "" }]).plan.scenes[2]).toMatchObject({ type: "split", still: true, broll: "hotel lobby" });
+    expect(applyChanges(plan, [{ scene: 3, action: "card", search: "", text: "Hotels full" }]).plan.scenes[2]).toMatchObject({ type: "side_card", text: "Hotels full" });
+    const face = applyChanges(plan, [{ scene: 3, action: "face", search: "", text: "" }]).plan.scenes[2]!;
+    expect(face.type).toBe("full_face");
+    expect(face.broll).toBeUndefined();
+    expect(applyChanges(plan, [{ scene: 2, action: "remove_card", search: "", text: "" }]).plan.scenes[1]!.look).toBeUndefined();
+  });
+
+  it("never replaces the opening or the closing card", () => {
+    const { plan: next } = applyChanges(plan, [
+      { scene: 1, action: "new_clip", search: "x", text: "" },
+      { scene: 4, action: "face", search: "", text: "" },
+    ]);
+    expect(next.scenes.map((s) => s.type)).toEqual(["full_face", "split", "broll_circle", "end_card"]);
+  });
+
+  it("describes a scene in plain words", () => {
+    expect(describeScene(plan.scenes[1]!)).toBe('Split screen: video of "air mattress" with a banner card');
+  });
+});
+
+const manifest = {
+  version: 1,
+  raw_duration_s: 11,
+  format: "story",
+  caption_style: "big_words",
+  captions: [{ start_s: 3, end_s: 6, scale: 1, lines: [[{ text: "air", start_s: 3.2, end_s: 3.5, source: "matched", stt_indexes: [0] }]] }],
+  broll: [],
+  protected: null,
+  music: null,
+  ai_label: false,
+  watermark: false,
+  not_applied: [],
+  scene_plan: plan,
+};
+const videoId = "20000000-0000-4000-8000-000000000002";
+const context = (status = "team_review", edit_manifest: unknown = manifest) => ({
+  video: { id: videoId, brand_id: "b", post_id: "p", status, raw_path: `raw/10000000-0000-4000-8000-000000000001/${videoId}.mp4`, ai_label: false, watermark: false, edit_manifest },
+  script: { id: "s", display_text: "Hi there friends", edit_plan: { broll_moments: [], emphasis_words: [], beats: [] }, hook: "Hi", cta: "Bye", broll_keywords: [] },
+  post: { id: "p", status: "team_review", format: "story" },
+  brand: { name: "Cafe", niche: "coach" },
+});
+const store = (ctx = context()) => ({ getGateContext: vi.fn(async () => ctx), moveVideo: vi.fn(async () => true), setPostStatus: vi.fn(async () => {}) }) as never as Parameters<typeof startRevision>[1]["store"];
+
+describe("the re-edit flow", () => {
+  it("asks the AI with each scene's words, and a pick next to a scene beats it", async () => {
+    const run = vi.fn(async () => ({ changes: [{ scene: 2, action: "new_clip", search: "mattress", text: "" }, { scene: 3, action: "face", search: "", text: "" }], summary: "Scene 2 aur 3", cannot: "" }));
+    const proposal = await proposeRevision({ videoId, comment: "mattress ghalat hai", picked: [{ scene: 3, action: "photo", search: "", text: "" }] }, { store: store(), run: run as never });
+    expect(run).toHaveBeenCalledWith("revision_notes", expect.objectContaining({ input: expect.objectContaining({ comment: "mattress ghalat hai" }) }));
+    expect((run.mock.calls[0] as unknown as [string, { input: { scenes: { said: string }[] } }])[1].input.scenes[1]!.said).toBe("air");
+    expect(proposal.changes.map((c) => [c.scene, c.action])).toEqual([[2, "new_clip"], [3, "photo"]]);
+  });
+
+  it("does not promise to replace the opening or the closing card", async () => {
+    const run = vi.fn(async () => ({ changes: [{ scene: 2, action: "face", search: "", text: "" }, { scene: 4, action: "face", search: "", text: "" }], summary: "", cannot: "" }));
+    const proposal = await proposeRevision({ videoId, comment: "aakhri card hatao", picked: [] }, { store: store(), run: run as never });
+    expect(proposal.changes.map((c) => c.scene)).toEqual([2]);
+    expect(proposal.cannot).toContain("Scene 4");
+  });
+
+  it("refuses a video that left the queue or has no scene list", async () => {
+    const run = vi.fn();
+    await expect(proposeRevision({ videoId, comment: "x", picked: [] }, { store: store(context("ready")), run })).rejects.toThrow(NOT_IN_QUEUE);
+    await expect(proposeRevision({ videoId, comment: "x", picked: [] }, { store: store(context("team_review", null)), run })).rejects.toThrow(NO_PLAN);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("starts an edit of the same video with the changed plan, and goes back to the queue if it cannot start", async () => {
+    const changes = [{ scene: 2, action: "new_clip" as const, search: "inflatable mattress", text: "" }];
+    const s = store();
+    const start = vi.fn(async () => {});
+    const result = await startRevision({ videoId, changes, comment: "ghalat", summary: "Scene 2", admin: "a@b.c" }, { store: s, start });
+    expect(result.revision).toBe(1);
+    expect(s.moveVideo).toHaveBeenCalledWith(videoId, "rendered", ["team_review"], null);
+    const [job, key] = start.mock.calls[0] as unknown as [{ savedPlan: ScenePlan; revision: number; avoidBrollClips: string[]; rawPath: string; sceneRenderer: string }, string];
+    expect(key).toBe(`edit-${videoId}-rev1`);
+    expect(job).toMatchObject({ revision: 1, sceneRenderer: "remotion", avoidBrollClips: ["pexels:1"] });
+    expect(job.savedPlan.scenes[1]!.broll).toBe("inflatable mattress");
+    expect(job.rawPath).toContain(videoId);
+
+    const failing = store();
+    await expect(
+      startRevision({ videoId, changes, comment: "", summary: "", admin: "a@b.c" }, { store: failing, start: async () => { throw new Error("no worker"); } }),
+    ).rejects.toThrow(/could not be started/);
+    expect(failing.moveVideo).toHaveBeenLastCalledWith(videoId, "team_review", ["rendered"], expect.any(String));
+  });
+
+  it("re-edits for music and volume alone, without asking the AI", async () => {
+    const form = new FormData();
+    form.set("video_id", videoId);
+    form.set("music", "calm-one.mp3");
+    form.set("music_level", "soft");
+    const input = previewFromForm(form)!;
+    expect(input).toMatchObject({ music: "calm-one.mp3", level: "soft" });
+    const run = vi.fn();
+    const proposal = await proposeRevision(input, { store: store(), run });
+    expect(run).not.toHaveBeenCalled();
+    expect(proposal).toMatchObject({ changes: [], music: "calm-one.mp3", level: "soft" });
+
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", music: "calm-one.mp3", level: "soft" }, { store: store(), start });
+    expect((start.mock.calls[0] as unknown as [unknown])[0]).toMatchObject({ musicName: "calm-one.mp3", musicGainDb: -21 });
+  });
+
+  it("sends a re-edited video back to the team", () => {
+    expect(humanReviewReasons({ priorPosts: 99, realism: 10, managed: false, teamReviewsEveryVideo: false, sampled: false, autoFixed: false, revised: true })).toEqual(["revised"]);
+  });
+
+  it("reads the forms and refuses a broken change list", () => {
+    const form = new FormData();
+    form.set("video_id", videoId);
+    form.set("comment", "scene 2");
+    form.set("action_2", "new_clip");
+    form.set("search_2", "mattress");
+    form.set("action_3", "nonsense");
+    expect(previewFromForm(form)).toEqual({ videoId, comment: "scene 2", picked: [{ scene: 2, action: "new_clip", search: "mattress", text: "" }] });
+    form.set("changes", "not json");
+    expect(startFromForm(form)).toBeNull();
+  });
+});

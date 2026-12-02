@@ -3,7 +3,9 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { HumanReviewRow, HumanReviewStore, ReviewOutcome } from "@/lib/qa/human-review";
 import { createVideoFiles } from "@/lib/video-store";
-import { isLocalDemoMode } from "@/lib/config";
+import { isAiLabelOn, isLocalDemoMode } from "@/lib/config";
+import { editManifestSchema } from "@/lib/qa/edit-manifest";
+import { sceneRows, type SceneRow } from "@/lib/qa/revision";
 
 // p5-b3: the Supabase side of Admin → QA queue. SECRET key: call only after requireAdmin().
 // Columns are always named (never select *).
@@ -73,6 +75,8 @@ export type QueueItem = {
   /** A 10-minute signed link to the final edit (else the raw render), made on the server. */
   playUrl: string | null;
   playsRaw: boolean;
+  /** The scenes of a scenes video, for the re-edit panel; null for a plain edit. */
+  scenes?: SceneRow[] | null;
 };
 
 /** How long a queue player link works. */
@@ -86,14 +90,14 @@ export async function listQueue(): Promise<QueueItem[]> {
   const { data, error } = await db
     .from("videos")
     .select(
-      "id, brand_id, post_id, script_id, attempt, error, final_path, raw_path, watermark, ai_label, created_at, post:posts(title, status, status_reason, human_reviews(decision, reason, note, admin, created_at)), brand:brands(name)",
+      "id, brand_id, post_id, script_id, attempt, error, final_path, raw_path, watermark, ai_label, created_at, edit_manifest, post:posts(title, status, status_reason, human_reviews(decision, reason, note, admin, created_at)), brand:brands(name)",
     )
     .eq("kind", "post")
     .eq("status", "team_review")
     .order("created_at", { ascending: true })
     .limit(QUEUE_LIMIT);
   if (error) fail("list queue", error);
-  const videos = (data ?? []) as unknown as Omit<QueueItem, "reports" | "playUrl" | "playsRaw">[];
+  const videos = (data ?? []) as unknown as (Omit<QueueItem, "reports" | "playUrl" | "playsRaw" | "scenes"> & { edit_manifest: unknown })[];
   if (videos.length === 0) return [];
 
   const videoIds = videos.map((v) => v.id);
@@ -128,7 +132,32 @@ export async function listQueue(): Promise<QueueItem[]> {
       const reports = rows
         .filter((r) => r.video_id === video.id || (r.video_id === null && r.script_id === video.script_id))
         .sort((a, b) => a.created_at.localeCompare(b.created_at));
-      return { ...video, reports, playUrl, playsRaw: !video.final_path && Boolean(video.raw_path) };
+      const { edit_manifest, ...row } = video;
+      const manifest = editManifestSchema.safeParse(edit_manifest);
+      const plan = manifest.success ? manifest.data.scene_plan : null;
+      return {
+        ...row,
+        ai_label: video.ai_label && isAiLabelOn(),
+        reports,
+        playUrl,
+        playsRaw: !video.final_path && Boolean(video.raw_path),
+        scenes: plan ? sceneRows(plan) : null,
+      };
     }),
   );
+}
+
+/** Post videos being edited or checked right now (call after requireAdmin). */
+export async function listBeingMade(): Promise<{ id: string; brand_id: string; kind: string; status: string; title: string }[]> {
+  if (isLocalDemoMode()) return [];
+  const { data, error } = await createAdminClient()
+    .from("videos")
+    .select("id, brand_id, kind, status, post:posts(title), brand:brands(name)")
+    .eq("kind", "post")
+    .in("status", ["rendered", "audio_qa", "editing", "final_qa"])
+    .order("created_at", { ascending: true })
+    .limit(10);
+  if (error) fail("list videos being made", error);
+  type Row = { id: string; brand_id: string; kind: string; status: string; post: { title: string } | null; brand: { name: string } | null };
+  return ((data ?? []) as unknown as Row[]).map(({ post, brand, ...video }) => ({ ...video, title: `${post?.title ?? "Video"} · ${brand?.name ?? "Unknown client"}` }));
 }

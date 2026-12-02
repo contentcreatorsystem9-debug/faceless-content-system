@@ -66,14 +66,14 @@ describe("scenes: the script says when, the kit says which", () => {
   });
 
   it("calm kits never use the circle: a story moment becomes a split screen", () => {
-    expect(types("energetic")[1]).toBe("broll_circle");
+    expect(types("energetic")[1]).toBe("split"); // the wanted split screens come first
     expect(types("professional")[1]).toBe("split");
     expect(types("trust")[1]).toBe("split");
   });
 
-  it("premium has no point cards; a scene that needs b-roll or text without it falls back to the face", () => {
-    expect(types("premium")[2]).toBe("full_face");
-    expect(types("energetic")[3]).toBe("full_face"); // an example with no b-roll
+  it("premium has no point cards; a scene that needs b-roll or text without it never shows it", () => {
+    expect(types("premium")[2]).toBe("side_card"); // no point cards there: a small card over the face
+    expect(types("energetic")[3]).toBe("side_card"); // an example with no b-roll: a card over the face
     expect(planScenes([{ role: "stat", start_s: 0, end_s: 1 }], "trust")[0].type).toBe("full_face"); // a stat with no text
   });
 
@@ -86,10 +86,10 @@ describe("scenes: the script says when, the kit says which", () => {
     }
   });
 
-  it("punch-in zoom on every other face shot, only in kits that use it", () => {
+  it("the speaker is never zoomed, in any kit", () => {
     expect(planScenes(beats, "trust").some((s) => s.punch_in)).toBe(false);
     const faces = planScenes(beats, "professional").filter((s) => s.type === "full_face" || s.type === "face_card");
-    expect(faces.map((s) => s.punch_in)).toEqual(faces.map((_, i) => i % 2 === 1));
+    expect(faces.some((s) => s.punch_in)).toBe(false);
   });
 });
 

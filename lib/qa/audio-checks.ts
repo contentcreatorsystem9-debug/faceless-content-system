@@ -20,12 +20,19 @@
 import { applyDictionary, type PronunciationEntry } from "@/lib/pronunciation/dictionary";
 import { normaliseForSpeech } from "@/lib/pronunciation/normalise";
 import { AUDIO_QA } from "@/lib/qa/config";
+import { foldArabicLetters, sameUrduWord } from "@/lib/qa/script-letters";
 import type { QaIssue } from "@/lib/qa/script-checks";
 
 export type HeardWord = { text: string; start_s: number; end_s: number };
 export type AlignOp = { op: "same" | "sub" | "del" | "ins"; ref: number | null; hyp: number | null };
 export type KeyTermKind = "brand" | "person" | "offer" | "cta" | "dictionary";
-export type KeyTerm = { written: string; kind: KeyTermKind; sayAs: string | null };
+export type KeyTerm = {
+  written: string;
+  kind: KeyTermKind;
+  sayAs: string | null;
+  /** The same term in the transcript's letters (Urdu or Hindi); messages and fixes keep `written`. */
+  heardAs?: string;
+};
 export type TermMismatch = { term: KeyTerm; expected: string; heard: string; at_seconds: number | null };
 export type TimeRange = { start_s: number; end_s: number };
 export type Astats = { peakDb: number | null; peakCount: number | null };
@@ -37,6 +44,7 @@ export function speechTokens(text: string): string[] {
   return normaliseForSpeech(text)
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
+    .replace(/\p{Script=Arabic}+/gu, (run) => foldArabicLetters(run))
     .toLowerCase()
     .replace(/['’]/g, "")
     .split(/[^\p{L}\p{N}]+/u)
@@ -50,7 +58,7 @@ export function alignTokens(ref: string[], hyp: string[]): AlignOp[] {
   const cost = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
-      const diagonal = cost[i - 1][j - 1] + (ref[i - 1] === hyp[j - 1] ? 0 : 1);
+      const diagonal = cost[i - 1][j - 1] + (sameUrduWord(ref[i - 1]!, hyp[j - 1]!) ? 0 : 1);
       cost[i][j] = Math.min(diagonal, cost[i - 1][j] + 1, cost[i][j - 1] + 1);
     }
   }
@@ -58,7 +66,7 @@ export function alignTokens(ref: string[], hyp: string[]): AlignOp[] {
   let i = n;
   let j = m;
   while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && ref[i - 1] === hyp[j - 1] && cost[i][j] === cost[i - 1][j - 1]) {
+    if (i > 0 && j > 0 && sameUrduWord(ref[i - 1]!, hyp[j - 1]!) && cost[i][j] === cost[i - 1][j - 1]) {
       ops.push({ op: "same", ref: --i, hyp: --j });
     } else if (i > 0 && j > 0 && cost[i][j] === cost[i - 1][j - 1] + 1) {
       ops.push({ op: "sub", ref: --i, hyp: --j });
@@ -160,8 +168,8 @@ export function compareTranscript(input: { reference: string; heard: HeardWord[]
   const reported = new Set<string>();
 
   for (const term of input.terms) {
-    const want = speechTokens(term.written);
-    const accepted = new Set([want.join(""), ...(term.sayAs ? [speechTokens(term.sayAs).join("")] : [])]);
+    const want = speechTokens(term.heardAs ?? term.written);
+    const accepted = new Set([want.join(""), ...(term.sayAs && !term.heardAs ? [speechTokens(term.sayAs).join("")] : [])]);
     for (const [first, last] of occurrences(ref, want)) {
       const k1 = ops.findIndex((o) => o.ref === first);
       const k2 = ops.findIndex((o) => o.ref === last);

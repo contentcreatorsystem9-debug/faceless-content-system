@@ -1,4 +1,5 @@
 import { PlainError } from "@/lib/plain-error";
+import { nativeScriptOf } from "@/lib/qa/script-letters";
 import type { Transcript } from "@/lib/stt";
 
 // Captions (Phase 4, docs/EDITOR-NOTES.md). Rule from PROMPTS.md: the TEXT
@@ -118,9 +119,10 @@ export type CaptionWord = {
    * matched = same word; substituted = heard differently (a misheard name);
    * merged = one display word heard as several ("WhatsApp" → "whats app");
    * split = several display words heard as one ("can not" → "cannot");
-   * interpolated = not heard at all, timed between its neighbours.
+   * interpolated = not heard at all, timed between its neighbours;
+   * shared = heard in another alphabet with a different word count, time shared out by length.
    */
-  source: "matched" | "substituted" | "merged" | "split" | "interpolated";
+  source: "matched" | "substituted" | "merged" | "split" | "interpolated" | "shared";
   /** Which transcript words gave the timing (indexes into transcript.words). */
   stt_indexes: number[];
 };
@@ -181,6 +183,53 @@ function displayTokens(text: string): string[] {
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/**
+ * Times for caption words that cannot be matched by spelling (another alphabet): both texts are
+ * the same speech in the same order. Equal word counts pair one to one; otherwise each caption
+ * word takes the same share of the spoken letters as it has of the written ones.
+ */
+function shareTimes(texts: string[], stt: { index: number; norm: string; start_s: number; end_s: number }[]): CaptionWord[] {
+  const word = (text: string, start_s: number, end_s: number, source: CaptionWord["source"], stt_indexes: number[]): CaptionWord => ({
+    text, start_s: round3(start_s), end_s: round3(Math.max(start_s, end_s)), source, stt_indexes,
+  });
+  if (texts.length === stt.length) {
+    return texts.map((text, i) => word(text, stt[i]!.start_s, stt[i]!.end_s, "substituted", [stt[i]!.index]));
+  }
+
+  const edges = (lengths: number[]) => {
+    const total = lengths.reduce((a, b) => a + b, 0);
+    let sum = 0;
+    return [0, ...lengths.map((length) => (sum += length) / total)];
+  };
+  const written = edges(texts.map((t) => Math.max(normalizeToken(t).length, 1)));
+  const spoken = edges(stt.map((w) => Math.max(w.norm.length, 1)));
+  const EPS = 1e-9;
+  /** The spoken word holding this share of the text, and the time inside it. */
+  const at = (share: number, side: "start" | "end") => {
+    let j = 0;
+    while (j < stt.length - 1 && (side === "start" ? share >= spoken[j + 1]! - EPS : share > spoken[j + 1]! + EPS)) j++;
+    const inside = Math.min(1, Math.max(0, (share - spoken[j]!) / (spoken[j + 1]! - spoken[j]!)));
+    return { j, time: stt[j]!.start_s + (stt[j]!.end_s - stt[j]!.start_s) * inside };
+  };
+  return texts.map((text, i) => {
+    const from = at(written[i]!, "start");
+    const to = at(written[i + 1]!, "end");
+    return word(text, from.time, to.time, "shared", stt.slice(from.j, to.j + 1).map((w) => w.index));
+  });
+}
+
+/** No word starts before the one before it ends (two caption pages would be drawn on top of each other). */
+function inOrder(words: CaptionWord[]): CaptionWord[] {
+  let from = 0;
+  return words.map((word) => {
+    const start_s = Math.max(word.start_s, from);
+    const end_s = Math.max(word.end_s, start_s);
+    from = end_s;
+    // A moved start is our own estimate, so Gate 4 must not compare it with the heard time.
+    return start_s === word.start_s ? { ...word, end_s } : { ...word, start_s, end_s, source: "shared" };
+  });
+}
+
 type Step =
   | { op: "pair"; i: number; j: number; same: boolean }
   | { op: "merge"; i: number; j: number; k: number } // display i ← stt j-k+1..j
@@ -201,6 +250,13 @@ export function alignWords(displayText: string, transcript: Transcript): Caption
     .map((w, index) => ({ ...w, index, norm: normalizeToken(w.text) }))
     .sort((a, b) => a.start_s - b.start_s || a.index - b.index);
   const texts = displayTokens(displayText);
+  // Roman captions over Urdu / Hindi speech-to-text: no word can match, so the times are shared
+  // out in order (each caption word takes its share of the spoken words).
+  // By the order speech-to-text wrote them (the spoken order), not by start time: Whisper gave two
+  // neighbouring words overlapping times, and sorting swapped them.
+  if (nativeScriptOf(stt.map((w) => w.text).join(" ")) && !nativeScriptOf(displayText)) {
+    return inOrder(shareTimes(texts, [...stt].sort((a, b) => a.index - b.index)));
+  }
   const disp = texts.map(normalizeToken);
   const n = disp.length;
   const m = stt.length;

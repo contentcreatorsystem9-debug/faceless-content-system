@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { QaReviewForm } from "@/components/admin/qa-review-form";
 import { ReviewHistory } from "@/components/admin/review-history";
+import { RevisionPanel, type Track } from "@/components/admin/revision-panel";
+import { StableVideo } from "@/components/admin/stable-video";
+import type { RevisionState } from "@/lib/qa/revision-form";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ActionState } from "@/lib/plain-error";
 import { gateLabel } from "@/lib/qa/gates";
@@ -12,9 +15,15 @@ import type { QueueItem, QueueReport } from "@/lib/qa/queue-store";
 export function QueueItemView({
   item,
   action,
+  preview,
+  start,
+  tracks,
 }: {
+  tracks?: Track[];
   item: QueueItem;
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
+  preview?: (prev: RevisionState, formData: FormData) => Promise<RevisionState>;
+  start?: (prev: RevisionState, formData: FormData) => Promise<RevisionState>;
 }) {
   return (
     <Card>
@@ -44,7 +53,7 @@ export function QueueItemView({
 
         {item.playUrl ? (
           <div className="space-y-1">
-            <video src={item.playUrl} controls playsInline preload="metadata" className="mx-auto max-h-[70vh] w-full max-w-xs rounded-md bg-black" />
+            <StableVideo fileKey={item.final_path ?? item.raw_path ?? item.id} id={`video-${item.id}`} src={item.playUrl} controls playsInline preload="metadata" className="mx-auto max-h-[70vh] w-full max-w-xs rounded-md bg-black" />
             {item.playsRaw && <p className="text-muted-foreground text-xs">This is the raw render: the video has no finished edit yet.</p>}
           </div>
         ) : (
@@ -63,6 +72,8 @@ export function QueueItemView({
             </ul>
           )}
         </section>
+
+        {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} /> : null}
 
         <QaReviewForm videoId={item.id} canApprove={Boolean(item.final_path)} action={action} />
       </CardContent>

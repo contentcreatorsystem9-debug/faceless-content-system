@@ -16,6 +16,7 @@ import {
   parseSilenceRanges,
   referenceText,
   type Astats,
+  type KeyTerm,
   type KeyTermKind,
   type TermMismatch,
   type TimeRange,
@@ -24,6 +25,7 @@ import { AUDIO_QA } from "@/lib/qa/config";
 import type { PipelineStore } from "@/lib/qa/pipeline-types";
 import type { QaIssue } from "@/lib/qa/script-checks";
 import type { RunTask } from "@/lib/qa/script-pipeline";
+import { nativeScriptOf } from "@/lib/qa/script-letters";
 import type { RenderStart } from "@/lib/render";
 import { countWords } from "@/lib/scripts";
 import { getSttProvider, transcriptSchema, type SttLanguage, type SttProvider, type Transcript } from "@/lib/stt";
@@ -109,6 +111,31 @@ const heardAs = (m: TermMismatch) =>
 
 type Judged = { mismatch: TermMismatch; verdict: "same_sound" | "mispronounced"; respelling: string };
 
+/**
+ * Roman Urdu and Hinglish scripts are in Latin letters while speech-to-text answers in Urdu or
+ * Hindi letters: write the script (and the key terms) in the transcript's letters before
+ * comparing. Text only: the converter never hears the audio, so it cannot hide a bad word.
+ * A wrong-sized answer throws, so the task retries and then hands the video to the team.
+ */
+export async function inHeardLetters(
+  input: { reference: string; heard: string; terms: KeyTerm[] },
+  brand: Parameters<RunTask>[1]["brand"],
+  run: RunTask,
+): Promise<{ reference: string; terms: KeyTerm[] }> {
+  const letters = nativeScriptOf(input.heard);
+  if (!letters || nativeScriptOf(input.reference)) return { reference: input.reference, terms: input.terms };
+  const words = input.reference.split(/\s+/).filter(Boolean);
+  const items = [...words, ...input.terms.map((term) => term.sayAs ?? term.written)];
+  const answer = await run("native_script", { brand, input: { script: letters, items } });
+  if (answer.items.length !== items.length) {
+    throw new PlainError("The script could not be written in the spoken language's letters. The team will check the sound.");
+  }
+  return {
+    reference: answer.items.slice(0, words.length).join(" "),
+    terms: input.terms.map((term, i) => ({ ...term, heardAs: answer.items[words.length + i]! })),
+  };
+}
+
 /** Claude (FAST) judges each key-term mismatch. If Claude can't answer, every one counts as mispronounced (fail safe). */
 async function judgeMismatches(
   mismatches: TermMismatch[],
@@ -169,7 +196,12 @@ export async function runAudioGate(videoId: string, deps: AudioGateDeps): Promis
   // The checks.
   const notes: QaIssue[] = [];
   const terms = keyTermsFor({ brandName: brand.name, personName: ctx.personName, offers: brand.offers, cta: script.cta, entries: ctx.dictionary });
-  const compared = compareTranscript({ reference: referenceText(script.spoken_text, ctx.dictionary), heard: transcript.words, terms });
+  const inLetters = await inHeardLetters(
+    { reference: referenceText(script.spoken_text, ctx.dictionary), heard: transcript.words.map((w) => w.text).join(" "), terms },
+    brand,
+    deps.run,
+  );
+  const compared = compareTranscript({ reference: inLetters.reference, heard: transcript.words, terms: inLetters.terms });
   const judged = await judgeMismatches(compared.mismatches, { brand, language: brand.language }, deps.run, notes);
   const issues: QaIssue[] = [];
   const maxWer = maxWerFor(brand.language);

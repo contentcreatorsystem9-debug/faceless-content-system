@@ -130,6 +130,27 @@ describe("20-22. Pexels: few downloads, every file cleaned up, credit kept", () 
     expect(choosePexelsFile([{ link: "https://videos.pexels.com/l.mp4", file_type: "video/mp4", width: 1920, height: 1080 }])).toBeNull();
   });
 
+  it("looks at the preview pictures first: only the ones that fit are downloaded, best first", async () => {
+    const videos = [1, 2, 3, 4].map((id) => ({ ...video(id), image: `https://images.pexels.com/${id}.jpg` }));
+    const fetch = vi.fn(async () => json({ videos }));
+    const download = vi.fn(async () => new Uint8Array([1]));
+    const downloadImage = vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "AA==" }));
+    const provider = pexelsBrollProvider({ fetch: fetch as unknown as typeof globalThis.fetch, download, downloadImage, apiKey: () => "pexels-test", tmpRoot: tmp });
+    const search = (context: string, choose: () => Promise<number[]>) =>
+      provider.search("conference", { orientation: "portrait", minDuration_s: 2, pick: { context, choose } });
+
+    expect((await search("line one", async () => [3, 1])).map((c) => c.id)).toEqual(["pexels:3", "pexels:1"]);
+    expect(downloadImage).toHaveBeenCalledTimes(4); // 3 in the first question, the 4th in the second
+    // Nothing fits: no clip at all (the speaker stays on screen).
+    expect(await search("line two", async () => [])).toEqual([]);
+    // The check itself fails: tried twice, then no unchecked clip is used.
+    const choose = vi.fn(async (): Promise<number[]> => {
+      throw new Error("model busy");
+    });
+    expect(await search("line three", choose)).toEqual([]);
+    expect(choose).toHaveBeenCalledTimes(2);
+  });
+
   it("downloads at most 2 clips per keyword, skips a failed one, searches each keyword once, and carries credits", async () => {
     const fetch = vi.fn(async () => json({ videos: [video(1), video(2), video(3), video(4)] }));
     const download = vi.fn(async (link: string) => {
