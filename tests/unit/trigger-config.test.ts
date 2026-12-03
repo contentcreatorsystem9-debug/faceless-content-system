@@ -20,7 +20,7 @@ describe("trigger.config.ts", () => {
   it("adds the ffmpeg build extension (sets FFMPEG_PATH and FFPROBE_PATH) and copies the caption fonts", () => {
     // Phase 4 part A: additionalFiles copies assets/fonts into the build so the
     // edit task finds them at path.join(process.cwd(), "assets/fonts").
-    expect(config.build?.extensions?.map((e) => e.name)).toEqual(["ffmpeg", "additionalFiles", "PuppeteerExtension"]);
+    expect(config.build?.extensions?.map((e) => e.name)).toEqual(["ffmpeg", "additionalFiles", "additionalPackages", "PuppeteerExtension"]);
   });
 
   it("Remotion: every lib file the Remotion bundle loads at run time is copied into the build", () => {
@@ -28,7 +28,7 @@ describe("trigger.config.ts", () => {
     // theirs, except type-only imports) must be in additionalFiles.
     const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
     const runtimeImports = (source: string) =>
-      [...source.matchAll(/^import (?!type )[^;]*?from "(?:\.\.\/|@\/)lib\/([\w-]+)"/gm)].map((m) => `lib/${m[1]}.ts`);
+      [...source.matchAll(/^import (?!type )[^;]*?from "(?:\.\.\/|@\/)lib\/([\w/-]+)"/gm)].map((m) => `lib/${m[1]}.ts`);
     const needed = new Set<string>();
     const queue = readdirSync(path.join(process.cwd(), "remotion")).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => runtimeImports(read(`remotion/${f}`)));
     while (queue.length > 0) {
@@ -38,12 +38,22 @@ describe("trigger.config.ts", () => {
       queue.push(...runtimeImports(read(file)));
     }
     const configSource = read("trigger.config.ts");
-    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/style-kits.ts"]);
+    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/qa/script-letters.ts", "lib/style-kits.ts"]);
     for (const file of needed) expect(configSource).toContain(`"./${file}"`);
   });
 
   it("Remotion: its packages and React stay external (native binaries, own bundler)", () => {
     expect(config.build?.external).toEqual(["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"]);
+  });
+
+  it("Remotion: the packages only its own process loads are installed by name", () => {
+    // First live edit (3 Dec 2026): "Cannot find module '@remotion/bundler'" on the server.
+    const source = readFileSync(path.join(process.cwd(), "trigger.config.ts"), "utf8");
+    const pkg = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+    for (const name of ["@remotion/bundler", "remotion", "react", "react-dom"]) expect(source).toContain(`"${name}@${pkg.dependencies[name]}"`);
+    expect(source).toContain(`"zod@`);
+    // Remotion reads tsconfig.json to compile the templates; without it: "React is not defined".
+    expect(source).toContain(`"./tsconfig.json"`);
   });
 
   it("adds the react-server condition so server-only does not throw in tasks", () => {

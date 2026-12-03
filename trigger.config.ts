@@ -1,4 +1,4 @@
-import { additionalFiles, ffmpeg } from "@trigger.dev/build/extensions/core";
+import { additionalFiles, additionalPackages, ffmpeg } from "@trigger.dev/build/extensions/core";
 import { puppeteer } from "@trigger.dev/build/extensions/puppeteer";
 import { defineConfig } from "@trigger.dev/sdk";
 
@@ -39,8 +39,11 @@ export default defineConfig({
     extensions: [
       ffmpeg(),
       additionalFiles({
-        files: ["./assets/fonts/**", "./remotion/**", "./lib/graphics-layer.ts", "./lib/captions.ts", "./lib/plain-error.ts", "./lib/style-kits.ts"],
+        files: ["./assets/fonts/**", "./remotion/**", "./lib/graphics-layer.ts", "./lib/captions.ts", "./lib/plain-error.ts", "./lib/style-kits.ts", "./lib/qa/script-letters.ts", "./tsconfig.json"],
       }),
+      // Installed by name: the Remotion bundle runs in its own process from a text script
+      // (lib/remotion-bundle.ts), so the build cannot see that these are needed.
+      additionalPackages({ packages: ["@remotion/bundler@4.0.544", "remotion@4.0.544", "react@19.3.0", "react-dom@19.3.0", "zod@4.6.7"] }),
       puppeteer(),
     ],
     external: ["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"],
