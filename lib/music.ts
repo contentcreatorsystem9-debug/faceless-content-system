@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { musicDuckRatio } from "@/lib/music-levels";
 import { PlainError } from "@/lib/plain-error";
 import { LOUDNESS, MUSIC } from "@/lib/qa/config";
 
@@ -102,7 +103,7 @@ export function audioFilterGraph(input: AudioGraphInput): string {
     `[0:a]${FORMAT},asplit=2[voice][sc]`,
     `[${input.music.input}:a]${FORMAT},atrim=duration=${d},afade=t=in:d=${MUSIC.fade_in_s},` +
       `afade=t=out:st=${round(Math.max(0, d - MUSIC.fade_out_s))}:d=${MUSIC.fade_out_s},volume=${input.music.gain_db ?? MUSIC.bed_gain_db}dB[bed]`,
-    `[bed][sc]sidechaincompress=threshold=${duck.threshold}:ratio=${duck.ratio}:attack=${duck.attack_ms}:release=${duck.release_ms}[music]`,
+    `[bed][sc]sidechaincompress=threshold=${duck.threshold}:ratio=${musicDuckRatio(input.music.gain_db ?? MUSIC.bed_gain_db)}:attack=${duck.attack_ms}:release=${duck.release_ms}[music]`,
   ];
   const stem = input.stem ?? "mix";
   if (stem === "voice") parts.push(`[music]anullsink;[voice]anull${tail}[aout]`);

@@ -318,6 +318,44 @@ export function buildLoudnessMeasureArgs(input: {
   ];
 }
 
+/**
+ * A music-only change (owner, 3 Dec 2026): the finished video's PICTURE is copied as it is and only
+ * the sound is mixed again (voice from the raw render, the chosen bed, the same sound effects, the
+ * same two-pass loudness). Seconds instead of drawing the whole video again.
+ */
+export function buildRemixArgs(input: {
+  voice: string;
+  picture: string;
+  output: string;
+  durationS: number;
+  musicPath: string;
+  musicGainDb?: number;
+  sfxPath?: string | null;
+  loudness: LoudnormMeasured;
+}): string[] {
+  const voice = checkPath(input.voice, "input video");
+  const picture = checkPath(input.picture, "finished video");
+  const output = checkPath(input.output, "output video");
+  const music = checkPath(input.musicPath, "music file");
+  const sfx = input.sfxPath ? checkPath(input.sfxPath, "sound effects") : null;
+  if (path.resolve(picture) === path.resolve(output) || path.resolve(voice) === path.resolve(output)) throw new Error("The output video must differ from the input.");
+  const o = EDIT_OUTPUT;
+  return [
+    ...LEAD, "-y",
+    "-i", voice,
+    ...musicInput(music),
+    ...(sfx ? ["-i", sfx] : []),
+    "-i", picture,
+    "-filter_complex",
+    audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.musicGainDb }, sfx: sfx ? { input: 2 } : null, loudness: input.loudness }),
+    "-map", `${sfx ? 3 : 2}:v:0`, "-map", "[aout]",
+    "-c:v", "copy",
+    "-c:a", o.audio_codec, "-b:a", o.audio_bitrate, "-ar", String(o.audio_rate), "-ac", String(o.audio_channels),
+    "-movflags", "+faststart",
+    output,
+  ];
+}
+
 export function buildEditArgs(input: EditArgsInput): string[] {
   const source = checkPath(input.input, "input video");
   const output = checkPath(input.output, "output video");

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, Film, LayoutDashboard, ListChecks, Settings, Users } from "lucide-react";
+import { Activity, Film, LayoutDashboard, ListChecks, Settings, Upload, Users } from "lucide-react";
 import { ADMIN_NAV } from "@/lib/admin-sections";
 
 const icons = {
@@ -7,6 +7,7 @@ const icons = {
   "/admin/clients": Users,
   "/admin/qa": ListChecks,
   "/admin/videos": Film,
+  "/admin/upload": Upload,
   "/admin/jobs": Activity,
   "/admin/settings": Settings,
 } as const;

@@ -176,7 +176,7 @@ export function technicalIssues(input: TechnicalInput): QaIssue[] {
   if (manifest.music) {
     if (!input.stems) {
       issues.push(hard("music_level", "The music level could not be measured."));
-    } else if (input.stems.voice - input.stems.music < MUSIC.min_voice_over_music_db) {
+    } else if (!manifest.music.chosen && input.stems.voice - input.stems.music < MUSIC.min_voice_over_music_db) {
       const gap = round2(input.stems.voice - input.stems.music);
       issues.push(hard("music_level", `The music is only ${gap} dB under the voice (needs ${MUSIC.min_voice_over_music_db}).`));
     }

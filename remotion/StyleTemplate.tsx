@@ -13,7 +13,9 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { CtaButtons } from "./CtaButtons";
 import { SideCard, SplitCard } from "./SideCard";
+import type { CtaGroup } from "../lib/cta-buttons";
 import { CAPTION_STYLES, type CaptionStyleName } from "../lib/captions";
 import { FACE_SCENES, HEADLINE_S, headlineText, popScale, statShown, STYLE_KITS, type Scene, type StyleKit, type StyleKitName } from "../lib/style-kits";
 
@@ -48,6 +50,8 @@ export type StyleTemplateProps = {
   variant?: number;
   /** The script's key words. */
   emphasis?: string[];
+  /** Follow / subscribe / comment / share buttons, when the script asks (lib/cta-buttons.ts). */
+  buttons?: CtaGroup[];
   /** Previews only: draws helper labels ("B-roll: …", a look-alike AI label). Never in real videos. */
   preview?: boolean;
   /** Trial video: FFmpeg puts the trial tag where the kit tag goes, so the kit tag is left out. */
@@ -583,6 +587,8 @@ function EndCard({ props, kit }: { props: StyleTemplateProps; kit: StyleKit }) {
         {props.name}
       </div>
       <div style={{ fontFamily: "Poppins SemiBold", fontSize: 42, color: dark ? "rgba(255,255,255,0.75)" : "#4b6870" }}>{props.handle}</div>
+      {/* Not when the script asks: then the animated buttons show where it is said. */}
+      {props.buttons?.length ? null : (
       <div
         style={{
           marginTop: 20,
@@ -597,6 +603,7 @@ function EndCard({ props, kit }: { props: StyleTemplateProps; kit: StyleKit }) {
       >
         {props.cta}
       </div>
+      )}
     </AbsoluteFill>
   );
 }
@@ -631,6 +638,8 @@ function Enter({ scene, kit, kitName, index, variant, children }: { scene: Scene
 function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: StyleTemplateProps; kit: StyleKit; cardNumber: number }) {
   const start = f(scene.start_s);
   const length = f(scene.end_s - scene.start_s);
+  const t = (start + useCurrentFrame()) / FPS;
+  const buttonsNow = (props.buttons ?? []).some((g) => t >= g.start_s && t < g.end_s);
   // The speaker is never zoomed (owner, 2 Dec 2026): the picture stays still, the cards move.
   const face = (box: CSSProperties = { inset: 0 }, shiftY = 0) => (
     <FaceWindow box={box} shiftY={shiftY}>
@@ -712,6 +721,8 @@ function SceneView({ scene, props, kit, cardNumber }: { scene: Scene; props: Sty
         </AbsoluteFill>
       );
     case "side_card":
+      // A low card would sit under the follow / share buttons: it waits while they are on screen.
+      if (scene.card !== "corner" && buttonsNow) return <AbsoluteFill>{face()}</AbsoluteFill>;
       return (
         <AbsoluteFill>
           {face()}
@@ -807,7 +818,7 @@ export function simplePages(words: TemplateWord[], style: CaptionStyleName): Tem
   return pages;
 }
 
-function Captions({ props, kit, bottom, onLight }: { props: StyleTemplateProps; kit: StyleKit; bottom: number; onLight: boolean }) {
+function Captions({ props, kit, bottom, onLight, compact }: { props: StyleTemplateProps; kit: StyleKit; bottom: number; onLight: boolean; /** Smaller, to make room for the buttons above. */ compact?: boolean }) {
   const frame = useCurrentFrame();
   const t = frame / FPS;
   const style = CAPTION_STYLES[props.caption_style];
@@ -816,7 +827,7 @@ function Captions({ props, kit, bottom, onLight }: { props: StyleTemplateProps; 
   const fadeIn = Math.min(1, (t - page[0].start_s) / kit.motion.fade_s);
   const boxed = props.caption_style === "small_box";
   return (
-    <div style={{ position: "absolute", left: 120, right: 120, bottom, display: "flex", justifyContent: "center", opacity: fadeIn }}>
+    <div style={{ position: "absolute", left: 120, right: 120, bottom, display: "flex", justifyContent: "center", opacity: fadeIn, transformOrigin: "50% 100%", transform: compact ? "scale(0.72)" : undefined }}>
       <div
         style={{
           display: "flex",
@@ -883,8 +894,11 @@ export function StyleTemplate(props: StyleTemplateProps) {
   const lightMap = current?.type === "map_pin" && (kit.panel === "#FFFFFF" || kit.panel === "#14213D");
   const onLight = (current?.type === "stat" && kit.panel === "#FFFFFF") || lightMap;
   const dimEdges = !["stat", "end_card", "map_pin"].includes(current?.type ?? "");
+  const buttons = (props.buttons ?? []).find((g) => t >= g.start_s && t < g.end_s);
+  // Below the face; over the footage in a split screen; under the name and button of the end card.
+  const buttonsTop = current?.type === "split" ? 560 : current?.type === "end_card" ? 1380 : 1165;
   // The lower and list cards sit where the captions are, and say the words themselves.
-  const cardCaptions = current?.type === "side_card" && current.card !== "corner";
+  const cardCaptions = current?.type === "side_card" && current.card !== "corner" && !buttons;
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
@@ -901,7 +915,7 @@ export function StyleTemplate(props: StyleTemplateProps) {
       {current?.type !== "end_card" ? (
         <>
           {/* The kit tag, right of the AI label; on trial videos that place holds the trial tag. */}
-          {props.trial ? null : (
+          {props.trial || !props.tag ? null : (
             <div
               style={{
                 position: "absolute",
@@ -925,15 +939,20 @@ export function StyleTemplate(props: StyleTemplateProps) {
               AI-generated
             </div>
           ) : null}
-          {t >= headlineS && !cardCaptions ? <Captions props={props} kit={kit} bottom={captionBottom} onLight={onLight} /> : null}
+          {t >= headlineS && !cardCaptions ? <Captions props={props} kit={kit} bottom={captionBottom} onLight={onLight} compact={Boolean(buttons)} /> : null}
         </>
       ) : null}
+      {(props.buttons ?? []).map((group, i) => (
+        <Sequence key={`cta-${i}`} from={f(group.start_s)} durationInFrames={Math.max(1, f(group.end_s - group.start_s))}>
+          <CtaButtons group={group} top={buttonsTop} highlight={kit.highlight} onHighlight={onPanel(kit)} />
+        </Sequence>
+      ))}
       {first ? (
         <Sequence durationInFrames={Math.max(1, f(headlineS))}>
           <Headline props={props} kit={kit} lengthFrames={Math.max(1, f(headlineS))} />
         </Sequence>
       ) : null}
-      {first && nameS >= 0.8 ? (
+      {first && nameS >= 0.8 && props.name ? (
         <Sequence from={f(headlineS)} durationInFrames={f(nameS)}>
           <LowerThird props={props} kit={kit} lengthFrames={f(nameS)} />
         </Sequence>

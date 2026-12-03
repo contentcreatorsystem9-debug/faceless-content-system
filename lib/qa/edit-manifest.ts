@@ -67,6 +67,8 @@ export const editManifestSchema = z.object({
   scene_plan_by: z.enum(["ai", "script"]).optional(),
   /** The scene plan as drawn, so a re-edit changes only what the team asked for (lib/scene-revision.ts). */
   scene_plan: scenePlanSchema.nullable().optional(),
+  /** When the pointer presses a follow / share button, so a music-only remix keeps the click sounds. */
+  cta_clicks: z.array(z.number()).optional(),
   /** How many team re-edits this video has had, and what each one asked. */
   revision: z.number().int().min(0).optional(),
   revisions: z.array(z.object({ comment: z.string(), summary: z.string(), by: z.string(), at: z.string() })).optional(),

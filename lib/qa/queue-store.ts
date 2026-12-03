@@ -6,6 +6,7 @@ import { createVideoFiles } from "@/lib/video-store";
 import { isAiLabelOn, isLocalDemoMode } from "@/lib/config";
 import { editManifestSchema } from "@/lib/qa/edit-manifest";
 import { sceneRows, type SceneRow } from "@/lib/qa/revision";
+import { percentForGain } from "@/lib/music-levels";
 
 // p5-b3: the Supabase side of Admin → QA queue. SECRET key: call only after requireAdmin().
 // Columns are always named (never select *).
@@ -77,6 +78,10 @@ export type QueueItem = {
   playsRaw: boolean;
   /** The scenes of a scenes video, for the re-edit panel; null for a plain edit. */
   scenes?: SceneRow[] | null;
+  /** A signed link to the raw render: the voice alone, for the live music preview. */
+  voiceUrl?: string | null;
+  /** The music in the video now: the track's file name (null = not from the Storage set) and slider percent. */
+  music?: { name: string | null; percent: number } | null;
 };
 
 /** How long a queue player link works. */
@@ -97,7 +102,7 @@ export async function listQueue(): Promise<QueueItem[]> {
     .order("created_at", { ascending: true })
     .limit(QUEUE_LIMIT);
   if (error) fail("list queue", error);
-  const videos = (data ?? []) as unknown as (Omit<QueueItem, "reports" | "playUrl" | "playsRaw" | "scenes"> & { edit_manifest: unknown })[];
+  const videos = (data ?? []) as unknown as (Omit<QueueItem, "reports" | "playUrl" | "playsRaw" | "scenes" | "music" | "voiceUrl"> & { edit_manifest: unknown })[];
   if (videos.length === 0) return [];
 
   const videoIds = videos.map((v) => v.id);
@@ -129,19 +134,26 @@ export async function listQueue(): Promise<QueueItem[]> {
           playUrl = null; // the page says "no player link"; the decision still works
         }
       }
+      let voiceUrl: string | null = null;
+      if (video.final_path && video.raw_path) {
+        voiceUrl = await files.signedUrl(video.raw_path, QUEUE_PLAYBACK_SECONDS).catch(() => null);
+      }
       const reports = rows
         .filter((r) => r.video_id === video.id || (r.video_id === null && r.script_id === video.script_id))
         .sort((a, b) => a.created_at.localeCompare(b.created_at));
       const { edit_manifest, ...row } = video;
       const manifest = editManifestSchema.safeParse(edit_manifest);
       const plan = manifest.success ? manifest.data.scene_plan : null;
+      const bed = manifest.success ? manifest.data.music : null;
       return {
         ...row,
         ai_label: video.ai_label && isAiLabelOn(),
         reports,
         playUrl,
+        voiceUrl,
         playsRaw: !video.final_path && Boolean(video.raw_path),
         scenes: plan ? sceneRows(plan) : null,
+        music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,
       };
     }),
   );

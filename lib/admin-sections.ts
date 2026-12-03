@@ -5,6 +5,7 @@ export const ADMIN_NAV = [
   { href: "/admin/clients", label: "Clients", about: "Open a client workspace and manage their content." },
   { href: "/admin/qa", label: "QA queue", about: "Videos waiting for your check." },
   { href: "/admin/videos", label: "Videos", about: "Every video and how far it is." },
+  { href: "/admin/upload", label: "Upload & Edit", about: "Upload a recording and download it edited." },
   { href: "/admin/jobs", label: "Jobs", about: "See background work that is processing or failed." },
   { href: "/admin/settings", label: "Settings", about: "Check providers, environment and safety switches." },
 ] as const;

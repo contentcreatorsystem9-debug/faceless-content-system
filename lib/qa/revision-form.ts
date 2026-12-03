@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isMusicLevel, type MusicLevel } from "@/lib/music-levels";
+import { parsePercent } from "@/lib/music-levels";
 import type { Proposal } from "@/lib/qa/revision";
 import { CHANGE_ACTIONS, sceneChangeSchema, type SceneChange } from "@/lib/scene-revision";
 
@@ -22,17 +22,16 @@ const musicOf = (form: FormData) => {
   return /^[A-Za-z0-9._ ()-]{1,200}\.(mp3|m4a|aac|wav|ogg)$/i.test(name) ? name : undefined;
 };
 
-/** "See what will change": the comment plus action_<n> / search_<n> / text_<n> picked next to scenes. */
-const levelOf = (form: FormData) => {
-  const value = String(form.get("music_level") ?? "");
-  return isMusicLevel(value) ? value : undefined;
-};
+/** The volume slider's percent (absent = keep the volume). */
+const volumeOf = (form: FormData) => parsePercent(String(form.get("music_volume") ?? ""));
 
-export function previewFromForm(form: FormData): { videoId: string; comment: string; picked: SceneChange[]; music?: string; level?: MusicLevel } | null {
+/** "See what will change": the comment plus action_<n> / search_<n> / text_<n> picked next to scenes. */
+
+export function previewFromForm(form: FormData): { videoId: string; comment: string; picked: SceneChange[]; music?: string; volume?: number } | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   if (!videoId.success) return null;
   const picked: SceneChange[] = [];
-  for (let n = 1; n <= 30; n++) {
+  for (let n = 1; n <= 120; n++) {
     const action = String(form.get(`action_${n}`) ?? "");
     if (!(CHANGE_ACTIONS as readonly string[]).includes(action)) continue;
     const change = sceneChangeSchema.safeParse({
@@ -44,20 +43,20 @@ export function previewFromForm(form: FormData): { videoId: string; comment: str
     if (change.success) picked.push(change.data);
   }
   const music = musicOf(form);
-  const level = levelOf(form);
+  const volume = volumeOf(form);
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? "").slice(0, 600),
     picked,
     ...(music ? { music } : {}),
-    ...(level ? { level } : {}),
+    ...(volume ? { volume } : {}),
   };
 }
 
-/** "Re-edit now": the confirmed change list. */
+/** "Re-edit now" (the confirmed change list) and "Apply to video" (music only, an empty list). */
 export function startFromForm(
   form: FormData,
-): { videoId: string; comment: string; summary: string; changes: SceneChange[]; music?: string; level?: MusicLevel } | null {
+): { videoId: string; comment: string; summary: string; changes: SceneChange[]; music?: string; volume?: number } | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   let raw: unknown;
   try {
@@ -65,16 +64,16 @@ export function startFromForm(
   } catch {
     return null;
   }
-  const changes = z.array(sceneChangeSchema).max(30).safeParse(raw);
+  const changes = z.array(sceneChangeSchema).max(120).safeParse(raw);
   const music = musicOf(form);
-  const level = levelOf(form);
-  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !level)) return null;
+  const volume = volumeOf(form);
+  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume)) return null;
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? ""),
     summary: String(form.get("summary") ?? ""),
     changes: changes.data,
     ...(music ? { music } : {}),
-    ...(level ? { level } : {}),
+    ...(volume ? { volume } : {}),
   };
 }

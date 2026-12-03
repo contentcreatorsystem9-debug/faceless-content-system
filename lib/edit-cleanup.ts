@@ -12,8 +12,8 @@ import { EDIT } from "@/lib/qa/config";
 //     before the removal;
 //   - the run does not hold the edit claim (status 'editing' with that run id);
 //   - it is older than EDIT.stray_run_min_age_s (unknown age = kept).
-// Admin-pressed (app/admin/edit-cleanup-actions.ts); no scheduled task, so
-// nothing is deleted automatically. Store and storage are injected (tests: fakes).
+// Admin-pressed (app/admin/edit-cleanup-actions.ts, 6 hours) and run daily with a
+// 7-day wait (lib/retention.ts, owner 3 Dec 2026). Store and storage are injected (tests: fakes).
 
 export type RunFile = { name: string; updated_at: string | null };
 export type CleanupVideo = { id: string; brand_id: string; status: string; final_path: string | null; edit_run_id: string | null };
@@ -42,6 +42,8 @@ export async function cleanupStrayRunFiles(deps: {
   store: CleanupStore;
   storage: RunFileStorage;
   now?: () => Date;
+  /** How old an unused copy must be (the daily job: RETENTION.old_copy_days). */
+  minAgeS?: number;
 }): Promise<CleanupResult> {
   const now = (deps.now ?? (() => new Date()))().getTime();
   const result: CleanupResult = { videos: 0, removed: [], kept: 0, failed: 0 };
@@ -53,7 +55,7 @@ export async function cleanupStrayRunFiles(deps: {
       const age = file.updated_at ? (now - Date.parse(file.updated_at)) / 1000 : NaN;
       const run = file.name.replace(/\.mp4$/, "");
       const path = `${folder}/${file.name}`;
-      if (!RUN_FILE.test(file.name) || !(age > EDIT.stray_run_min_age_s) || path === video.final_path || holdsClaim(video, run)) {
+      if (!RUN_FILE.test(file.name) || !(age > (deps.minAgeS ?? EDIT.stray_run_min_age_s)) || path === video.final_path || holdsClaim(video, run)) {
         result.kept++;
         continue;
       }

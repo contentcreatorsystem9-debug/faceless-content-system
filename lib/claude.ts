@@ -20,6 +20,8 @@ import {
   brollPickOutput,
   revisionNotesInput,
   revisionNotesOutput,
+  romanWordsInput,
+  romanWordsOutput,
   planInput,
   planOutput,
   pronunciationInput,
@@ -44,6 +46,7 @@ import {
   mockSceneDirector,
   mockBrollPick,
   mockRevisionNotes,
+  mockRomanWords,
   type MockScenario,
 } from "@/lib/claude-mocks";
 import { splitSamples } from "@/lib/brand-input";
@@ -225,6 +228,17 @@ export const CLAUDE_TASKS = {
     prompt: "native-script.md",
     input: nativeScriptInput,
     output: nativeScriptOutput,
+    stream: false,
+    timeoutMs: 90_000,
+  },
+  /** Upload & Edit: heard words in Urdu / Hindi letters, written in Roman letters for the captions. */
+  roman_words: {
+    model: "main",
+    effort: "low",
+    maxTokens: 8_000,
+    prompt: "roman-words.md",
+    input: romanWordsInput,
+    output: romanWordsOutput,
     stream: false,
     timeoutMs: 90_000,
   },
@@ -737,6 +751,8 @@ function mockAnswer(task: ClaudeTaskName, brand: ClaudeBrand, input: unknown, sc
       return mockRevisionNotes(revisionNotesInput.parse(input));
     case "native_script":
       return mockNativeScript(nativeScriptInput.parse(input));
+    case "roman_words":
+      return mockRomanWords(romanWordsInput.parse(input));
     case "key_term_check":
       return mockKeyTermCheck(keyTermInput.parse(input));
     case "client_email_line":

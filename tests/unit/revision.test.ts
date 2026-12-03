@@ -118,17 +118,24 @@ describe("the re-edit flow", () => {
     const form = new FormData();
     form.set("video_id", videoId);
     form.set("music", "calm-one.mp3");
-    form.set("music_level", "soft");
+    form.set("music_volume", "60");
     const input = previewFromForm(form)!;
-    expect(input).toMatchObject({ music: "calm-one.mp3", level: "soft" });
+    expect(input).toMatchObject({ music: "calm-one.mp3", volume: 60 });
     const run = vi.fn();
     const proposal = await proposeRevision(input, { store: store(), run });
     expect(run).not.toHaveBeenCalled();
-    expect(proposal).toMatchObject({ changes: [], music: "calm-one.mp3", level: "soft" });
+    expect(proposal).toMatchObject({ changes: [], music: "calm-one.mp3", volume: 60 });
 
     const start = vi.fn(async () => {});
-    await startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", music: "calm-one.mp3", level: "soft" }, { store: store(), start });
-    expect((start.mock.calls[0] as unknown as [unknown])[0]).toMatchObject({ musicName: "calm-one.mp3", musicGainDb: -21 });
+    await startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", music: "calm-one.mp3", volume: 60 }, { store: store(), start });
+    expect((start.mock.calls[0] as unknown as [unknown])[0]).toMatchObject({ musicName: "calm-one.mp3", musicGainDb: -12.8 });
+    // With a finished video, only its sound is mixed again.
+    const done = context();
+    Object.assign(done.video, { final_path: "final/b/v/runs/run_1.mp4" });
+    Object.assign(done.video, { edit_manifest: { ...manifest, music: { bed_id: "storage:a.mp3", gain_db: -16 } } });
+    const quick = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", volume: 100 }, { store: store(done), start: quick });
+    expect((quick.mock.calls[0] as unknown as [unknown])[0]).toMatchObject({ musicGainDb: 0, audioOnly: { fromPath: "final/b/v/runs/run_1.mp4" } });
   });
 
   it("sends a re-edited video back to the team", () => {

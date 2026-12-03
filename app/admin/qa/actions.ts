@@ -11,7 +11,6 @@ import { humanReviewFromForm, reviewQueuedVideo } from "@/lib/qa/human-review";
 import { createHumanReviewStore } from "@/lib/qa/queue-store";
 import { runClaudeTask } from "@/lib/claude";
 import { createPipelineStore } from "@/lib/qa/pipeline-store";
-import { MUSIC_LEVEL_LABELS } from "@/lib/music-levels";
 import { trackLabel } from "@/lib/music-store";
 import { proposeRevision, startRevision } from "@/lib/qa/revision";
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
@@ -46,8 +45,8 @@ export async function previewRevisionAction(_prev: RevisionState, formData: Form
       (c) => `Scene ${c.scene}: ${ACTION_LABELS[c.action]}${c.search ? ` (${c.search})` : ""}${c.text ? ` "${c.text}"` : ""}`,
     );
     if (proposal.music) lines.push(`Background music: ${trackLabel(proposal.music)}`);
-    if (proposal.level) lines.push(`Music volume: ${MUSIC_LEVEL_LABELS[proposal.level]}`);
-    const something = proposal.changes.length > 0 || Boolean(proposal.music) || Boolean(proposal.level);
+    if (proposal.volume) lines.push(`Music volume: ${proposal.volume}%`);
+    const something = proposal.changes.length > 0 || Boolean(proposal.music) || Boolean(proposal.volume);
     const message = [proposal.summary, proposal.cannot ? `Editing cannot do: ${proposal.cannot}` : ""].filter(Boolean).join(" ");
     return {
       status: something ? "ok" : "error",
@@ -75,7 +74,14 @@ export async function startRevisionAction(_prev: RevisionState, formData: FormDa
       },
     );
     revalidatePath("/admin/qa");
-    return { status: "ok", message: "Re-edit started. It shows with its percent at the top of this page and comes back here when done." };
+    const applied = [input.music ? trackLabel(input.music) : "", input.volume ? `volume ${input.volume}%` : ""].filter(Boolean).join(", ");
+    return {
+      status: "ok",
+      message:
+        input.changes.length === 0
+          ? `Music applied (${applied}). Only the sound is being changed, so it takes a minute or two; the video then comes back to this queue.`
+          : "Re-edit started. It shows with its percent at the top of this page and comes back here when done.",
+    };
   } catch (error) {
     if (!(error instanceof PlainError)) logAdminError("[admin] re-edit failed to start", { videoId: input.videoId }, error);
     return { status: "error", message: plainAdminMessage(error, "The re-edit could not be started. Please try again.") };

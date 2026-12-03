@@ -426,6 +426,38 @@ describe("runEditJob", () => {
     expect(manifest.protected).toEqual({ hook_end_s: expect.any(Number), cta_start_s: expect.any(Number) });
   });
 
+  it("a music-only change copies the picture and mixes only the sound; a failure keeps the old video", async () => {
+    const first = memory();
+    await runEditJob(job, { ...first, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() });
+    const before = editManifestSchema.parse((first.row as Record<string, unknown>).edit_manifest);
+
+    const m = memory({ final_path: FINAL });
+    m.stored.set(FINAL, { bytes: FINAL_BYTES, type: "video/mp4" });
+    const next = finalPathFor(BRAND, VIDEO, "run_2");
+    const audioOnly = { fromPath: FINAL, manifest: before };
+    calls = [];
+    const stt = { transcribe: vi.fn() };
+    const ffmpeg: FfmpegRunner = async (args) => {
+      calls.push(args);
+      if (isMeasurePass(args)) return { stderr: PASS1 };
+      await writeFile(args.at(-1)!, FINAL_BYTES);
+      return { stderr: "" };
+    };
+    const outcome = await runEditJob({ ...job, aiLabel: true, musicGainDb: 0, audioOnly }, { ...m, runToken: "run_2", stt, ffmpeg, tmpRoot, music: fixtureMusicLibrary() });
+    expect(outcome).toEqual({ status: "edited", finalPath: next, notApplied: [] });
+    expect(stt.transcribe).not.toHaveBeenCalled();
+    const remix = calls.at(-1)!;
+    expect(remix[remix.indexOf("-c:v") + 1]).toBe("copy");
+    expect(remix[remix.indexOf("-filter_complex") + 1]).toContain("volume=0dB[bed]");
+    const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+    expect(manifest.music).toMatchObject({ gain_db: 0, chosen: true });
+    expect(manifest.captions).toEqual(before.captions);
+
+    const broken = memory({ final_path: FINAL });
+    await runEditJob({ ...job, aiLabel: true, musicGainDb: 0, audioOnly }, { ...broken, ffmpeg, tmpRoot, music: fixtureMusicLibrary() });
+    expect(broken.row).toMatchObject({ status: "team_review", final_path: FINAL });
+  });
+
   it("uses the mock speech-to-text when no transcript is given, and saves it on the row", async () => {
     const m = memory();
     await runEditJob(job, { ...m, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir() });

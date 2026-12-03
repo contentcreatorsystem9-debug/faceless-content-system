@@ -93,7 +93,7 @@ Checked with ffprobe and ffmpeg filters. No AI needed.
 | Format | 1080x1920, 30 fps, H.264 (yuv420p), AAC 48 kHz, `+faststart` |
 | Duration | ≤ plan max_seconds_per_video + 1 s |
 | Loudness | -14 LUFS integrated (±1.5), true peak ≤ -1 dBTP |
-| Music | music stem at least 15 dB quieter than the voice stem |
+| Music | music stem at least 15 dB quieter than the voice stem (not applied when the team set the volume on the QA slider; owner, 3 Dec 2026) |
 | Black frames | none longer than 0.5 s (blackdetect) |
 | Frozen frames | none longer than 1.5 s (freezedetect) |
 | Caption timing | each caption word within 150 ms of its speech-to-text timing |

@@ -321,7 +321,28 @@ export type PlanOptions = {
  *  - at most MAX_POINT_CARDS point cards, and never the same designed scene twice in a row.
  * The rhythm is decided as if every video were found, so a missing clip changes only its own part.
  */
+/** The rhythm rules count per video (so many split screens, one name card): a long video is planned in stretches. */
+const LONG_VIDEO_S = 70;
+const STRETCH_S = 45;
+
 export function planScenes(beats: Beat[], kit: StyleKitName, options: PlanOptions = {}): Scene[] {
+  const from = beats[0]?.start_s ?? 0;
+  if ((beats.at(-1)?.end_s ?? 0) - from <= LONG_VIDEO_S) return planStretch(beats, kit, options);
+  const stretches: Beat[][] = [];
+  for (const beat of beats) {
+    const current = stretches.at(-1);
+    if (!current || beat.end_s - current[0]!.start_s > STRETCH_S) stretches.push([beat]);
+    else current.push(beat);
+  }
+  // A short tail joins the stretch before it, so the end card is not planned on its own.
+  if (stretches.length > 1 && stretches.at(-1)!.length < 3) {
+    const tail = stretches.pop()!;
+    stretches.at(-1)!.push(...tail);
+  }
+  return stretches.flatMap((stretch, i) => planStretch(stretch, kit, { ...options, seed: (options.seed ?? 0) + i }));
+}
+
+function planStretch(beats: Beat[], kit: StyleKitName, options: PlanOptions): Scene[] {
   const videoMissing = options.videoMissing ?? (() => false);
   const hasPhoto = options.hasPhoto ?? (() => false);
   const seed = options.seed ?? 0;

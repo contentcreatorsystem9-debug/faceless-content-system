@@ -149,6 +149,10 @@ export const nativeScriptInput = z.object({
 
 export const nativeScriptOutput = z.object({ items: z.array(z.string()).max(900) });
 
+/** Upload & Edit: words heard in Urdu / Hindi letters, to be written in Roman letters for captions. */
+export const romanWordsInput = z.object({ words: z.array(z.string().min(1).max(80)).min(1).max(80) });
+export const romanWordsOutput = z.object({ words: z.array(z.string().max(80)).max(80) });
+
 /** The scene director (lib/scene-director.ts): the final script → what is on screen, part by part. */
 export const sceneDirectorInput = z.object({
   display_text: z.string().min(1).max(5000),
@@ -199,11 +203,11 @@ export const revisionNotesInput = z.object({
   scenes: z
     .array(z.object({ n: z.number().int(), from_s: z.number(), to_s: z.number(), shows: z.string(), said: z.string() }))
     .min(1)
-    .max(30),
+    .max(120),
 });
 
 export const revisionNotesOutput = z.object({
-  changes: z.array(sceneChangeSchema).max(30),
+  changes: z.array(sceneChangeSchema).max(120),
   summary: z.string().default(""),
   cannot: z.string().default(""),
 });

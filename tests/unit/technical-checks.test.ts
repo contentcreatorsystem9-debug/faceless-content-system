@@ -138,6 +138,10 @@ describe("technicalIssues: one rule per QA-SPEC Gate 4 check", () => {
     expect(codes({ ...good(), loudness: null })).toEqual(["loudness"]);
     expect(codes({ ...good(), stems: { voice: -20, music: -33 } })).toEqual(["music_level"]);
     expect(codes({ ...good(), stems: null })).toEqual(["music_level"]); // music was used but not measured
+    // The team chose the volume on the slider: loud music is their call (owner, 3 Dec 2026).
+    const base = good();
+    const chosen = { ...base, manifest: { ...base.manifest, music: { ...base.manifest.music!, gain_db: 0, chosen: true } } };
+    expect(codes({ ...chosen, stems: { voice: -20, music: -21 } })).toEqual([]);
     expect(codes({ ...good(), stems: null, manifest: { ...goodManifest(), music: null } })).toEqual([]);
   });
 

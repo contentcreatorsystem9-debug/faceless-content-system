@@ -73,7 +73,7 @@ export function QueueItemView({
           )}
         </section>
 
-        {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} /> : null}
+        {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} music={item.music} videoUrl={item.playUrl} voiceUrl={item.voiceUrl} /> : null}
 
         <QaReviewForm videoId={item.id} canApprove={Boolean(item.final_path)} action={action} />
       </CardContent>

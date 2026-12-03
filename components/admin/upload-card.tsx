@@ -1,0 +1,141 @@
+"use client";
+
+import { Download, RotateCcw, Trash2 } from "lucide-react";
+import { useActionState, useState } from "react";
+import { deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/admin/upload/actions";
+import { announce } from "@/components/progress/announcer";
+import { RevisionPanel, type Track } from "@/components/admin/revision-panel";
+import { StableVideo } from "@/components/admin/stable-video";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import type { ActionState } from "@/lib/plain-error";
+import type { SceneRow } from "@/lib/qa/revision";
+
+// One uploaded video, laid out like a QA queue card: player, download, music, scenes and comment,
+// the heard words, and delete. No approve / reject: it is the team's own video.
+
+export type UploadCardData = {
+  id: string;
+  title: string;
+  status: string;
+  headline: string;
+  error: string | null;
+  daysLeft: number;
+  words: string | null;
+  busy: boolean;
+  finalPath: string | null;
+  playUrl: string | null;
+  downloadUrl: string | null;
+  voiceUrl: string | null;
+  scenes: SceneRow[] | null;
+  music: { name: string | null; percent: number } | null;
+};
+
+const IDLE: ActionState = { status: "idle", message: "" };
+
+function Said({ state }: { state: ActionState }) {
+  return state.message ? (
+    <p role="status" className={state.status === "error" ? "text-destructive text-sm" : "text-sm"}>
+      {state.message}
+    </p>
+  ) : null;
+}
+
+export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Track[] }) {
+  const [retryState, retry, retrying] = useActionState(retryUploadAction, IDLE);
+  const [wordsState, saveWords, saving] = useActionState(saveWordsAction, IDLE);
+  const [deleteState, remove, deleting] = useActionState(async (previous: ActionState, formData: FormData) => {
+    const result = await deleteUploadAction(previous, formData);
+    // The card goes away with the video, so the page shows the message.
+    announce({ tone: result.status === "ok" ? "done" : "failed", title: item.title, text: result.message });
+    return result;
+  }, IDLE);
+  const [sure, setSure] = useState(false);
+  const ready = item.status === "ready";
+
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <header className="space-y-1">
+          <h2 className="font-medium break-words">{item.title}</h2>
+          <p className="text-muted-foreground text-sm">
+            {item.headline} · {item.daysLeft === 0 ? "deletes itself today" : `deletes itself in ${item.daysLeft} day${item.daysLeft === 1 ? "" : "s"}`}
+          </p>
+          {item.error ? <p className="text-destructive text-sm break-words">{item.error}</p> : null}
+        </header>
+
+        {item.playUrl ? (
+          <StableVideo fileKey={item.finalPath ?? item.id} id={`video-${item.id}`} src={item.playUrl} controls playsInline preload="metadata" className="mx-auto max-h-[70vh] w-full max-w-xs rounded-md bg-black" />
+        ) : null}
+
+        {ready && item.downloadUrl ? (
+          <a href={item.downloadUrl} className="bg-primary text-primary-foreground mx-auto flex w-full max-w-xs items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium">
+            <Download className="size-4" aria-hidden /> Download
+          </a>
+        ) : null}
+
+        {item.status === "failed" || (item.status === "uploading" && !item.busy) ? (
+          <form action={retry} className="space-y-2">
+            <input type="hidden" name="id" value={item.id} />
+            <Button type="submit" variant="outline" disabled={retrying}>
+              <RotateCcw aria-hidden /> {retrying ? "Starting…" : "Try again"}
+            </Button>
+            <Said state={retryState} />
+          </form>
+        ) : null}
+
+        {ready && item.scenes ? (
+          <RevisionPanel
+            key={item.finalPath ?? item.id}
+            videoId={item.id}
+            scenes={item.scenes}
+            preview={previewUploadRevisionAction}
+            start={startUploadRevisionAction}
+            tracks={tracks}
+            music={item.music}
+            videoUrl={item.playUrl}
+            voiceUrl={item.voiceUrl}
+            uploaded
+          />
+        ) : null}
+
+        {ready && item.words ? (
+          <details className="rounded-xl border p-3">
+            <summary className="cursor-pointer text-sm font-medium">Fix the caption words</summary>
+            <form action={saveWords} className="mt-2 space-y-2">
+              <input type="hidden" name="id" value={item.id} />
+              <textarea key={item.words} name="words" defaultValue={item.words} rows={8} maxLength={5000} aria-label="Caption words" className="border-input bg-background w-full rounded-md border px-2 py-1 text-sm" />
+              <p className="text-muted-foreground text-xs">Correct wrong words only. The video is then made again.</p>
+              <Button type="submit" variant="outline" disabled={saving}>
+                {saving ? "Saving…" : "Save words and re-edit"}
+              </Button>
+              <Said state={wordsState} />
+            </form>
+          </details>
+        ) : null}
+
+        {item.busy ? null : (
+          <form action={remove} className="space-y-2 border-t pt-3">
+            <input type="hidden" name="id" value={item.id} />
+            {sure ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span>Delete this video for good?</span>
+                <Button type="submit" disabled={deleting} className="bg-red-600 text-white hover:bg-red-700">
+                  {deleting ? "Deleting…" : "Yes, delete"}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setSure(false)}>
+                  No
+                </Button>
+              </div>
+            ) : (
+              <Button type="button" onClick={() => setSure(true)} className="bg-red-600 text-white hover:bg-red-700">
+                <Trash2 aria-hidden /> Delete
+              </Button>
+            )}
+            <Said state={deleteState} />
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

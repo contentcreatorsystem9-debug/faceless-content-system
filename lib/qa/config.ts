@@ -146,6 +146,27 @@ export const EDIT = {
 } as const;
 
 /**
+ * Upload & Edit (owner, 3 Dec 2026): the team uploads a recording of a person talking and gets it
+ * edited. Nothing is cut. Files delete themselves after RETENTION days.
+ */
+export const UPLOAD_EDIT = {
+  max_seconds: 180,
+  /** A little over 3:00 is still accepted (phones round up). */
+  slack_s: 5,
+  max_bytes: 1024 * 1024 * 1024,
+  /** Making the 1080x1920, 30 fps copy the editor works on (high quality: crf 18). */
+  convert_timeout_s: 1800,
+  crf: 18,
+  /** One storage download or upload of these big files. */
+  storage_timeout_s: 900,
+  /** The task's compute limit; a 3 minute scenes edit takes about half an hour on the laptop. */
+  task_max_duration_s: 7200,
+} as const;
+
+/** Auto-delete (owner approved the list, 3 Dec 2026). lib/retention.ts says what is never deleted. */
+export const RETENTION = { upload_days: 7, old_copy_days: 7 } as const;
+
+/**
  * B-roll cut-ins (Phase 4 part B, lib/broll.ts planBroll). PRODUCT.md "Video
  * formats" + QA-SPEC Gate 4: each cut-in 1.5 to 3 s, 2 to 4 of them when they
  * fit, total coverage talking ≤ 25% / story ≤ 60% of the video, never during
@@ -178,7 +199,10 @@ export const MUSIC = {
   fade_out_s: 1.5,
   /** sidechaincompress (ffmpeg 7.1 `-h filter=sidechaincompress`): threshold is linear 0.000976563..1. */
   duck: { threshold: 0.02, ratio: 8, attack_ms: 20, release_ms: 400 },
-  /** QA-SPEC Gate 4. */
+  /**
+   * QA-SPEC Gate 4. Not applied when the team chose the volume on the slider (owner, 3 Dec 2026:
+   * "100% is very loud, the admin adjusts"); lib/music-levels.ts then also ducks the music less.
+   */
   min_voice_over_music_db: 15,
 } as const;
 
@@ -377,4 +401,6 @@ export const SCENES = {
    * time of a 60 s video on the Trigger machine (docs/REMOTION-PLAN.md).
    */
   render_timeout_s: 1200,
+  /** Longer videos get this many seconds of drawing time per second of video (when more than above). */
+  render_timeout_per_video_s: 20,
 } as const;

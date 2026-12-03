@@ -24,7 +24,7 @@ export const sceneSchema = z.object({
 });
 
 export const scenePlanSchema = z.object({
-  scenes: z.array(sceneSchema).min(1).max(30),
+  scenes: z.array(sceneSchema).min(1).max(120),
   /** b-roll search words → the stock video used. */
   clips: z.record(z.string(), z.string()).default({}),
   /** b-roll search words → the stock photo used. */
@@ -49,7 +49,7 @@ export const ACTION_LABELS: Record<ChangeAction, string> = {
 
 export const sceneChangeSchema = z.object({
   /** The scene's number as shown to the team (1 is the first). */
-  scene: z.number().int().min(1).max(30),
+  scene: z.number().int().min(1).max(120),
   action: z.enum(CHANGE_ACTIONS),
   /** English stock search words for new_clip / photo ("" = keep the old ones). */
   search: z.string().max(100).default(""),

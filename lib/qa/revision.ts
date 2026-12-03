@@ -2,8 +2,11 @@ import type { RunTask } from "@/lib/qa/script-pipeline";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { editJobFor } from "@/lib/qa/edit-job";
 import type { GateContext, PipelineStore } from "@/lib/qa/pipeline-types";
+
+/** All a re-edit needs; Upload & Edit gives its own (lib/uploads/store.ts). */
+export type RevisionStore = Pick<PipelineStore, "getGateContext" | "moveVideo" | "setPostStatus">;
 import { applyChanges, canChange, describeScene, type SceneChange, type ScenePlan } from "@/lib/scene-revision";
-import { MUSIC_LEVELS, type MusicLevel } from "@/lib/music-levels";
+import { gainForPercent } from "@/lib/music-levels";
 import { PlainError } from "@/lib/plain-error";
 import type { EditJob } from "@/lib/edit-flow";
 
@@ -32,7 +35,7 @@ const saidDuring = (manifest: EditManifest, from: number, to: number) =>
     .join(" ")
     .slice(0, 400);
 
-async function queued(videoId: string, store: PipelineStore): Promise<{ ctx: GateContext; manifest: EditManifest; plan: ScenePlan }> {
+async function queued(videoId: string, store: RevisionStore): Promise<{ ctx: GateContext; manifest: EditManifest; plan: ScenePlan }> {
   const ctx = await store.getGateContext(videoId);
   if (!ctx) throw new PlainError("Video not found.");
   if (ctx.video.status !== "team_review") throw new PlainError(NOT_IN_QUEUE);
@@ -42,15 +45,16 @@ async function queued(videoId: string, store: PipelineStore): Promise<{ ctx: Gat
   return { ctx, manifest: parsed.data, plan };
 }
 
-export type Proposal = { changes: SceneChange[]; summary: string; cannot: string; music?: string; level?: MusicLevel };
+/** volume: the percent on the music slider (lib/music-levels.ts). */
+export type Proposal = { changes: SceneChange[]; summary: string; cannot: string; music?: string; volume?: number };
 
 /** What would change: the team's per-scene picks, plus what the AI reads in their comment. */
 export async function proposeRevision(
-  input: { videoId: string; comment: string; picked: SceneChange[]; music?: string; level?: MusicLevel },
-  deps: { store: PipelineStore; run: RunTask },
+  input: { videoId: string; comment: string; picked: SceneChange[]; music?: string; volume?: number },
+  deps: { store: RevisionStore; run: RunTask },
 ): Promise<Proposal> {
   const comment = input.comment.trim().slice(0, MAX_COMMENT);
-  if (!comment && input.picked.length === 0 && !input.music && !input.level) throw new PlainError("Write what should change, choose it next to a scene, or pick other music.");
+  if (!comment && input.picked.length === 0 && !input.music && !input.volume) throw new PlainError("Write what should change, choose it next to a scene, or pick other music.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
 
   let read: Proposal = { changes: [], summary: "", cannot: "" };
@@ -76,15 +80,15 @@ export async function proposeRevision(
   const changes = asked.filter((c) => canChange(plan, c));
   const skipped = asked.filter((c) => c.scene <= plan.scenes.length && !canChange(plan, c)).map((c) => c.scene);
   const cannot = [read.cannot, skipped.length > 0 ? `Scene ${skipped.join(", ")} (opening or closing card) cannot be replaced.` : ""].filter(Boolean).join(" ");
-  return { changes, summary: read.summary, cannot, ...(input.music ? { music: input.music } : {}), ...(input.level ? { level: input.level } : {}) };
+  return { changes, summary: read.summary, cannot, ...(input.music ? { music: input.music } : {}), ...(input.volume ? { volume: input.volume } : {}) };
 }
 
 /** Starts the re-edit. `start` triggers the edit task; if that fails the video goes back to the queue. */
 export async function startRevision(
-  input: { videoId: string; changes: SceneChange[]; comment: string; summary: string; admin: string; music?: string; level?: MusicLevel },
-  deps: { store: PipelineStore; start: (job: EditJob, key: string) => Promise<void>; now?: () => Date },
+  input: { videoId: string; changes: SceneChange[]; comment: string; summary: string; admin: string; music?: string; volume?: number },
+  deps: { store: RevisionStore; start: (job: EditJob, key: string) => Promise<void>; now?: () => Date },
 ): Promise<{ revision: number }> {
-  if (input.changes.length === 0 && !input.music && !input.level) throw new PlainError("There is nothing to change.");
+  if (input.changes.length === 0 && !input.music && !input.volume) throw new PlainError("There is nothing to change.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
   const changed = applyChanges(plan, input.changes);
   const revision = (manifest.revision ?? 0) + 1;
@@ -93,7 +97,7 @@ export async function startRevision(
     ...base,
     sceneRenderer: "remotion",
     ...(input.music ? { musicName: input.music } : {}),
-    ...(input.level ? { musicGainDb: MUSIC_LEVELS[input.level].gain_db } : {}),
+    ...(input.volume ? { musicGainDb: gainForPercent(input.volume) } : {}),
     savedPlan: changed.plan,
     revision,
     revisions: [
@@ -101,6 +105,8 @@ export async function startRevision(
       { comment: input.comment.trim().slice(0, MAX_COMMENT), summary: input.summary.slice(0, 600), by: input.admin, at: (deps.now ?? (() => new Date()))().toISOString() },
     ].slice(-10),
     avoidBrollClips: [...new Set([...(base.avoidBrollClips ?? []), ...changed.avoid])].slice(-20),
+    // Only the music or its volume: keep the picture, mix the sound again (about a minute).
+    ...(input.changes.length === 0 && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
   };
 
   // Only one click wins: the video leaves the queue before the task is started.

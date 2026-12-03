@@ -365,6 +365,10 @@ export function mockNativeScript(input: { items: string[] }): { items: string[] 
   return { items: [...input.items] };
 }
 
+export function mockRomanWords(input: { words: string[] }): { words: string[] } {
+  return { words: [...input.words] };
+}
+
 export function mockPronunciation(input: { words: string[] }): PronunciationOutput {
   return { suggestions: input.words.map((written) => ({ written, say_as: mockRespell(written) })) };
 }

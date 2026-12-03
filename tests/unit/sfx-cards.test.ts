@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildEditArgs, buildLoudnessMeasureArgs } from "@/lib/edit";
 import { audioFilterGraph } from "@/lib/music";
-import { MUSIC_LEVELS } from "@/lib/music-levels";
+import { gainForPercent, musicDuckRatio, parsePercent, percentForGain, previewVolume } from "@/lib/music-levels";
 import { applyDirectorRules } from "@/lib/scene-director";
 import { buildSfxArgs, sfxCues } from "@/lib/sfx";
 import { planScenes, type Beat } from "@/lib/style-kits";
@@ -86,9 +86,21 @@ describe("name card and timeline card", () => {
 });
 
 describe("music volume", () => {
+  it("turns the slider's percent into the mix level and back", () => {
+    expect([5, 50, 75, 100].map(gainForPercent)).toEqual([-30.4, -16, -8, 0]);
+    expect(percentForGain(-16)).toBe(50);
+    expect(percentForGain(-40)).toBe(5);
+    expect([-30, -16, -8, 0].map(musicDuckRatio)).toEqual([8, 8, 4.75, 1.5]);
+    expect(previewVolume(50)).toBeCloseTo(0.06, 2);
+    expect(previewVolume(100)).toBeCloseTo(0.58, 2);
+    expect([parsePercent("60"), parsePercent(""), parsePercent("500"), parsePercent("6.5")]).toEqual([60, undefined, undefined, undefined]);
+  });
+
   it("uses the chosen level in the mix, else the usual one", () => {
     const music = { input: 1, durationS: 10 };
-    expect(audioFilterGraph({ music: { ...music, gain_db: MUSIC_LEVELS.soft.gain_db }, loudness: null })).toContain("volume=-21dB[bed]");
+    const loud = audioFilterGraph({ music: { ...music, gain_db: gainForPercent(100) }, loudness: null });
+    expect(loud).toContain("volume=0dB[bed]");
+    expect(loud).toContain("ratio=1.5:");
     expect(audioFilterGraph({ music, loudness: null })).toContain("volume=-16dB[bed]");
   });
 });

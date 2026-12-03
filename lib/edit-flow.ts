@@ -10,22 +10,23 @@ import { scriptOutput } from "@/lib/ai-schemas";
 import { getBrollProvider, planBroll, type BrollProvider, type Orientation } from "@/lib/broll";
 import { CAPTION_STYLES, CAPTION_STYLE_NAMES, alignWords, buildAss, groupPages } from "@/lib/captions";
 import { ffprobeBin, ffmpegBin, parseProbe, probeArgs } from "@/lib/clip-checks/media";
-import { buildEditArgs, buildLoudnessMeasureArgs, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
+import { buildEditArgs, buildRemixArgs, buildLoudnessMeasureArgs, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
 import { parseLoudnormJson, type MusicLibrary } from "@/lib/music";
 import { pickMusicBed } from "@/lib/music-store";
 import { PlainError } from "@/lib/plain-error";
 import { EDIT, MUSIC, SCENES } from "@/lib/qa/config";
-import type { EditManifest } from "@/lib/qa/edit-manifest";
+import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { buildGraphicsLayerProps, GRAPHICS_LAYER, type GraphicsLayerProps } from "@/lib/graphics-layer";
 import { getSttProvider, transcriptSchema, type SttProvider, type Transcript } from "@/lib/stt";
 import { timeBeats } from "@/lib/scene-timing";
 import type { ClaudeImage } from "@/lib/claude";
 import type { Director } from "@/lib/scene-director";
 import { buildSfxArgs, sfxCues } from "@/lib/sfx";
+import { ctaButtons } from "@/lib/cta-buttons";
 import { SCENES_RENDER_END, SCENES_SEARCH_END, STAGE_START } from "@/lib/edit-progress";
 import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
 import type { ScenesMedia } from "@/lib/scenes-render";
-import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat } from "@/lib/style-kits";
+import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat, type SceneType } from "@/lib/style-kits";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
@@ -103,7 +104,14 @@ export const editJobSchema = z.object({
   /** A music track from Storage assets/music/ (the team's choice, or the one used last time). */
   musicName: z.string().max(200).nullable().optional(),
   /** The team's music volume (lib/music-levels.ts). */
-  musicGainDb: z.number().min(-30).max(-12).optional(),
+  musicGainDb: z.number().min(-33).max(0).optional(),
+  /**
+   * A music / volume change only: keep the picture of the finished video `fromPath` (built as
+   * `manifest`) and mix the sound again. No transcript, stock search or scene drawing.
+   */
+  audioOnly: z.object({ fromPath: z.string().min(1).max(400), manifest: editManifestSchema }).optional(),
+  /** An uploaded recording (Upload & Edit): no brand tag or name on screen. */
+  plainScreen: z.boolean().default(false),
   /** The scene plan to draw again (a re-edit or a Gate rebuild): no director, same clips where possible. */
   savedPlan: scenePlanSchema.nullable().optional(),
   /** Team re-edits so far and what they asked (kept in the manifest). */
@@ -404,6 +412,66 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     const rawFile = path.join(workDir, "raw.mp4");
     await writeFile(rawFile, await deps.files.download(video.raw_path));
 
+    /** The soft sounds for these scenes and button presses, or null (silent kit, or it failed). */
+    const makeSfx = async (scenes: { type: SceneType; start_s: number }[] | null, clicks: number[], durationS: number) => {
+      const cues = scenes ? sfxCues(scenes, job.styleKit, clicks) : [];
+      if (cues.length === 0) return null;
+      const file = path.join(workDir, "sfx.wav");
+      try {
+        await deps.ffmpeg(buildSfxArgs({ cues, durationS, output: file }), { timeoutS: EDIT.loudness_timeout_s });
+        return file;
+      } catch (error) {
+        logAdminError("[edit] sound effects failed; the video is made without them", { videoId: video.id }, error);
+        return null;
+      }
+    };
+
+    // A music / volume change: the picture stays, only the sound is mixed again. (A label or trial
+    // mark that is now needed and was not there means a full edit instead.)
+    const remix = job.audioOnly;
+    if (remix && remix.manifest.ai_label === (job.aiLabel || video.ai_label) && remix.manifest.watermark === (job.watermark || video.watermark)) {
+      const before = remix.manifest;
+      if (!remix.fromPath.startsWith(`final/${video.brand_id}/${video.id}/`)) throw refuse("the finished file does not match this video");
+      const pictureFile = path.join(workDir, "picture.mp4");
+      await writeFile(pictureFile, await deps.files.download(remix.fromPath));
+      enter("probe");
+      const lengthS = await (deps.probeDurationS ?? probeDurationS)(rawFile);
+      enter("music");
+      const track = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir, undefined, job.musicName);
+      const sounds = await makeSfx(before.scenes, before.cta_clicks ?? [], lengthS);
+      enter("loudness");
+      const loud = parseLoudnormJson(
+        (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: track.file, durationS: lengthS, sfxPath: sounds, musicGainDb: job.musicGainDb }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
+      );
+      enter("ffmpeg");
+      const mixed = path.join(workDir, "final.mp4");
+      await deps.ffmpeg(
+        buildRemixArgs({ voice: rawFile, picture: pictureFile, output: mixed, durationS: lengthS, musicPath: track.file, musicGainDb: job.musicGainDb, sfxPath: sounds, loudness: loud }),
+      );
+      if ((await stat(mixed)).size === 0) throw new Error("ffmpeg wrote an empty file");
+      enter("upload");
+      uploadStarted = true;
+      await deps.files.upload(finalPath, new Uint8Array(await readFile(mixed)), "video/mp4");
+      deps.progress?.(100, "done");
+      took.push(`upload=${Math.round((Date.now() - stageAt) / 100) / 10}s`);
+      console.info(`[edit] timing (sound only) video=${video.id} total=${Math.round((Date.now() - startedAt) / 1000)}s ${took.join(" ")}`);
+      const remixed: EditManifest = {
+        ...before,
+        music: { bed_id: track.id, gain_db: job.musicGainDb ?? MUSIC.bed_gain_db, ...(job.musicGainDb !== undefined ? { chosen: true } : {}) },
+        revision: job.revision,
+        revisions: job.revisions,
+      };
+      const status = before.not_applied.length > 0 ? "team_review" : "final_qa";
+      const why = status === "team_review" ? missingExtrasMessage(before.not_applied) : null;
+      if (!(await deps.store.finishEdit(video.id, run, { status, final_path: finalPath, error: why, edit_manifest: remixed }))) return await superseded();
+      promoted = true;
+      return await afterPromotion(
+        status,
+        why ? EXTRAS_TEAM_REASON : null,
+        why ? { status: "needs_team", finalPath, notApplied: before.not_applied, reason: why } : { status: "edited", finalPath, notApplied: [] },
+      );
+    }
+
     enter("transcript");
     let transcript = job.transcript ?? null;
     if (!transcript) {
@@ -577,7 +645,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       const props: StyleTemplateProps = {
         kit: job.styleKit,
         duration_s: Math.round(durationS * 1000) / 1000,
-        tag: job.scenesBrand?.tag ?? "QUICK TIP",
+        tag: job.scenesBrand?.tag ?? (job.plainScreen ? "" : "QUICK TIP"),
         role_label: job.scenesBrand?.role_label ?? "",
         headline: job.hook,
         headline_key: headlineKey(job.hook, job.editPlan.emphasis_words),
@@ -588,6 +656,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         caption_style: job.captionStyle,
         scenes,
         emphasis: job.editPlan.emphasis_words,
+        buttons: ctaButtons(alignWords(job.displayText, transcript), job.cta, durationS),
         variant: seed,
         broll: {},
         photos: {},
@@ -601,7 +670,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       const render = deps.scenes ?? (async (input: Parameters<NonNullable<EditDeps["scenes"]>>[0]) => (await import("@/lib/scenes-render")).renderScenesVideo(input));
       deps.progress?.(SCENES_SEARCH_END, "drawing");
       const onProgress = (fraction: number) => deps.progress?.(SCENES_SEARCH_END + fraction * (SCENES_RENDER_END - SCENES_SEARCH_END), "drawing");
-      const done = await withTimeout(render({ props, media, fontsDir, workDir, outFile, onProgress }), SCENES.render_timeout_s * 1000, "scenes video");
+      const limitS = Math.max(SCENES.render_timeout_s, durationS * SCENES.render_timeout_per_video_s);
+      const done = await withTimeout(render({ props, media, fontsDir, workDir, outFile, onProgress }), limitS * 1000, "scenes video");
       console.info(`[edit] scenes render video=${video.id} frames=${done.frames} render=${done.render_s}s`);
       if ((await stat(outFile)).size === 0) throw new Error("the scenes video file is empty");
       console.info(`[edit] scenes video=${video.id} kit=${job.styleKit} scenes=${scenes.map((x) => x.type).join(",")}`);
@@ -715,17 +785,9 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     // p4-b2: loudness pass 1 (the same audio chain, measure only); pass 2 is in the final command.
     // Soft sounds where the picture or a card changes (scenes videos; none in the calm kit).
     // A failure only means a video without them.
-    let sfxFile: string | null = null;
-    const cues = scenesManifest ? sfxCues(scenesManifest, job.styleKit) : [];
-    if (cues.length > 0) {
-      const file = path.join(workDir, "sfx.wav");
-      try {
-        await deps.ffmpeg(buildSfxArgs({ cues, durationS, output: file }), { timeoutS: EDIT.loudness_timeout_s });
-        sfxFile = file;
-      } catch (error) {
-        logAdminError("[edit] sound effects failed; the video is made without them", { videoId: video.id }, error);
-      }
-    }
+    // A click for each follow / share button the pointer presses (only the scenes video draws them).
+    const clicks = scenesManifest ? ctaButtons(alignWords(job.displayText, transcript), job.cta, durationS).flatMap((g) => g.clicks.map((c) => c.at_s)) : [];
+    const sfxFile = await makeSfx(scenesManifest, clicks, durationS);
 
     enter("loudness");
     const measured = parseLoudnormJson(
@@ -803,6 +865,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       scenes: scenesManifest,
       ...(scenesManifest ? { scene_plan_by: planBy } : {}),
       scene_plan: scenesManifest ? drawnPlan : null,
+      ...(scenesManifest ? { cta_clicks: clicks } : {}),
       revision: job.revision,
       revisions: job.revisions,
     };
@@ -833,7 +896,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     if (promoted) return { status: "failed", error: message };
     // p4-b1 (QA SF2): record the failure only while THIS run still owns the claim. If another
     // run took over (and maybe finished: final_qa), its row, post and final file are not ours.
-    const owned = await deps.store.finishEdit(video.id, run, { status: "team_review", final_path: null, error: message });
+    // A failed music change keeps the finished video that was there.
+    const owned = await deps.store.finishEdit(video.id, run, { status: "team_review", final_path: job.audioOnly?.fromPath ?? null, error: message });
     if (!owned) return superseded();
     // Never leave a half-written or unrecorded final in storage (only our own run-scoped object).
     if (uploadStarted) await removeOurFile();

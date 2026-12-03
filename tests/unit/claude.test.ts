@@ -58,6 +58,7 @@ const INPUTS: { [K in ClaudeTaskName]: unknown } = {
   pronunciation_suggest: { words: ["Ayesha", "Gulberg"] },
   client_email_line: { client_name: "Dr. Ayesha Clinic", subject: "Your content plan is ready", message: ["Your content plan is ready."] },
   native_script: { script: "arabic", items: ["Air", "BnB"] },
+  roman_words: { words: ["آپ", "follow"] },
   scene_director: {
     display_text: "Stop scrolling. Here is one tip. Follow for more.",
     hook: "Stop scrolling.",
