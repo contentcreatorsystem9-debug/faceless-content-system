@@ -35,7 +35,9 @@ export async function saveUpload(meta: UploadMeta): Promise<void> {
 }
 
 export async function getUpload(id: string): Promise<UploadMeta | null> {
-  const { data, error } = await videos().download(metaPath(id));
+  // A new address every time: storage may otherwise hand out the old record for about a minute
+  // after it changed, and a cancelled edit would still look like it is running.
+  const { data, error } = await videos().download(metaPath(id), { cacheNonce: `${Date.now()}` }, { cache: "no-store" });
   if (error || !data) return null;
   const parsed = uploadMetaSchema.safeParse(JSON.parse(await data.text()));
   return parsed.success ? parsed.data : null;
