@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/plain-error";
-import { submitClientFeedbackAction } from "@/app/dashboard/actions";
+import { submitClientFeedbackAction } from "@/app/(app)/dashboard/actions";
 
 const idle: ActionState = { status: "idle", message: "" };
 

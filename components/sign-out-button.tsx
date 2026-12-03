@@ -1,5 +1,5 @@
 import { LogOut } from "lucide-react";
-import { signOut } from "@/app/actions/auth";
+import { signOut } from "@/app/(app)/actions/auth";
 
 /** One "Log out" button for the admin and client headers. */
 export function SignOutButton() {

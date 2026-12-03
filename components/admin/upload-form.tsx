@@ -3,7 +3,7 @@
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { createUploadAction, startUploadAction } from "@/app/admin/upload/actions";
+import { createUploadAction, startUploadAction } from "@/app/(app)/admin/upload/actions";
 import { Button } from "@/components/ui/button";
 
 // A title and a video file. The file goes straight to storage (not through our server), with its

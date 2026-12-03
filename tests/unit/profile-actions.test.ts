@@ -41,7 +41,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const { generateBrandProfile, saveProfileEdit } = await import("@/app/admin/clients/[id]/actions");
+const { generateBrandProfile, saveProfileEdit } = await import("@/app/(app)/admin/clients/[id]/actions");
 
 const idle = { status: "idle" as const, message: "" };
 let fetchSpy: ReturnType<typeof vi.spyOn>;

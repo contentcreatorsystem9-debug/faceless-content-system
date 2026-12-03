@@ -36,7 +36,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 const notifyClient = vi.fn(async () => true);
 vi.mock("@/lib/admin-notify", () => ({ notifyClient: (...a: unknown[]) => notifyClient(...(a as [])) }));
 
-const { emailClientAboutRequestAction } = await import("@/app/admin/clients/[id]/feedback-actions");
+const { emailClientAboutRequestAction } = await import("@/app/(app)/admin/clients/[id]/feedback-actions");
 const ID = "51000000-0000-4000-8000-000000000001";
 
 beforeEach(() => {

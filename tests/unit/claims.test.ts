@@ -32,7 +32,7 @@ vi.mock("@/lib/auth", () => ({ requireAdmin: () => requireAdmin() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/claims-store", () => ({ createClaimStore: () => claimMem.claims }));
 
-const { clearStuckClaimAction } = await import("@/app/admin/claims-actions");
+const { clearStuckClaimAction } = await import("@/app/(app)/admin/claims-actions");
 
 const ADMIN = "admin@example.com";
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();

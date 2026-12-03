@@ -4,6 +4,24 @@ import { isAdminEmail } from "@/lib/admin";
 import { isLocalAuthBypassEnabled } from "@/lib/config";
 import { isAdminPath, isProtectedPath } from "@/lib/safe-redirect";
 
+/** Preserve old Supabase emails that still point at the former home page. */
+export function legacyAuthCallbackUrl(request: NextRequest): URL | null {
+  if (request.nextUrl.pathname !== "/") return null;
+  const code = request.nextUrl.searchParams.get("code");
+  const tokenHash = request.nextUrl.searchParams.get("token_hash");
+  if (!code && !tokenHash) return null;
+
+  const callback = request.nextUrl.clone();
+  callback.pathname = "/auth/callback";
+  callback.search = "";
+  if (code) callback.searchParams.set("code", code);
+  if (tokenHash) callback.searchParams.set("token_hash", tokenHash);
+  const type = request.nextUrl.searchParams.get("type");
+  if (type) callback.searchParams.set("type", type);
+  callback.searchParams.set("next", "/admin");
+  return callback;
+}
+
 // Runs before every page request (Next.js 16 calls middleware "proxy").
 // 1. Keeps login sessions fresh.
 // 2. Quick check: logged-out people can't open /dashboard or /admin,
@@ -13,6 +31,9 @@ export async function proxy(request: NextRequest) {
   const { response, user } = await updateSession(request);
   const path = request.nextUrl.pathname;
   const localBypass = isLocalAuthBypassEnabled();
+
+  const legacyAuthUrl = legacyAuthCallbackUrl(request);
+  if (legacyAuthUrl) return withSessionCookies(response, NextResponse.redirect(legacyAuthUrl));
 
   // The local bypass skips authentication for previewing both workspaces.
   // Do not redirect /dashboard to /admin: that made the customer dashboard

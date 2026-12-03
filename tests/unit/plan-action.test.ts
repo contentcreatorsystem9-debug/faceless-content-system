@@ -47,7 +47,7 @@ vi.mock("@/lib/claude", async (importActual) => {
   return { ...actual, runClaudeTask: (...args: unknown[]) => runClaudeTask(...args) };
 });
 
-const { planNextFourWeeks } = await import("@/app/admin/clients/[id]/actions");
+const { planNextFourWeeks } = await import("@/app/(app)/admin/clients/[id]/actions");
 const { runClaudeTask: realRun } = await vi.importActual<typeof import("@/lib/claude")>("@/lib/claude");
 
 const idle = { status: "idle" as const, message: "" };

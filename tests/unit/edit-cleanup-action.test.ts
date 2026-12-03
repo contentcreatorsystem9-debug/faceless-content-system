@@ -9,7 +9,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/edit-store", () => ({ createCleanupStore: () => ({}), createRunFileStorage: () => ({}) }));
 vi.mock("@/lib/edit-cleanup", () => ({ cleanupStrayRunFiles: (deps: unknown) => cleanup(deps) }));
 
-const { cleanupEditFilesAction } = await import("@/app/admin/edit-cleanup-actions");
+const { cleanupEditFilesAction } = await import("@/app/(app)/admin/edit-cleanup-actions");
 const idle = { status: "idle" as const, message: "" };
 const form = (confirm?: string) => {
   const data = new FormData();

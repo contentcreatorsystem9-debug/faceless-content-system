@@ -27,7 +27,7 @@ vi.mock("@/lib/consent-store", () => ({
 vi.mock("@/lib/heygen-spend-store", () => ({ createSpendStore: () => spend.store }));
 let spend: ReturnType<typeof memorySpendStore>;
 
-const actions = await import("@/app/admin/consents/actions");
+const actions = await import("@/app/(app)/admin/consents/actions");
 
 const idle = { status: "idle" as const, message: "" };
 const MB = 1024 * 1024;

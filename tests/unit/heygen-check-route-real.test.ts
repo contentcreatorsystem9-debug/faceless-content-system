@@ -12,7 +12,7 @@ vi.mock("@/lib/config", async (importOriginal) => ({
   isMockHeygen: () => false,
 }));
 
-const { GET } = await import("@/app/api/admin/heygen-check/route");
+const { GET } = await import("@/app/(app)/api/admin/heygen-check/route");
 
 const savedEnv = { ...process.env };
 beforeEach(() => {

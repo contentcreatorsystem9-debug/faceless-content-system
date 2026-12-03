@@ -30,7 +30,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const { createManagedBrand } = await import("@/app/admin/clients/new/actions");
+const { createManagedBrand } = await import("@/app/(app)/admin/clients/new/actions");
 
 function validForm() {
   const data = new FormData();

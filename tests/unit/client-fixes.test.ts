@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("@/lib/video-store", () => ({ createVideoFiles: () => ({ signedUrl }) }));
 
-const { GET } = await import("@/app/api/dashboard/videos/[id]/route");
+const { GET } = await import("@/app/(app)/api/dashboard/videos/[id]/route");
 const { notifyAdmins } = await import("@/lib/admin-notify");
 const { customerVideoState, planFullyApproved } = await import("@/lib/customer-dashboard");
 const { feedbackLabel, needsAction } = await import("@/lib/client-feedback-store");

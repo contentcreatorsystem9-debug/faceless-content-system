@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedOrigins, corsHeaders, FLOOD, handleContact, handleWaitlist, type PublicFormDeps } from "@/lib/public-forms";
+import { corsHeaders, FLOOD, handleContact, handleWaitlist, type PublicFormDeps } from "@/lib/public-forms";
 
 // The landing site's waitlist and contact forms (app/api/public/*): validation, the spam trap,
 // duplicates, the flood guard, the emails, and which websites may call the API.
@@ -102,12 +102,9 @@ describe("contact", () => {
 });
 
 describe("who may call the API from a browser", () => {
-  it("only the listed websites get CORS headers; localhost:3100 outside production only", () => {
-    const prod = allowedOrigins({ LANDING_ORIGINS: "https://twinly.example/, https://www.twinly.example", NODE_ENV: "production" });
-    expect(prod).toEqual(["https://twinly.example", "https://www.twinly.example"]);
-    expect(allowedOrigins({ NODE_ENV: "development" })).toEqual(["http://localhost:3100"]);
-    expect(corsHeaders("https://twinly.example", prod)["Access-Control-Allow-Origin"]).toBe("https://twinly.example");
-    expect(corsHeaders("https://evil.example", prod)["Access-Control-Allow-Origin"]).toBeUndefined();
-    expect(corsHeaders(null, prod)["Access-Control-Allow-Origin"]).toBeUndefined();
+  it("allows the merged app origin and refuses other browser origins", () => {
+    expect(corsHeaders("http://localhost:3000", true)["Access-Control-Allow-Origin"]).toBe("http://localhost:3000");
+    expect(corsHeaders("https://evil.example", false)["Access-Control-Allow-Origin"]).toBeUndefined();
+    expect(corsHeaders(null, false)["Access-Control-Allow-Origin"]).toBeUndefined();
   });
 });

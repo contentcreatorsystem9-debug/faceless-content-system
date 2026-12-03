@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { renderEmailHtml } from "@/lib/email-template";
 
-// The public landing site's two forms (frontend/): waitlist and contact. Pure logic with its
+// The public landing site's two forms: waitlist and contact. Pure logic with its
 // dependencies passed in, so it is tested without a database or email. The routes are
-// app/api/public/waitlist and app/api/public/contact; the real dependencies are in
+// app/(app)/api/public/waitlist and app/(app)/api/public/contact; the real dependencies are in
 // lib/public-forms-deps.ts.
 
 const email = z.string().trim().toLowerCase().email().max(254);
@@ -136,19 +136,10 @@ export async function handleContact(raw: unknown, deps: PublicFormDeps): Promise
   }
 }
 
-/** Which website may call the API from a browser: LANDING_ORIGINS (comma list), plus localhost:3100 outside production. */
-export function allowedOrigins(env: { LANDING_ORIGINS?: string; NODE_ENV?: string }): string[] {
-  const list = (env.LANDING_ORIGINS ?? "")
-    .split(",")
-    .map((o) => o.trim().replace(/\/$/, ""))
-    .filter(Boolean);
-  if (env.NODE_ENV !== "production") list.push("http://localhost:3100");
-  return list;
-}
-
-export function corsHeaders(origin: string | null, allowed: string[]): Record<string, string> {
+/** Same-origin browser posts are allowed; cross-origin browsers receive no CORS permission. */
+export function corsHeaders(origin: string | null, sameOrigin: boolean): Record<string, string> {
   const base = { Vary: "Origin" };
-  if (!origin || !allowed.includes(origin)) return base;
+  if (!origin || !sameOrigin) return base;
   return {
     ...base,
     "Access-Control-Allow-Origin": origin,

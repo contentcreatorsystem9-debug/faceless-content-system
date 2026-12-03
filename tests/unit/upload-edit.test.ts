@@ -1,6 +1,6 @@
 // Upload & Edit and the 7-day auto-delete (owner, 3 Dec 2026).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GET } from "@/app/api/cron/cleanup/route";
+import { GET } from "@/app/(app)/api/cron/cleanup/route";
 import { editJobSchema } from "@/lib/edit-flow";
 import { runRetention } from "@/lib/retention";
 import { planScenes, type Beat } from "@/lib/style-kits";

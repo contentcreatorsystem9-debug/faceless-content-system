@@ -24,7 +24,7 @@ vi.mock("@/lib/consent-store", () => ({ createConsentStore: () => mem.consentMem
 vi.mock("@/lib/video-store", () => ({ createVideoStore: () => mem.store, createVideoFiles: () => files.storage }));
 vi.mock("@/lib/heygen-spend-store", () => ({ createSpendStore: () => spend.store }));
 
-const actions = await import("@/app/admin/consents/likeness-actions");
+const actions = await import("@/app/(app)/admin/consents/likeness-actions");
 
 const idle = { status: "idle" as const, message: "" };
 const form = (values: Record<string, string>) => {

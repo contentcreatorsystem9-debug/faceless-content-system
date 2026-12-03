@@ -54,7 +54,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
 
-const { submitClientBrandAction } = await import("@/app/dashboard/brand/actions");
+const { submitClientBrandAction } = await import("@/app/(app)/dashboard/brand/actions");
 
 function goodForm(): FormData {
   const f = new FormData();

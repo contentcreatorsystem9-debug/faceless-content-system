@@ -1,4 +1,4 @@
--- Landing site forms (2 Dec 2026): the waitlist and the contact form on the public site (frontend/)
+-- Landing site forms (2 Dec 2026): the waitlist and the contact form on the public site
 -- post to /api/public/waitlist and /api/public/contact, which save here with the secret key.
 -- Server only: RLS on, no policies, no grants to anon or authenticated. Re-runnable.
 

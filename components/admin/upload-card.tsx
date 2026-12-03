@@ -2,7 +2,7 @@
 
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
-import { deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/admin/upload/actions";
+import { deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/(app)/admin/upload/actions";
 import { announce } from "@/components/progress/announcer";
 import { RevisionPanel, type Track } from "@/components/admin/revision-panel";
 import { StableVideo } from "@/components/admin/stable-video";

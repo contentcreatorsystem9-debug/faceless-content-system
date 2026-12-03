@@ -1,4 +1,4 @@
-import { clearStuckClaimAction } from "@/app/admin/claims-actions";
+import { clearStuckClaimAction } from "@/app/(app)/admin/claims-actions";
 import { ActionForm } from "@/components/admin/action-form";
 
 /**

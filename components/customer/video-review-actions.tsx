@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { ActionState } from "@/lib/plain-error";
 import { CHANGE_REASONS, changesProblem, MAX_CHANGE_ROUNDS, type ChangeReason } from "@/lib/video-changes";
-import { reviewVideoAction } from "@/app/dashboard/actions";
+import { reviewVideoAction } from "@/app/(app)/dashboard/actions";
 
 // Approve, Suggest changes or Skip. Suggest changes asks what to change; for "Other" the client's
 // own words are needed. The same video is updated and comes back (at most MAX_CHANGE_ROUNDS times).

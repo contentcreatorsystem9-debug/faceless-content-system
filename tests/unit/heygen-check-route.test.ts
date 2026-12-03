@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getCurrentUser = vi.fn();
 vi.mock("@/lib/auth", () => ({ getCurrentUser: () => getCurrentUser() }));
 
-const { GET } = await import("@/app/api/admin/heygen-check/route");
+const { GET } = await import("@/app/(app)/api/admin/heygen-check/route");
 
 const savedEnv = { ...process.env };
 beforeEach(() => {

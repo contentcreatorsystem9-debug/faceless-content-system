@@ -19,7 +19,7 @@ vi.mock("@/lib/pronunciations", () => ({
   updatePronunciation: (...args: unknown[]) => updatePronunciation(...args),
 }));
 
-const actions = await import("@/app/admin/clients/[id]/names/actions");
+const actions = await import("@/app/(app)/admin/clients/[id]/names/actions");
 
 const idle = { status: "idle" as const, message: "" };
 const form = (values: Record<string, string>) => {

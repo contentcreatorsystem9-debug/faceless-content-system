@@ -129,7 +129,7 @@ describe("calibration never writes", () => {
       "lib/qa/calibration.ts",
       "lib/qa/calibration-store.ts",
       "components/admin/calibration-view.tsx",
-      ...readdirSync(path.resolve(process.cwd(), "app/admin/usage")).map((f) => `app/admin/usage/${f}`),
+      ...readdirSync(path.resolve(process.cwd(), "app/(app)/admin/usage")).map((f) => `app/(app)/admin/usage/${f}`),
     ];
     for (const f of files) {
       const src = readFileSync(path.resolve(process.cwd(), f), "utf8");

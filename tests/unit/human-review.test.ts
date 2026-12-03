@@ -124,7 +124,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/plan-slots", () => ({ confirmPlanSlot: (v: unknown) => confirmPlanSlot(v) }));
 vi.mock("@/lib/qa/queue-store", () => ({ createHumanReviewStore: () => ({ review: (a: unknown) => rpcReview(a) }) }));
 
-const { reviewVideoAction } = await import("@/app/admin/qa/actions");
+const { reviewVideoAction } = await import("@/app/(app)/admin/qa/actions");
 const idle = { status: "idle" as const, message: "" };
 
 describe("reviewVideoAction", () => {

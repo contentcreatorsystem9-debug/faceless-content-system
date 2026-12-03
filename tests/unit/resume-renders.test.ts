@@ -16,7 +16,7 @@ vi.mock("@/lib/auth", () => ({ requireAdmin: () => requireAdmin() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/heygen-spend-store", () => ({ createSpendStore: () => spend.store }));
 
-const { resumeRendersAction } = await import("@/app/admin/settings/actions");
+const { resumeRendersAction } = await import("@/app/(app)/admin/settings/actions");
 
 const ADMIN = "admin@example.com";
 const idle = { status: "idle" as const, message: "" };

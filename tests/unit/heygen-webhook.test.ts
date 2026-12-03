@@ -33,7 +33,7 @@ vi.mock("@trigger.dev/sdk", () => ({
   idempotencyKeys: { create: (key: string) => createKey(key) },
 }));
 
-const { POST } = await import("@/app/api/webhooks/heygen/route");
+const { POST } = await import("@/app/(app)/api/webhooks/heygen/route");
 
 const savedEnv = { ...process.env };
 let fetchSpy: ReturnType<typeof vi.spyOn>;

@@ -37,7 +37,7 @@ const notifyClient = vi.fn(async () => true);
 vi.mock("@/lib/admin-notify", () => ({ notifyClient: (...a: unknown[]) => notifyClient(...(a as [])), notifyAdmins: async () => 0 }));
 let openRequests: string[] = [];
 
-const { editTopicAction } = await import("@/app/admin/clients/[id]/actions");
+const { editTopicAction } = await import("@/app/(app)/admin/clients/[id]/actions");
 const { hasOpenRequest } = await import("@/lib/customer-dashboard");
 
 const POST = "41000000-0000-4000-8000-000000000001";

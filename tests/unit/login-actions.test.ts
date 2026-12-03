@@ -14,8 +14,8 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("next/navigation", () => ({ redirect: (url: string) => redirect(url) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ delete: deleteCookie }) }));
 
-const { sendMagicLink } = await import("@/app/login/actions");
-const { signOut } = await import("@/app/actions/auth");
+const { sendMagicLink } = await import("@/app/(app)/login/actions");
+const { signOut } = await import("@/app/(app)/actions/auth");
 const { CUSTOMER_PREVIEW_COOKIE } = await import("@/lib/customer-preview");
 
 function form(email: string) {

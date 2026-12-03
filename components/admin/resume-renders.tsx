@@ -1,4 +1,4 @@
-import { resumeRendersAction } from "@/app/admin/settings/actions";
+import { resumeRendersAction } from "@/app/(app)/admin/settings/actions";
 import { ActionForm } from "@/components/admin/action-form";
 import { requireAdmin } from "@/lib/auth";
 import { createSpendStore } from "@/lib/heygen-spend-store";

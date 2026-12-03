@@ -28,7 +28,7 @@ vi.mock("@/lib/heygen", async (importOriginal) => {
   return { ...real, heygen: (opts?: { forPage?: boolean }) => (wrapClient ? wrapClient(real.heygen(opts)) : real.heygen(opts)) };
 });
 
-const { makeVideoAction } = await import("@/app/admin/clients/[id]/render-actions");
+const { makeVideoAction } = await import("@/app/(app)/admin/clients/[id]/render-actions");
 
 const idle = { status: "idle" as const, message: "" };
 const form = (values: Record<string, string> = {}) => {
