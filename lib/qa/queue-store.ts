@@ -165,16 +165,16 @@ export async function listQueue(): Promise<QueueItem[]> {
 }
 
 /** Post videos being edited or checked right now (call after requireAdmin). */
-export async function listBeingMade(): Promise<{ id: string; brand_id: string; kind: string; status: string; title: string }[]> {
+export async function listBeingMade(): Promise<{ id: string; brand_id: string; kind: string; status: string; final_path: string | null; title: string }[]> {
   if (isLocalDemoMode()) return [];
   const { data, error } = await createAdminClient()
     .from("videos")
-    .select("id, brand_id, kind, status, post:posts(title), brand:brands(name)")
+    .select("id, brand_id, kind, status, final_path, post:posts(title), brand:brands(name)")
     .eq("kind", "post")
     .in("status", ["rendered", "audio_qa", "editing", "final_qa"])
     .order("created_at", { ascending: true })
     .limit(10);
   if (error) fail("list videos being made", error);
-  type Row = { id: string; brand_id: string; kind: string; status: string; post: { title: string } | null; brand: { name: string } | null };
+  type Row = { id: string; brand_id: string; kind: string; status: string; final_path: string | null; post: { title: string } | null; brand: { name: string } | null };
   return ((data ?? []) as unknown as Row[]).map(({ post, brand, ...video }) => ({ ...video, title: `${post?.title ?? "Video"} · ${brand?.name ?? "Unknown client"}` }));
 }

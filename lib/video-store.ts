@@ -225,8 +225,10 @@ export type AdminVideoSummary = {
   /** Audit fix 29: when the client approved it in the portal. */
   customer_approved_at: string | null;
   created_at: string;
+  /** The finished video, when there is one (a re-edit of it can be cancelled). */
+  final_path?: string | null;
 };
-const ADMIN_VIDEO_COLUMNS = "id, brand_id, kind, status, engine, heygen_video_id, late_heygen_video_id, error, customer_approved_at, created_at";
+const ADMIN_VIDEO_COLUMNS = "id, brand_id, kind, status, engine, heygen_video_id, late_heygen_video_id, error, customer_approved_at, created_at, final_path";
 
 export type ClientVideoSummary = AdminVideoSummary & { post_title: string | null };
 

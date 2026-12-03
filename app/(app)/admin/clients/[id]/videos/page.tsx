@@ -5,6 +5,7 @@ import { LiveProgress } from "@/components/progress/live-progress";
 import { BeingMadeBar } from "@/components/progress/being-made-bar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getBrand } from "@/lib/brands";
+import { canCancelVideo } from "@/lib/cancel-edit";
 import { adminVideoProgress, listClientVideos } from "@/lib/video-store";
 
 const statusLabels: Record<string, string> = {
@@ -34,7 +35,7 @@ async function VideosList({ params }: Pick<PageProps<"/admin/clients/[id]/videos
 
   const busy = videos.flatMap((video) => {
     const progress = progressOf.get(video.id);
-    return progress?.state === "running" ? [{ id: video.id, title: video.post_title ?? "Video", progress }] : [];
+    return progress?.state === "running" ? [{ id: video.id, title: video.post_title ?? "Video", progress, cancel: canCancelVideo(video) ? ("video" as const) : undefined }] : [];
   });
   return (
     <>

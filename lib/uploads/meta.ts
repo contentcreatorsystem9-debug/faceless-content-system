@@ -59,6 +59,10 @@ export function daysLeft(createdAt: string, now: number = Date.now()): number {
 
 export const isExpired = (createdAt: string, now: number = Date.now()) => now - Date.parse(createdAt) >= RETENTION.upload_days * 86_400_000;
 
+/** The start of the note on an upload the team cancelled. */
+export const CANCELLED = "Cancelled";
+export const isCancelled = (meta: Pick<UploadMeta, "status" | "error">) => (meta.status === "ready" || meta.status === "failed") && Boolean(meta.error?.startsWith(CANCELLED));
+
 /** Is an edit working on it right now? (An old claim means the worker stopped.) */
 export function isBusy(meta: Pick<UploadMeta, "status" | "claimed_at">, now: number = Date.now()): boolean {
   if (meta.status !== "preparing" && meta.status !== "editing") return false;

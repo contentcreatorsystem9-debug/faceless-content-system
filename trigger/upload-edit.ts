@@ -16,7 +16,7 @@ import { UPLOAD_EDIT } from "../lib/qa/config";
 import type { RunTask } from "../lib/qa/script-pipeline";
 import { createDirector } from "../lib/scene-director";
 import { getSttProvider } from "../lib/stt";
-import { convertArgs, UPLOAD_BRAND, uploadRawPath, type UploadMeta } from "../lib/uploads/meta";
+import { convertArgs, isCancelled, UPLOAD_BRAND, uploadRawPath, type UploadMeta } from "../lib/uploads/meta";
 import { displayTextOf, romanTranscript, stretchingDirector, UPLOAD_CONTEXT, uploadJob } from "../lib/uploads/script";
 import { getUpload, saveUpload, sourceDownloadLink, uploadEditStore } from "../lib/uploads/store";
 
@@ -29,6 +29,8 @@ const TOO_LONG = `Videos can be ${UPLOAD_EDIT.max_seconds / 60} minutes at most.
 const TOO_BIG_FOR_PLAN = "The video is bigger than the storage plan allows (50 MB per file on the free plan). Upgrade Supabase and raise the upload limit, or use a shorter video.";
 
 const ask: RunTask = (task, context) => runClaudeTask(task, context);
+
+const WAS_CANCELLED = "This edit was cancelled.";
 
 /** Downloads, converts, uploads the working copy and writes down what was said. */
 async function prepare(meta: UploadMeta): Promise<UploadMeta> {
@@ -57,6 +59,9 @@ async function prepare(meta: UploadMeta): Promise<UploadMeta> {
     const heard = await getSttProvider().transcribe({ audioPath: raw });
     const transcript = await romanTranscript(heard, ask);
     const next: UploadMeta = { ...meta, raw_path: uploadRawPath(meta.id), transcript, display_text: displayTextOf(transcript) };
+    // Cancelled (or deleted, or started again) while this was running: write nothing.
+    const now = await getUpload(meta.id);
+    if (now?.status !== "preparing" || now.run !== meta.run) throw new AbortTaskRunError(WAS_CANCELLED);
     await saveUpload(next);
     return next;
   } finally {
@@ -73,15 +78,19 @@ export const uploadEditTask = schemaTask({
   run: async ({ id, job }, { ctx }) => {
     let meta = await getUpload(id);
     if (!meta) throw new AbortTaskRunError("This upload was deleted.");
+    // A first edit starts only from "queued": a cancelled one stays cancelled.
+    if (!job && meta.status !== "queued") throw new AbortTaskRunError(WAS_CANCELLED);
     const failed = async (message: string) => {
       const now = await getUpload(id);
-      if (now) await saveUpload({ ...now, status: now.final_path ? "ready" : "failed", error: message, run: null, claimed_at: null });
+      if (now && !isCancelled(now)) await saveUpload({ ...now, status: now.final_path ? "ready" : "failed", error: message, run: null, claimed_at: null });
     };
     try {
       let work: EditJob | undefined = job;
       if (!work) {
-        await saveUpload({ ...meta, status: "preparing", claimed_at: new Date().toISOString(), error: null });
-        if (!meta.raw_path || !meta.transcript || !meta.display_text) meta = await prepare({ ...meta, status: "preparing", claimed_at: new Date().toISOString() });
+        // The run id is kept so Cancel can stop this run.
+        meta = { ...meta, status: "preparing", run: ctx.run.id, claimed_at: new Date().toISOString(), error: null };
+        await saveUpload(meta);
+        if (!meta.raw_path || !meta.transcript || !meta.display_text) meta = await prepare(meta);
         work = uploadJob(meta, readEnv("CAPTION_RENDERER") === "remotion" ? "remotion" : "ass");
       }
       const outcome = await runEditJob(work, {

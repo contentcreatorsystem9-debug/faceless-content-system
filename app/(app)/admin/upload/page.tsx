@@ -12,7 +12,7 @@ import type { Progress } from "@/lib/progress";
 import { RETENTION, UPLOAD_EDIT } from "@/lib/qa/config";
 import { editManifestSchema } from "@/lib/qa/edit-manifest";
 import { sceneRows } from "@/lib/qa/revision";
-import { daysLeft, downloadName, isBusy, UPLOAD_BRAND, type UploadMeta } from "@/lib/uploads/meta";
+import { daysLeft, downloadName, isBusy, isCancelled, UPLOAD_BRAND, type UploadMeta } from "@/lib/uploads/meta";
 import { listUploads, videoLink } from "@/lib/uploads/store";
 import { getEditProgress } from "@/lib/video-store";
 
@@ -30,6 +30,7 @@ async function progressOf(meta: UploadMeta): Promise<Progress> {
   const at = (current: number, state: Progress["state"], headline: string, percent?: number): Progress => ({ steps: STEPS, current, state, headline, ...(percent === undefined ? {} : { percent }) });
   const stopped = (meta.status === "preparing" || meta.status === "editing") && !isBusy(meta);
   if (stopped) return at(2, "failed", "The edit stopped before it finished");
+  if (isCancelled(meta)) return meta.status === "ready" ? at(3, "done", "Ready to download") : at(2, "failed", "Cancelled");
   switch (meta.status) {
     case "uploading":
       return at(0, "waiting", "The file has not arrived yet");
@@ -89,7 +90,7 @@ async function Uploads() {
   );
   return (
     <div className="space-y-6">
-      <BeingMadeBar videos={items.filter((i) => i.progress.state === "running").map((i) => ({ id: i.meta.id, title: i.meta.title, progress: i.progress }))} />
+      <BeingMadeBar videos={items.filter((i) => i.progress.state === "running").map((i) => ({ id: i.meta.id, title: i.meta.title, progress: i.progress, cancel: "upload" as const }))} />
       <LiveProgress top items={items.map((i) => ({ id: i.meta.id, label: i.meta.title, state: i.progress.state, headline: i.progress.headline }))} />
       <UploadForm maxMinutes={UPLOAD_EDIT.max_seconds / 60} />
       {items.length === 0 ? <p className="text-muted-foreground text-sm">No uploaded videos yet.</p> : null}

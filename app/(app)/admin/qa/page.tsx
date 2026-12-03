@@ -3,6 +3,7 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { QueueItemView } from "@/components/admin/qa-queue-item";
 import { adminSection } from "@/lib/admin-sections";
 import { requireAdmin } from "@/lib/auth";
+import { canCancelVideo } from "@/lib/cancel-edit";
 import { LiveProgress } from "@/components/progress/live-progress";
 import { BeingMadeBar } from "@/components/progress/being-made-bar";
 import { listBeingMade, listQueue } from "@/lib/qa/queue-store";
@@ -31,7 +32,7 @@ async function Queue() {
   );
   const live = (
     <>
-      <BeingMadeBar videos={busy.map(({ video, progress }) => ({ id: video.id, title: video.title, progress }))} />
+      <BeingMadeBar videos={busy.map(({ video, progress }) => ({ id: video.id, title: video.title, progress, cancel: canCancelVideo(video) ? ("video" as const) : undefined }))} />
       {/* Videos in the queue are watched too, so one that finishes says so. */}
       <LiveProgress
         top

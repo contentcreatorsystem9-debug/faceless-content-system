@@ -5,6 +5,7 @@ import { BeingMadeBar } from "@/components/progress/being-made-bar";
 import { Card, CardContent } from "@/components/ui/card";
 import { adminSection } from "@/lib/admin-sections";
 import { requireAdmin } from "@/lib/auth";
+import { canCancelVideo } from "@/lib/cancel-edit";
 import { adminVideoProgress, listAdminVideos } from "@/lib/video-store";
 
 const section = adminSection("/admin/videos");
@@ -28,7 +29,7 @@ async function VideoList() {
   );
   const busy = all
     .filter(({ progress }) => progress.state === "running")
-    .map(({ video, progress }) => ({ id: video.id, title: `${video.post_title ?? "Video"} · ${video.brand_name ?? "Unknown client"}`, progress }));
+    .map(({ video, progress }) => ({ id: video.id, title: `${video.post_title ?? "Video"} · ${video.brand_name ?? "Unknown client"}`, progress, cancel: canCancelVideo(video) ? ("video" as const) : undefined }));
   const watched = all.map(({ video, progress }) => ({
     id: video.id,
     label: `${video.post_title ?? "Video"} · ${video.brand_name ?? ""}`,
