@@ -4,7 +4,7 @@ import { tasks } from "@trigger.dev/sdk";
 import { revalidatePath } from "next/cache";
 import { logAdminError, plainAdminMessage } from "@/lib/admin-errors";
 import { requireAdmin } from "@/lib/auth";
-import { notifyVideoReady } from "@/lib/admin-notify";
+import { tellClientVideoApproved } from "@/lib/video-changes-store";
 import { confirmPlanSlot } from "@/lib/plan-slots";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { humanReviewFromForm, reviewQueuedVideo } from "@/lib/qa/human-review";
@@ -25,7 +25,13 @@ export async function reviewVideoAction(_prev: ActionState, formData: FormData):
   const parsed = humanReviewFromForm(formData);
   if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Please check the form." };
   try {
-    const message = await reviewQueuedVideo(parsed.data, { store: createHumanReviewStore(), adminEmail: admin.email, confirmPlanSlot, notifyVideoReady });
+    const message = await reviewQueuedVideo(parsed.data, {
+      store: createHumanReviewStore(),
+      adminEmail: admin.email,
+      confirmPlanSlot,
+      // "Video ready", or "your video was updated" when the client had asked for changes.
+      notifyVideoReady: (brandId) => tellClientVideoApproved(parsed.data.videoId, brandId, admin.email),
+    });
     revalidatePath("/admin/qa");
     return { status: "ok", message };
   } catch (error) {

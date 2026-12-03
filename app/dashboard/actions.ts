@@ -11,6 +11,7 @@ import { readEnv } from "@/lib/config";
 import { confirmUpload, newWords, prepareUpload, removeClip, runClipCheckJob, startConsent } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore } from "@/lib/consent-store";
 import { PlainError, type ActionState } from "@/lib/plain-error";
+import { changeLabel, changesProblem, isChangeReason, MAX_CHANGE_ROUNDS } from "@/lib/video-changes";
 import { notifyAdmins } from "@/lib/admin-notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -20,11 +21,10 @@ import type { checkClipTask } from "@/trigger/check-clip";
 const idleFailure = "Something went wrong. Please try again in a minute.";
 const reviewSchema = z.object({
   video_id: z.string().uuid(),
-  decision: z.enum(["approve", "redo", "skip"]),
+  decision: z.enum(["approve", "changes", "skip"]),
   reason: z.string().max(80).optional(),
   note: z.string().max(500).optional(),
 });
-const reasonValues = ["wrong_words", "does_not_look_like_me", "wrong_topic", "captions", "music", "other"] as const;
 const consentStartSchema = z.object({
   legal_name: z.string().trim().min(3).max(120),
   agree: z.literal("on"),
@@ -56,26 +56,26 @@ export async function reviewVideoAction(_previous: ActionState, formData: FormDa
     note: formText(formData, "note") || undefined,
   });
   if (!parsed.success) return { status: "error", message: "Choose a valid review action." };
-  if (parsed.data.decision === "redo" && !reasonValues.includes(parsed.data.reason as (typeof reasonValues)[number])) {
-    return { status: "error", message: "Choose a reason so the team knows what to fix." };
-  }
-  if (parsed.data.decision !== "redo" && parsed.data.reason) {
+  if (parsed.data.decision === "changes") {
+    const problem = changesProblem(parsed.data.reason, parsed.data.note);
+    if (problem) return { status: "error", message: problem };
+  } else if (parsed.data.reason) {
     return { status: "error", message: "That review action is not valid." };
   }
 
   try {
     const db = await createClient();
-    const { data, error } = await db.rpc("customer_review_video", {
-      p_video_id: parsed.data.video_id,
-      p_decision: parsed.data.decision,
-      p_reason: parsed.data.reason ?? null,
-      p_note: parsed.data.note ?? null,
-    });
+    // "changes" sends the same video back to the team (migration 20261204010000).
+    const { data, error } =
+      parsed.data.decision === "changes"
+        ? await db.rpc("customer_request_video_changes", { p_video_id: parsed.data.video_id, p_reason: parsed.data.reason, p_note: parsed.data.note ?? null })
+        : await db.rpc("customer_review_video", { p_video_id: parsed.data.video_id, p_decision: parsed.data.decision, p_reason: null, p_note: null });
     if (error) throw error;
     const outcome = (data as { outcome?: string } | null)?.outcome;
     const messages: Record<string, ActionState> = {
       approved: { status: "ok", message: "Approved. This video is now in your library." },
-      redo_requested: { status: "ok", message: "Redo requested. The team will prepare another version." },
+      changes_requested: { status: "ok", message: "Your team is updating this video. It will come back here for you to check." },
+      limit: { status: "error", message: `You have used your ${MAX_CHANGE_ROUNDS} change rounds for this video. Approve it, or send your team a message.` },
       skipped: { status: "ok", message: "Skipped. This video will not be used." },
       already_reviewed: { status: "error", message: "This video has already been reviewed." },
       not_allowed: { status: "error", message: "This video is no longer available for review." },
@@ -83,7 +83,7 @@ export async function reviewVideoAction(_previous: ActionState, formData: FormDa
       not_authenticated: { status: "error", message: "Please sign in again." },
     };
     const result = messages[outcome ?? ""] ?? { status: "error", message: idleFailure };
-    if (outcome === "redo_requested") await alertRedo(parsed.data.video_id, parsed.data.reason ?? "other", parsed.data.note);
+    if (outcome === "changes_requested" || outcome === "approved" || outcome === "skipped") await alertDecision(parsed.data.video_id, outcome, parsed.data.reason, parsed.data.note);
     if (result.status === "ok") {
       revalidatePath("/dashboard");
       revalidatePath("/dashboard/review");
@@ -162,8 +162,11 @@ const CHANGE_LABELS: Record<string, string> = {
   profile_approved: "approved the brand profile",
 };
 
-/** Audit fix 30: the team hears about a Redo at once (the RPC already put it in the admin inbox). */
-async function alertRedo(videoId: string, reason: string, note: string | undefined): Promise<void> {
+/**
+ * The team hears about every decision on a video (owner, 4 Dec 2026; a change request is also in the
+ * admin inbox and the QA queue already, put there by the database).
+ */
+async function alertDecision(videoId: string, outcome: "approved" | "changes_requested" | "skipped", reason: string | undefined, note: string | undefined): Promise<void> {
   try {
     const db = createAdminClient();
     const { data: video } = await db.from("videos").select("brand_id, post_id").eq("id", videoId).maybeSingle();
@@ -172,20 +175,32 @@ async function alertRedo(videoId: string, reason: string, note: string | undefin
       db.from("brands").select("name").eq("id", video.brand_id).maybeSingle(),
       video.post_id ? db.from("posts").select("title").eq("id", video.post_id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
+    const client = brand?.name ?? "A client";
+    const about = `Post: ${post?.title ?? "(unknown)"}`;
+    if (outcome !== "changes_requested") {
+      const done = outcome === "approved";
+      await notifyAdmins({
+        brandId: video.brand_id as string,
+        kind: "admin_notice",
+        subject: `${done ? "Client approved a video" : "Client skipped a video"}: ${brand?.name ?? "a client"}`,
+        lines: [`${client} ${done ? "approved a video. It is now in their library." : "skipped a video. It will not be used."}`, about],
+      });
+      return;
+    }
     await notifyAdmins({
       brandId: video.brand_id as string,
-      subject: `Redo requested: ${brand?.name ?? "a client"}`,
+      subject: `Changes requested: ${brand?.name ?? "a client"}`,
       lines: [
-        `${brand?.name ?? "A client"} asked for a new version of a video.`,
-        `Post: ${post?.title ?? "(unknown)"}`,
-        `Reason: ${reason.replaceAll("_", " ")}`,
-        ...(note ? [`Note: ${note}`] : []),
+        `${client} asked for changes to a video.`,
+        about,
+        `Change: ${isChangeReason(reason) ? changeLabel(reason) : "not given"}`,
+        ...(note ? [`In their words: ${note}`] : []),
         "",
-        "The post is back to approved. Open Scripts and press Create video when ready.",
+        "The same video is back in the QA queue: re-edit it there and approve it. No new HeyGen video is needed for editing changes.",
       ],
     });
   } catch (error) {
-    console.error("[dashboard] redo alert failed:", error instanceof Error ? error.message : error);
+    console.error("[dashboard] video decision alert failed:", error instanceof Error ? error.message : error);
   }
 }
 

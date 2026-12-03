@@ -1,5 +1,6 @@
 import "server-only";
 import { redact } from "@/lib/admin-errors";
+import { readEnv } from "@/lib/config";
 import { HeygenError, type HeygenClient, type HeygenErrorCode } from "@/lib/heygen";
 import { SpendGuardError, withHeygenSpend, type SpendStore } from "@/lib/heygen-spend";
 import { releasePlanSlot, reservePlanSlot } from "@/lib/plan-slots";
@@ -66,6 +67,9 @@ export type CompleteDeps = {
 };
 
 /** The fixed line every likeness-test render says (about 15 seconds at 2.4 words a second). */
+/** TEMPORARY (owner, 4 Dec 2026): LIKENESS_TEST_LINE replaces the test sentence for a cheap first HeyGen test. */
+export const likenessLine = (): string => readEnv("LIKENESS_TEST_LINE")?.trim() || LIKENESS_LINE;
+
 export const LIKENESS_LINE =
   "Hi, I'm testing my digital twin today. I want to see how natural my face, my voice and my hands look when I talk. " +
   "If this feels like a real video of me, we can start making my posts.";
@@ -164,7 +168,7 @@ export async function createPostRender(postId: string, deps: { videos: VideoStor
 
 /** The text HeyGen should say, and the post it belongs to (null for likeness tests). */
 async function textFor(video: VideoRow, store: VideoStore): Promise<{ text: string; postId: string | null }> {
-  if (video.kind === "likeness_test") return { text: LIKENESS_LINE, postId: null };
+  if (video.kind === "likeness_test") return { text: likenessLine(), postId: null };
   const script = video.script_id ? await store.getScriptText(video.script_id) : null;
   if (!script?.spokenText?.trim()) throw new PlainError("The script has no spoken text.");
   return { text: script.spokenText, postId: script.postId };

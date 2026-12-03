@@ -41,6 +41,7 @@ export function RevisionPanel({
   videoUrl = null,
   voiceUrl = null,
   uploaded = false,
+  initialComment = "",
 }: {
   videoId: string;
   scenes: SceneRow[];
@@ -53,11 +54,13 @@ export function RevisionPanel({
   voiceUrl?: string | null;
   /** An uploaded recording: no HeyGen words, no approve / reject. */
   uploaded?: boolean;
+  /** What the client asked, ready in the comment box. */
+  initialComment?: string;
 }) {
   const [previewState, previewAction, reading] = useActionState(preview, IDLE_REVISION);
   const [startState, startAction, starting] = useActionState(start, IDLE_REVISION);
   const [chosen, setChosen] = useState<Record<number, ChangeAction | "">>({});
-  const [comment, setComment] = useState("");
+  const [comment, setComment] = useState(initialComment);
   const proposal = previewState.proposal;
   const [music, setMusic] = useState("");
   const nowPercent = current?.percent ?? USUAL_PERCENT;

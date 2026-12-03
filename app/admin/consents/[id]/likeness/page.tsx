@@ -10,7 +10,7 @@ import { requireAdmin } from "@/lib/auth";
 import { isMockHeygen } from "@/lib/config";
 import { createConsentStore } from "@/lib/consent-store";
 import { likenessEngines, listLikenessTest } from "@/lib/likeness";
-import { LIKENESS_LINE } from "@/lib/render";
+import { likenessLine } from "@/lib/render";
 import { createVideoFiles, createVideoStore } from "@/lib/video-store";
 import { checkLikenessAction, chooseEngineAction, needsReshootAction, startLikenessTestAction } from "../../likeness-actions";
 
@@ -81,7 +81,7 @@ async function LikenessDetail({ params }: Pick<PageProps<"/admin/consents/[id]/l
             Engines to compare: {engines.length ? engines.join(", ") : "none of the realistic engines (check the twin)"}. Every video
             says the same line:
           </p>
-          <blockquote className="border-l-2 pl-3 italic">{LIKENESS_LINE}</blockquote>
+          <blockquote className="border-l-2 pl-3 italic">{likenessLine()}</blockquote>
           <p className="text-muted-foreground">
             {mock
               ? "Mock mode: no HeyGen call, nothing is spent. The videos show the test clip."

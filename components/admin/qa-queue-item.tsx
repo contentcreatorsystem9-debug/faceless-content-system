@@ -7,6 +7,7 @@ import type { RevisionState } from "@/lib/qa/revision-form";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ActionState } from "@/lib/plain-error";
 import { gateLabel } from "@/lib/qa/gates";
+import { clientWords, requestInWords } from "@/lib/video-changes";
 import type { QueueItem, QueueReport } from "@/lib/qa/queue-store";
 
 // p5-b3: one video in Admin → QA queue (Gate 6). Admin pages only; the data is loaded after
@@ -35,6 +36,12 @@ export function QueueItemView({
           <p className="text-sm">
             <span className="font-medium">Why it is here:</span> {item.post?.status_reason ?? "No reason saved."}
           </p>
+          {item.clientChanges ? (
+            <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm break-words">
+              <span className="font-semibold">The client asked for changes.</span> {requestInWords(item.clientChanges)}
+              <span className="text-muted-foreground block text-xs">Re-edit below, then approve: they are told the video was updated.</span>
+            </p>
+          ) : null}
           {item.error && <p className="text-sm break-words">{item.error}</p>}
           {item.post?.human_reviews && item.post.human_reviews.length > 0 && (
             <div className="space-y-1">
@@ -73,7 +80,7 @@ export function QueueItemView({
           )}
         </section>
 
-        {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} music={item.music} videoUrl={item.playUrl} voiceUrl={item.voiceUrl} /> : null}
+        {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} music={item.music} videoUrl={item.playUrl} voiceUrl={item.voiceUrl} initialComment={clientWords(item.clientChanges)} /> : null}
 
         <QaReviewForm videoId={item.id} canApprove={Boolean(item.final_path)} action={action} />
       </CardContent>

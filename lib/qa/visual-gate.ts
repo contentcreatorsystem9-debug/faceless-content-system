@@ -252,7 +252,8 @@ export async function runVisualGate(videoId: string, deps: VisualGateDeps): Prom
   const problems = issues.filter((i) => i.severity === "hard").map((i) => i.detail).join(" ");
   const fix = manifest && failedBefore < VISUAL_QA.max_fixes ? classifyFix(issues, manifest) : ({ kind: "team" } as const);
   const teamReason = `Visual check failed${failedBefore > 0 ? " after one automatic fix" : ""}: ${problems}`;
-  if (fix.kind === "team") return toTeam(teamReason);
+  // A video a person already re-edited (the team, or a client's change) never orders a new HeyGen render by itself.
+  if (fix.kind === "team" || (fix.kind !== "reedit" && (manifest?.revision ?? 0) > 0)) return toTeam(teamReason);
 
   if (fix.kind === "reedit") {
     const reason = `Visual check failed; re-editing once: ${problems}`.slice(0, 1000);

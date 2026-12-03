@@ -2,7 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export type ClientFeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change" | "profile_approved" | "video_redo";
+export type ClientFeedbackKind = "plan_approved" | "plan_change" | "script_approved" | "script_change" | "profile_change" | "profile_approved" | "video_redo" | "video_changes";
 
 export type ClientFeedbackRow = {
   id: string;
@@ -76,6 +76,7 @@ export function feedbackLabel(kind: ClientFeedbackKind): string {
     profile_change: "Profile update requested",
     profile_approved: "Profile approved",
     video_redo: "Video redo requested",
+    video_changes: "Video changes requested",
   };
   return labels[kind];
 }

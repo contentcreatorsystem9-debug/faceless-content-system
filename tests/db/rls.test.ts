@@ -870,6 +870,43 @@ describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
     expect(video.rows[0]).toEqual({ status: "failed", approved: false });
   });
 
+  it("Suggest changes (20261204010000): the same video goes back to the queue, own brand only, two rounds", async () => {
+    const POST = "21000000-0000-0000-0000-0000000000cc";
+    const VIDEO = "31000000-0000-0000-0000-0000000000cc";
+    await db.exec(`
+      insert into public.posts (id, brand_id, scheduled_for, title, status) values ('${POST}', '${BRAND_A}', now() + interval '7 days', 'Changes A', 'ready');
+      insert into public.videos (id, brand_id, kind, status, final_path, post_id) values ('${VIDEO}', '${BRAND_A}', 'post', 'ready', 'final/c.mp4', '${POST}');
+    `);
+    const ask = (reason: string, note: string | null = null) => call("select public.customer_request_video_changes($1, $2, $3) as r", [VIDEO, reason, note]);
+    await asUser(USER_B, async () => {
+      expect(await ask("captions")).toBe("not_allowed");
+    });
+    await asUser(USER_A, async () => {
+      expect(await ask("lips")).toBe("bad_input");
+      expect(await ask("other", "  ")).toBe("bad_input");
+      expect(await ask("music", "Too loud")).toBe("changes_requested");
+      // It is with the team now.
+      expect(await ask("captions")).toBe("not_allowed");
+    });
+    const state = await db.query<{ video: string; post: string; message: string; reviews: number }>(
+      `select v.status as video, p.status as post, (select message from public.client_feedback where post_id = p.id and kind = 'video_changes') as message,
+              (select count(*)::int from public.customer_reviews where video_id = v.id) as reviews
+       from public.videos v join public.posts p on p.id = v.post_id where v.id = '${VIDEO}'`,
+    );
+    expect(state.rows[0]).toEqual({ video: "team_review", post: "team_review", message: "Changes requested (music): Too loud", reviews: 0 });
+    // The team approves the updated video; the client may ask once more, then no more.
+    await db.exec(`update public.videos set status = 'ready' where id = '${VIDEO}'`);
+    await asUser(USER_A, async () => {
+      expect(await ask("captions")).toBe("changes_requested");
+    });
+    await db.exec(`update public.videos set status = 'ready' where id = '${VIDEO}'`);
+    await asUser(USER_A, async () => {
+      expect(await ask("clips")).toBe("limit");
+      expect(await review(VIDEO, "approve")).toBe("approved");
+      expect(await ask("clips")).toBe("not_allowed");
+    });
+  });
+
   it("profile approval (20261201020000): only after the team sent it, only the client's own brand, stamps the brand", async () => {
     await db.exec(`update public.brands set profile_sent_at = null, profile_approved_at = null where id = '${BRAND_A}'`);
     await asUser(USER_A, async () => {
@@ -1523,7 +1560,7 @@ describe("table privileges for anon and authenticated", () => {
       seen[name] = { anon: await can("anon"), authenticated: await can("authenticated"), service_role: await can("service_role") };
     }
     const expected = Object.fromEntries(
-      Object.keys(seen).map((name) => [name, { anon: false, authenticated: name === "owns_brand" || name === "customer_review_video" || name === "customer_reviewed_video_ids" || name === "customer_submit_feedback", service_role: true }]),
+      Object.keys(seen).map((name) => [name, { anon: false, authenticated: name === "owns_brand" || name === "customer_review_video" || name === "customer_reviewed_video_ids" || name === "customer_submit_feedback" || name === "customer_request_video_changes", service_role: true }]),
     );
     expect(seen).toEqual(expected);
   });

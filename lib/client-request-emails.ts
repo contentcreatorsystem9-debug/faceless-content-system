@@ -6,7 +6,7 @@ import type { ClientFeedbackKind } from "@/lib/client-feedback-store";
 export type RequestEmail = { subject: string; lines: string[]; path: string; quote: string | null; buttonLabel: string };
 
 /** Requests the team acts on (approvals are only a record and get no "done" email). */
-export const EMAILABLE_KINDS = ["plan_change", "script_change", "profile_change", "video_redo"] as const;
+export const EMAILABLE_KINDS = ["plan_change", "script_change", "profile_change", "video_redo", "video_changes"] as const;
 
 export function requestDoneEmail(kind: ClientFeedbackKind, postTitle: string | null, note: string | null): RequestEmail | null {
   const about = postTitle ? ` for "${postTitle}"` : "";
@@ -43,6 +43,14 @@ export function requestDoneEmail(kind: ClientFeedbackKind, postTitle: string | n
         path: "/dashboard/videos",
         quote,
         buttonLabel: "Watch my video",
+      };
+    case "video_changes":
+      return {
+        subject: "Your video has been updated",
+        lines: [`We made your changes${about}.`, "Watch the updated video, then approve it or suggest another change."],
+        path: "/dashboard/review",
+        quote,
+        buttonLabel: "Watch the updated video",
       };
     default:
       return null;

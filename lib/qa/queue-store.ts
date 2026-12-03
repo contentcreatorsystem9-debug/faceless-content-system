@@ -7,6 +7,7 @@ import { isAiLabelOn, isLocalDemoMode } from "@/lib/config";
 import { editManifestSchema } from "@/lib/qa/edit-manifest";
 import { sceneRows, type SceneRow } from "@/lib/qa/revision";
 import { percentForGain } from "@/lib/music-levels";
+import { openVideoChanges } from "@/lib/video-changes-store";
 
 // p5-b3: the Supabase side of Admin → QA queue. SECRET key: call only after requireAdmin().
 // Columns are always named (never select *).
@@ -78,6 +79,8 @@ export type QueueItem = {
   playsRaw: boolean;
   /** The scenes of a scenes video, for the re-edit panel; null for a plain edit. */
   scenes?: SceneRow[] | null;
+  /** The client's open "Suggest changes" on this post (saved message), or null. */
+  clientChanges?: string | null;
   /** A signed link to the raw render: the voice alone, for the live music preview. */
   voiceUrl?: string | null;
   /** The music in the video now: the track's file name (null = not from the Storage set) and slider percent. */
@@ -102,7 +105,7 @@ export async function listQueue(): Promise<QueueItem[]> {
     .order("created_at", { ascending: true })
     .limit(QUEUE_LIMIT);
   if (error) fail("list queue", error);
-  const videos = (data ?? []) as unknown as (Omit<QueueItem, "reports" | "playUrl" | "playsRaw" | "scenes" | "music" | "voiceUrl"> & { edit_manifest: unknown })[];
+  const videos = (data ?? []) as unknown as (Omit<QueueItem, "reports" | "playUrl" | "playsRaw" | "scenes" | "music" | "voiceUrl" | "clientChanges"> & { edit_manifest: unknown })[];
   if (videos.length === 0) return [];
 
   const videoIds = videos.map((v) => v.id);
@@ -122,6 +125,7 @@ export async function listQueue(): Promise<QueueItem[]> {
     score: r.score === null ? null : Number(r.score),
   }));
 
+  const asked = await openVideoChanges(videos.map((v) => v.post_id).filter((id): id is string => Boolean(id))).catch(() => new Map<string, string>());
   const files = createVideoFiles();
   return Promise.all(
     videos.map(async (video) => {
@@ -151,6 +155,7 @@ export async function listQueue(): Promise<QueueItem[]> {
         reports,
         playUrl,
         voiceUrl,
+        clientChanges: video.post_id ? (asked.get(video.post_id) ?? null) : null,
         playsRaw: !video.final_path && Boolean(video.raw_path),
         scenes: plan ? sceneRows(plan) : null,
         music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,

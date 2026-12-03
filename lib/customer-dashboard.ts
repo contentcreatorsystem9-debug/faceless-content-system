@@ -45,6 +45,8 @@ export type CustomerWorkspace = {
   consent: { admin_status: string; heygen_consent_status: string | null } | null;
   /** Change requests the team has not resolved yet (plan_change / script_change per post). */
   openRequests: { post_id: string | null; kind: string }[];
+  /** One per "Suggest changes" the client has sent (post ids), open or done. */
+  changeRounds: string[];
   preview: boolean;
 };
 
@@ -65,10 +67,10 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
   const brandRecord = brandResult.data as (NonNullable<CustomerWorkspace["brand"]> & { owner_id: string }) | null;
   const profileResult = await db.from("profiles").select("plan, full_name").eq("id", brandRecord?.owner_id ?? user.id).maybeSingle();
   if (profileResult.error) throw new Error(`Could not load your profile: ${profileResult.error.message}`);
-  if (!brandRecord) return { user, profile: profileResult.data, brand: null, posts: [], videos: [], reviewedVideoIds: [], consent: null, openRequests: [], preview };
+  if (!brandRecord) return { user, profile: profileResult.data, brand: null, posts: [], videos: [], reviewedVideoIds: [], consent: null, openRequests: [], changeRounds: [], preview };
   const { owner_id: _ownerId, ...brand } = brandRecord;
 
-  const [postsResult, videosResult, consentResult, reviewedResult, requestsResult] = await Promise.all([
+  const [postsResult, videosResult, consentResult, reviewedResult, requestsResult, roundsResult] = await Promise.all([
     db.from("posts").select("id, scheduled_for, pillar, title, status, plan_approved_at, scripts(id, version, display_text)").eq("brand_id", brand.id).order("scheduled_for", { ascending: true }).limit(120),
     // These are the customer-granted columns only. Storage paths stay server-only;
     // the signed URL route verifies ownership before reading final_path.
@@ -86,6 +88,7 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
     // client_feedback is server only (customers cannot read it): read just the open requests of
     // THIS brand, which the query above already proved is the viewer's own (or the admin preview's).
     createAdminClient().from("client_feedback").select("post_id, kind").eq("brand_id", brand.id).eq("status", "open"),
+    createAdminClient().from("client_feedback").select("post_id").eq("brand_id", brand.id).eq("kind", "video_changes"),
   ]);
   if (postsResult.error) throw new Error(`Could not load your content plan: ${postsResult.error.message}`);
   if (videosResult.error) throw new Error(`Could not load your videos: ${videosResult.error.message}`);
@@ -105,6 +108,7 @@ export async function getCustomerWorkspace(): Promise<CustomerWorkspace> {
     reviewedVideoIds: ((reviewedResult.data ?? []) as Array<{ video_id: string }>).map((row) => row.video_id),
     consent: consentResult.data,
     openRequests: (requestsResult.data ?? []) as { post_id: string | null; kind: string }[],
+    changeRounds: ((roundsResult.data ?? []) as { post_id: string | null }[]).flatMap((row) => (row.post_id ? [row.post_id] : [])),
     preview,
   };
 }

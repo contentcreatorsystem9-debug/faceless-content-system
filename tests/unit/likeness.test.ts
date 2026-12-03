@@ -48,6 +48,13 @@ async function twinForTest(opts: { heygenConsent?: string; engines?: string[] } 
 }
 
 describe("likenessEngines", () => {
+  it("TEMPORARY: LIKENESS_ONE_ENGINE keeps only the first engine", () => {
+    vi.stubEnv("LIKENESS_ONE_ENGINE", "true");
+    expect(likenessEngines(["avatar_iv", "avatar_v"])).toEqual(["avatar_v"]);
+    vi.unstubAllEnvs();
+    expect(likenessEngines(["avatar_iv", "avatar_v"])).toEqual(["avatar_v", "avatar_iv"]);
+  });
+
   it("keeps only the realistic engines the look supports, in our order (no turbo, no avatar_iii)", () => {
     expect(likenessEngines(["avatar_iii", "avatar_iv", "heygen-avatar-6-turbo", "avatar_v", "heygen-avatar-6"])).toEqual([
       "heygen-avatar-6",

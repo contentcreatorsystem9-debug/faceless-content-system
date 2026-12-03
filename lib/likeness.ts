@@ -7,7 +7,8 @@ import type { SpendStore } from "@/lib/heygen-spend";
 import { PlainError } from "@/lib/plain-error";
 import { LIKENESS } from "@/lib/qa/config";
 import { loadRecordingGuide } from "@/lib/recording-guide";
-import { LIKENESS_LINE, NEEDS_SPEND_CONFIRM, renderVideo, type RenderStart } from "@/lib/render";
+import { readEnv } from "@/lib/config";
+import { likenessLine, NEEDS_SPEND_CONFIRM, renderVideo, type RenderStart } from "@/lib/render";
 import { countWords } from "@/lib/scripts";
 import type { VideoFiles, VideoRow, VideoStore } from "@/lib/video-store-types";
 
@@ -38,7 +39,9 @@ const NOT_DECIDING = "This twin is not waiting for a likeness decision.";
 
 /** The realistic engines (lib/qa/config.ts LIKENESS) this look supports, in our order. */
 export function likenessEngines(supported: string[]): string[] {
-  return LIKENESS.realistic_engines.filter((engine) => supported.includes(engine));
+  const engines = LIKENESS.realistic_engines.filter((engine) => supported.includes(engine));
+  // TEMPORARY (owner, 4 Dec 2026): one engine only while testing with a small wallet; normally all three.
+  return readEnv("LIKENESS_ONE_ENGINE") === "true" ? engines.slice(0, 1) : engines;
 }
 
 async function testableAvatar(avatarId: string, deps: { store: ConsentStore }): Promise<AvatarRow> {
@@ -86,7 +89,7 @@ export async function prepareLikenessTest(
           avatar_id: avatar.id,
           kind: "likeness_test",
           engine,
-          spoken_words: countWords(LIKENESS_LINE),
+          spoken_words: countWords(likenessLine()),
         })),
     );
   }
