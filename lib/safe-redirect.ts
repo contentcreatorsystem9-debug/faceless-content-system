@@ -9,6 +9,16 @@ export function safeNextPath(value: unknown): string {
   if (!path.startsWith("/")) return DEFAULT_AFTER_LOGIN;
   if (path.startsWith("//") || path.startsWith("/\\")) return DEFAULT_AFTER_LOGIN;
   if (path.includes("://")) return DEFAULT_AFTER_LOGIN;
+  // Tabs, new lines and other control characters are dropped by the URL parser, so
+  // "/<tab>/evil.com" would turn into "//evil.com" (another site). Refuse them, and any
+  // backslash, then check that the path really stays on this site.
+  if (/[\u0000-\u001f\u007f\\]/.test(path)) return DEFAULT_AFTER_LOGIN;
+  const base = "https://this-app.invalid";
+  try {
+    if (new URL(path, base).origin !== base) return DEFAULT_AFTER_LOGIN;
+  } catch {
+    return DEFAULT_AFTER_LOGIN;
+  }
   if (path === "/login" || path.startsWith("/login?") || path.startsWith("/auth/")) {
     return DEFAULT_AFTER_LOGIN;
   }

@@ -40,8 +40,17 @@ export async function makeVideoAction(postId: string, _prev: ActionState, formDa
     const video = await createPostRender(postId, { videos });
     const page = `/admin/clients/${video.brand_id}`;
     if (readEnv("TRIGGER_SECRET_KEY")) {
+      // Audit 5 Dec 2026: a video already sent to HeyGen is never sent again from here.
+      if (video.status !== "queued") {
+        revalidatePath(page);
+        return { status: "ok", message: "This video is already being made. This page updates by itself." };
+      }
+      // A queued video (new, or back in the queue after a pause, the daily cap or busy slots) is
+      // started again. The key lasts 10 minutes, so a double click starts one task, and a press
+      // later really tries again. A second paid render is impossible: the render claims the video
+      // in the database first (claim_render_slot) and never POSTs a claimed video.
       const idempotencyKey = await idempotencyKeys.create(`render-${video.id}`, { scope: "global" });
-      await tasks.trigger<typeof renderVideoTask>("render-video", { videoId: video.id, confirmSpend }, { idempotencyKey });
+      await tasks.trigger<typeof renderVideoTask>("render-video", { videoId: video.id, confirmSpend }, { idempotencyKey, idempotencyKeyTTL: "10m" });
       revalidatePath(page);
       return { status: "ok", message: "Video started. This page updates by itself." };
     }

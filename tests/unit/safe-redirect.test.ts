@@ -13,6 +13,17 @@ describe("safeNextPath", () => {
     }
   });
 
+  it("blocks hidden tabs, new lines and backslashes that turn into another site", () => {
+    for (const bad of ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/admin\\..\\\\evil", "/a\tb"]) {
+      expect(safeNextPath(bad)).toBe(DEFAULT_AFTER_LOGIN);
+    }
+    // The same check through the URL parser the callback uses: never another site.
+    for (const bad of ["/\t/evil.example", "/ \t/evil.example"]) {
+      const next = safeNextPath(bad);
+      expect(new URL(next, "https://app.example").origin).toBe("https://app.example");
+    }
+  });
+
   it("avoids login loops and non-strings", () => {
     expect(safeNextPath("/login")).toBe(DEFAULT_AFTER_LOGIN);
     expect(safeNextPath("/auth/callback")).toBe(DEFAULT_AFTER_LOGIN);

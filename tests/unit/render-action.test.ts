@@ -119,9 +119,27 @@ describe("makeVideoAction", () => {
     expect(trigger).toHaveBeenCalledWith(
       "render-video",
       { videoId, confirmSpend: true },
-      { idempotencyKey: `key:render-${videoId}:${JSON.stringify({ scope: "global" })}` },
+      { idempotencyKey: `key:render-${videoId}:${JSON.stringify({ scope: "global" })}`, idempotencyKeyTTL: "10m" },
     );
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("a queued video (paused, daily cap, busy) can be started again; a video already at HeyGen is not", async () => {
+    process.env.MOCK_HEYGEN = "false";
+    process.env.TRIGGER_SECRET_KEY = "tr_dev_dummy";
+    await makeVideoAction(POST_ID, idle, form({ confirm_spend: "yes" }));
+    // The render was refused for the pause and the video went back to the queue: pressing again starts it again.
+    expect(mem.videos[0].status).toBe("queued");
+    expect(await makeVideoAction(POST_ID, idle, form({ confirm_spend: "yes" }))).toEqual({ status: "ok", message: "Video started. This page updates by itself." });
+    expect(trigger).toHaveBeenCalledTimes(2);
+    expect(mem.videos).toHaveLength(1);
+    // Once HeyGen has it, another press sends nothing.
+    mem.videos[0].status = "rendering";
+    expect(await makeVideoAction(POST_ID, idle, form({ confirm_spend: "yes" }))).toEqual({
+      status: "ok",
+      message: "This video is already being made. This page updates by itself.",
+    });
+    expect(trigger).toHaveBeenCalledTimes(2);
   });
 
   it("MOCK_HEYGEN=false without a Trigger key: never renders from a page", async () => {

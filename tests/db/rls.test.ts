@@ -855,19 +855,29 @@ describe("audit fixes 27-30: plan approval, video approval, redo inbox", () => {
     });
   });
 
-  it("30: Redo fails the video, sends the post back and opens a video_redo request for the team", async () => {
+  it("20261205010000: the old Redo is closed (no new paid render); the video and post stay as they were", async () => {
     await asUser(USER_A, async () => {
-      expect(await review(VIDEO_A2, "redo", "captions", "Text too small")).toBe("redo_requested");
+      expect(await review(VIDEO_A2, "redo", "captions", "Text too small")).toBe("bad_input");
+      expect(await review(VIDEO_A2, "redo")).toBe("bad_input");
+      // A reason only ever belonged to Redo.
+      expect(await review(VIDEO_A2, "skip", "captions")).toBe("bad_input");
     });
-    const fb = await db.query<{ kind: string; status: string; message: string }>(
-      `select kind, status, message from public.client_feedback where brand_id = '${BRAND_A}' and kind = 'video_redo'`,
-    );
-    expect(fb.rows).toEqual([{ kind: "video_redo", status: "open", message: "Redo requested (captions): Text too small" }]);
     const video = await db.query<{ status: string; approved: boolean }>(
       "select status, customer_approved_at is not null as approved from public.videos where id = $1",
       [VIDEO_A2],
     );
-    expect(video.rows[0]).toEqual({ status: "failed", approved: false });
+    expect(video.rows[0]).toEqual({ status: "ready", approved: false });
+    const post = await db.query<{ status: string }>("select status from public.posts where id = $1", [REDO_POST_A]);
+    expect(post.rows[0]).toEqual({ status: "ready" });
+    const reviews = await db.query("select 1 from public.customer_reviews where video_id = $1", [VIDEO_A2]);
+    expect(reviews.rows).toHaveLength(0);
+    // An old video_redo request from before the change still works in the Requests tab.
+    await asRole("service_role", null, async () => {
+      await db.query(
+        "insert into public.client_feedback (brand_id, post_id, customer_id, kind, message) values ($1, $2, $3, 'video_redo', 'Redo requested (captions): Text too small')",
+        [BRAND_A, REDO_POST_A, USER_A],
+      );
+    });
   });
 
   it("Suggest changes (20261204010000): the same video goes back to the queue, own brand only, two rounds", async () => {

@@ -11,6 +11,8 @@ import {
   afterEditTask,
   afterPoll,
   afterRender,
+  EDIT_CRASH_REASON,
+  editCrashed,
   editJobFor,
   GATE_CRASH_REASONS,
   gateCrashed,
@@ -233,6 +235,29 @@ describe("forced failures end in the team queue, never with the customer, never 
     expect(p.video(videoId)).toMatchObject({ status: "team_review", error: GATE_CRASH_REASONS.technical });
     expect(p.v.posts[0]).toMatchObject({ status: "team_review", status_reason: GATE_CRASH_REASONS.technical });
     expect(await gateCrashed("technical", videoId, new Error("again"), p.store)).toBe(false);
+  });
+
+  it("audit 5 Dec: the edit crashes for good → editing → team_review, only for the run that owns the edit", async () => {
+    const { p, gate3 } = pipeline();
+    const { postId } = await p.seedPost({ ...AYESHA, dictionary: [{ written: "Ayesha", say_as: "Aa-ee-sha", status: "approved" }] });
+    const videoId = await p.makeVideo(postId);
+    await afterRender(videoId, gate3);
+    // The edit task claimed the video (run_A), then was killed (out of memory) on its last try.
+    expect(await p.editStore.startEdit(videoId, "run_A")).toBe(true);
+    await p.editStore.setPostStatusForVideo(videoId, "editing", null);
+    expect(p.video(videoId)?.status).toBe("editing");
+
+    // Another run that does not own the edit (lost the claim, or was refused) never touches the row.
+    expect(await editCrashed(videoId, "run_B", new Error("refused"), p.store)).toBe(false);
+    expect(p.video(videoId)?.status).toBe("editing");
+
+    expect(await editCrashed(videoId, "run_A", new Error("killed for memory"), p.store)).toBe(true);
+    expect(p.video(videoId)).toMatchObject({ status: "team_review", error: EDIT_CRASH_REASON });
+    expect(p.v.posts[0]).toMatchObject({ status: "team_review", status_reason: EDIT_CRASH_REASON });
+
+    // Safe to run more than once.
+    expect(await editCrashed(videoId, "run_A", new Error("again"), p.store)).toBe(false);
+    expect(await editCrashed("90000000-0000-4000-8000-00000000dead", "run_A", new Error("x"), p.store)).toBe(false);
   });
 
   it("p5-b1 (QA SF1): a crash for a video that does not exist changes nothing", async () => {

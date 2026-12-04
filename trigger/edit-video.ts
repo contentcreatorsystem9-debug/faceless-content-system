@@ -4,7 +4,7 @@ import { createEditFiles, createEditProgressWriter, createEditStore } from "../l
 import { runClaudeTask } from "../lib/claude";
 import { PlainError } from "../lib/plain-error";
 import { EDIT } from "../lib/qa/config";
-import { afterEditTask, resyncAfterEdit, type NextTask } from "../lib/qa/pipeline";
+import { afterEditTask, editCrashed, resyncAfterEdit, type NextTask } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
 import { createDirector } from "../lib/scene-director";
 import { startNext } from "./next-step";
@@ -51,12 +51,22 @@ export async function syncAfterEdit(videoId: string, next: NextTask | null): Pro
   await startNext(toStart);
 }
 
+/**
+ * Audit 5 Dec 2026: Trigger.dev calls this once the edit failed for good. A video this run was
+ * still editing (and its post) goes to the QA queue with a plain reason instead of staying in
+ * 'editing' forever (lib/qa/pipeline.ts editCrashed; it never touches a row another run owns).
+ */
+export async function editVideoFailed({ payload, error, ctx }: { payload: { videoId: string }; error: unknown; ctx: { run: { id: string } } }): Promise<void> {
+  await editCrashed(payload.videoId, ctx.run.id, error, createPipelineStore());
+}
+
 export const editVideoTask = schemaTask({
   id: "edit-video",
   schema: editVideoPayload,
   machine: EDIT_TASK.machine,
   maxDuration: EDIT_TASK.maxDuration,
   retry: EDIT_TASK.retry,
+  onFailure: editVideoFailed,
   run: async (payload, { ctx }) => {
     try {
       const outcome = await runEditJob(payload, {

@@ -119,7 +119,27 @@ export async function gateCrashed(
   return true;
 }
 
-export const RESYNC_TEAM_REASON = "The edit finished but needs a look from the team.";
+export const EDIT_CRASH_REASON = "The edit stopped with an error. The team will look at this video and can edit it again.";
+
+/**
+ * Audit 5 Dec 2026: the edit-video task failed for good (a crash on the last try: out of memory, the
+ * time limit, a lost machine). Without this the video and its post stayed in 'editing' forever. Moves
+ * them to team_review (the QA queue, where the team can edit again or reject), but ONLY when the video
+ * is still 'editing' and its edit claim belongs to this run: a run that lost the claim to a newer run,
+ * or was refused because the edit already finished, never touches the row. Safe to run more than once.
+ * True = it moved.
+ */
+export async function editCrashed(videoId: string, runId: string, error: unknown, store: PipelineStore): Promise<boolean> {
+  const ctx = await store.getGateContext(videoId);
+  if (!ctx || ctx.video.kind !== "post") return false;
+  if (ctx.video.status !== "editing" || ctx.video.edit_run_id !== runId) return false;
+  logAdminError("[edit-video] the edit crashed and will not be retried", { videoId, runId }, error);
+  if (!(await store.moveVideo(videoId, "team_review", ["editing"], EDIT_CRASH_REASON))) return false;
+  await store.setPostStatus(ctx.video.post_id, "team_review", EDIT_CRASH_REASON);
+  return true;
+}
+
+export const RESYNC_TEAM_REASON ="The edit finished but needs a look from the team.";
 
 /**
  * p5-b1 (Rowan 4): the edit was saved and promoted (videos.final_path set, video final_qa or
