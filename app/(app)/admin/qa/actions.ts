@@ -12,7 +12,7 @@ import { createHumanReviewStore } from "@/lib/qa/queue-store";
 import { runClaudeTask } from "@/lib/claude";
 import { createPipelineStore } from "@/lib/qa/pipeline-store";
 import { trackLabel } from "@/lib/music-store";
-import { proposeRevision, startRevision } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision } from "@/lib/qa/revision";
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
 import { ACTION_LABELS } from "@/lib/scene-revision";
 import type { editVideoTask } from "@/trigger/edit-video";
@@ -91,5 +91,28 @@ export async function startRevisionAction(_prev: RevisionState, formData: FormDa
   } catch (error) {
     if (!(error instanceof PlainError)) logAdminError("[admin] re-edit failed to start", { videoId: input.videoId }, error);
     return { status: "error", message: plainAdminMessage(error, "The re-edit could not be started. Please try again.") };
+  }
+}
+
+// "Sound is fine, edit it" (lib/qa/revision.ts startEditAnyway): only after the admin ticked that
+// they listened to the whole render. Admin FIRST, then the form.
+export async function editAnywayAction(videoId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  if (formData.get("confirm_listened") !== "yes") return { status: "error", message: "Listen to the whole video first, then tick the box." };
+  try {
+    await startEditAnyway(
+      { videoId, admin: admin.email },
+      {
+        store: createPipelineStore(),
+        start: async (job, key) => {
+          await tasks.trigger<typeof editVideoTask>("edit-video", job, { idempotencyKey: `${key}-${Date.now()}` });
+        },
+      },
+    );
+    revalidatePath("/admin/qa");
+    return { status: "ok", message: "Edit started. It shows with its percent at the top of this page and comes back here when done." };
+  } catch (error) {
+    if (!(error instanceof PlainError)) logAdminError("[admin] edit anyway failed to start", { videoId }, error);
+    return { status: "error", message: plainAdminMessage(error, "The edit could not be started. Please try again.") };
   }
 }

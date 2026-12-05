@@ -121,3 +121,35 @@ export async function startRevision(
   }
   return { revision };
 }
+
+/**
+ * QA queue → "Sound is fine, edit it" (owner, 5 Dec 2026). Gate 3 (audio) can fail a good render:
+ * speech-to-text skips fast Roman Urdu, or the length estimate is off. Then the video waits in the
+ * queue as a RAW render and the only choice was Reject (a new paid HeyGen video). After an admin has
+ * listened to the whole render, this sends the SAME render to the editor; Gates 4 and 5 still run
+ * and the edited video comes back to the queue like any other. No HeyGen spend, no plan slot.
+ */
+export const EDIT_ANYWAY_HAS_EDIT = "This video already has an edit. Use the re-edit box, or Approve / Reject.";
+
+export async function startEditAnyway(
+  input: { videoId: string; admin: string },
+  deps: { store: RevisionStore; start: (job: EditJob, key: string) => Promise<void> },
+): Promise<void> {
+  const ctx = await deps.store.getGateContext(input.videoId);
+  if (!ctx) throw new PlainError("Video not found.");
+  if (ctx.video.status !== "team_review") throw new PlainError(NOT_IN_QUEUE);
+  if (!ctx.video.raw_path) throw new PlainError("This video has no render file to edit.");
+  if (ctx.video.final_path) throw new PlainError(EDIT_ANYWAY_HAS_EDIT);
+  const job = editJobFor(ctx);
+  // Only one click wins: the video leaves the queue before the task is started.
+  if (!(await deps.store.moveVideo(ctx.video.id, "rendered", ["team_review"], null))) throw new PlainError(NOT_IN_QUEUE);
+  try {
+    await deps.store.setPostStatus(ctx.video.post_id, "editing", null);
+    await deps.start(job, `edit-${ctx.video.id}-anyway`);
+    console.info(`[qa] edit started without the audio check by ${input.admin} for video ${ctx.video.id}`);
+  } catch (error) {
+    await deps.store.moveVideo(ctx.video.id, "team_review", ["rendered"], "The edit could not be started.");
+    await deps.store.setPostStatus(ctx.video.post_id, "team_review", "The edit could not be started.");
+    throw new PlainError("The edit could not be started. Check that background jobs are running, then try again.", { cause: error });
+  }
+}

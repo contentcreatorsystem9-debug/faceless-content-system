@@ -11,6 +11,8 @@ import { createSpendStore } from "@/lib/heygen-spend-store";
 import type { ActionState } from "@/lib/plain-error";
 import { PlainError } from "@/lib/plain-error";
 import { NEEDS_SPEND_CONFIRM, RENDER_UNKNOWN, createPostRender, pollRenderOnce, renderVideo } from "@/lib/render";
+import { canRetryVideo } from "@/lib/qa/script-override";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createVideoFiles, createVideoStore } from "@/lib/video-store";
 import type { renderVideoTask } from "@/trigger/render-video";
 
@@ -67,6 +69,36 @@ export async function makeVideoAction(postId: string, _prev: ActionState, formDa
     return { status: "ok", message: "Mock video made (no HeyGen call, nothing spent). The raw file is saved." };
   } catch (error) {
     if (!(error instanceof PlainError)) logAdminError("[admin] make video failed", { postId }, error);
+    return { status: "error", message: plainAdminMessage(error, FAILED) };
+  }
+}
+/** "Try video again": back to approved (canRetryVideo, re-checked here on fresh rows). Admin FIRST. */
+export async function retryVideoAction(postId: string, _prev: ActionState): Promise<ActionState> {
+  await requireAdmin();
+  if (!UUID.test(postId)) return { status: "error", message: "Post not found." };
+  try {
+    const db = createAdminClient();
+    const { data: post, error } = await db
+      .from("posts")
+      .select("id, brand_id, status, scripts(version, qa_status), videos(kind, status)")
+      .eq("id", postId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!post) return { status: "error", message: "Post not found." };
+    if (!canRetryVideo(post)) return { status: "error", message: "This post cannot be tried again right now. Reload the page." };
+    // Only while still in team_review: a double click or a stale tab changes nothing.
+    const { data: moved, error: moveError } = await db
+      .from("posts")
+      .update({ status: "approved", status_reason: null })
+      .eq("id", postId)
+      .eq("status", "team_review")
+      .select("id");
+    if (moveError) throw moveError;
+    revalidatePath(`/admin/clients/${post.brand_id}`, "layout");
+    if (!moved || moved.length === 0) return { status: "error", message: "This post changed in the meantime. Reload the page." };
+    return { status: "ok", message: "Ready again. Press Create video when you want to make it (the spend box still asks)." };
+  } catch (error) {
+    logAdminError("[admin] try video again failed", { postId }, error);
     return { status: "error", message: plainAdminMessage(error, FAILED) };
   }
 }

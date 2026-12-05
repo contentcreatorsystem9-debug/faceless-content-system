@@ -7,7 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { pillarSchema } from "@/lib/ai-schemas";
 import { getBrand, listBrandVersions, type BrandRow } from "@/lib/brands";
 import { listClientFeedback } from "@/lib/client-feedback-store";
-import { generateBrandProfile, saveProfileEdit } from "../actions";
+import { ActionForm } from "@/components/admin/action-form";
+import { generateBrandProfile, renameClientAction, saveProfileEdit } from "../actions";
 import { sendProfileToClientAction } from "../client-steps-actions";
 
 // Admin → client → Profile: the one brand profile both sides use. The team edits the text and
@@ -37,6 +38,21 @@ async function ProfileWorkspace({ params }: Pick<PageProps<"/admin/clients/[id]/
 
   return (
     <div className="space-y-5">
+      <Card>
+        <CardHeader>
+          <CardTitle>Client name</CardTitle>
+        </CardHeader>
+        <CardContent className="max-w-sm">
+          <ActionForm
+            action={renameClientAction.bind(null, brand.id)}
+            label="Save name"
+            pendingLabel="Saving…"
+            textField={{ name: "name", label: "Shown in scripts, on the name tag and on the end card of videos.", minLength: 1, maxLength: 80, defaultValue: brand.name }}
+            variant="outline"
+            size="sm"
+          />
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>

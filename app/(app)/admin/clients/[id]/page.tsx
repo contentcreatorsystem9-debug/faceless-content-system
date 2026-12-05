@@ -146,7 +146,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
             <Row term="Tone">{brand.tone}</Row>
             <Row term="Language">{label(LANGUAGES, brand.language)}</Row>
             <Row term="Posting">
-              {brand.posts_per_week} a week on {brand.posting_days.map((d) => label(WEEKDAYS, d)).join(", ")}
+              {brand.posts_per_week} {brand.posts_per_week === 1 ? "video" : "videos"} a week · posting days to choose from:{" "}
+              {brand.posting_days.map((d) => label(WEEKDAYS, d)).join(", ")}
             </Row>
             <Row term="Countries">{brand.audience_countries.map((c) => label(COUNTRIES, c)).join(", ")}</Row>
             <Row term="Autopilot">{label(AUTOPILOT_LEVELS, brand.autopilot_level)}</Row>

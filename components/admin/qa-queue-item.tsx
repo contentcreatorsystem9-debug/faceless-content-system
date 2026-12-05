@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ActionForm } from "@/components/admin/action-form";
 import { QaReviewForm } from "@/components/admin/qa-review-form";
 import { ReviewHistory } from "@/components/admin/review-history";
 import { RevisionPanel, type Track } from "@/components/admin/revision-panel";
@@ -19,8 +20,11 @@ export function QueueItemView({
   preview,
   start,
   tracks,
+  editAnyway,
 }: {
   tracks?: Track[];
+  /** "Sound is fine, edit it": offered only for a raw render (no edit yet). */
+  editAnyway?: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   item: QueueItem;
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   preview?: (prev: RevisionState, formData: FormData) => Promise<RevisionState>;
@@ -63,7 +67,26 @@ export function QueueItemView({
             <StableVideo fileKey={item.final_path ?? item.raw_path ?? item.id} id={`video-${item.id}`} src={item.playUrl} controls playsInline preload="metadata" className="mx-auto max-h-[70vh] w-full max-w-xs rounded-md bg-black" />
             {item.playsRaw && <p className="text-muted-foreground text-xs">This is the raw render: the video has no finished edit yet.</p>}
           </div>
-        ) : (
+        ) : null}
+        {item.playsRaw && !item.final_path && editAnyway ? (
+          <section className="space-y-2 rounded-lg border p-3">
+            <h3 className="text-sm font-medium">The sound is fine? Edit this video</h3>
+            <p className="text-muted-foreground text-xs">
+              The automatic sound check can be wrong (for example it skips fast Roman Urdu). If every word is said right, send this same
+              video to editing: no new HeyGen video, no cost. It comes back here after the other checks. If the voice or face is wrong, use
+              Reject below instead.
+            </p>
+            <ActionForm
+              action={editAnyway}
+              label="Sound is fine, edit it"
+              pendingLabel="Starting…"
+              confirmCheck={{ name: "confirm_listened", label: "I listened to the whole video: every word is said right." }}
+              variant="outline"
+              size="sm"
+            />
+          </section>
+        ) : null}
+        {item.playUrl ? null : (
           <p className="text-muted-foreground text-sm">No player link (no file yet, or the link could not be made). Reload the page to try again.</p>
         )}
 

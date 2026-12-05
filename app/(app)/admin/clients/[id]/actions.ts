@@ -415,3 +415,30 @@ export async function editTopicAction(postId: string, _prev: ActionState, formDa
     return { status: "error", message: plainAdminMessage(error, "Couldn't save the topic. Please try again.") };
   }
 }
+/**
+ * Rename the client (owner, 5 Dec 2026: there was no way to change a name from the admin). Admin FIRST,
+ * then zod. Only brands.name changes; the profile text keeps whatever words it already has.
+ */
+export async function renameClientAction(brandId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const parsed = z
+    .object({ name: z.string().trim().min(1, "Enter the client's name.").max(80, "The name is too long (80 characters at most).") })
+    .safeParse({ name: formData.get("name") ?? "" });
+  if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Check the name." };
+  try {
+    const brand = await getBrand(brandId);
+    if (!brand) return NOT_FOUND;
+    const { error } = await createAdminClient().from("brands").update({ name: parsed.data.name }).eq("id", brand.id);
+    if (error) throw error;
+    revalidatePath(`/admin/clients/${brand.id}`, "layout");
+    return {
+      status: "ok",
+      message: brand.profile_md?.includes(brand.name)
+        ? `Saved. The profile text still says "${brand.name}" in places: change it below so new scripts use the new name.`
+        : "Saved.",
+    };
+  } catch (error) {
+    logAdminError("[admin] rename client failed", { brandId }, error);
+    return { status: "error", message: plainAdminMessage(error, "Couldn't save the name. Please try again in a minute.") };
+  }
+}

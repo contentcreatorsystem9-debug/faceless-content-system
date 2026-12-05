@@ -1,6 +1,6 @@
 // QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
 import { describe, expect, it, vi } from "vitest";
-import { proposeRevision, startRevision, NOT_IN_QUEUE, NO_PLAN } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, NOT_IN_QUEUE, NO_PLAN } from "@/lib/qa/revision";
 import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
 import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
 import { humanReviewReasons } from "@/lib/qa/visual-checks";
@@ -152,5 +152,33 @@ describe("the re-edit flow", () => {
     expect(previewFromForm(form)).toEqual({ videoId, comment: "scene 2", picked: [{ scene: 2, action: "new_clip", search: "mattress", text: "" }] });
     form.set("changes", "not json");
     expect(startFromForm(form)).toBeNull();
+  });
+});
+
+describe("Sound is fine, edit it (owner, 5 Dec 2026)", () => {
+  const raw = () => {
+    const ctx = context("team_review", null);
+    return { ...ctx, video: { ...ctx.video, final_path: null } };
+  };
+  it("sends the SAME raw render to the editor (no new HeyGen video) and moves it out of the queue first", async () => {
+    const s = store(raw() as never);
+    const start = vi.fn(async () => {});
+    await startEditAnyway({ videoId, admin: "a@b.c" }, { store: s, start });
+    expect(s.moveVideo).toHaveBeenCalledWith(videoId, "rendered", ["team_review"], null);
+    expect(s.setPostStatus).toHaveBeenCalledWith("p", "editing", null);
+    const [job, key] = start.mock.calls[0] as unknown as [{ rawPath: string; videoId: string }, string];
+    expect(key).toBe(`edit-${videoId}-anyway`);
+    expect(job.rawPath).toContain(videoId);
+  });
+
+  it("refuses an edited video, a video no longer in the queue, and goes back to the queue if the task cannot start", async () => {
+    const edited = { ...raw(), video: { ...raw().video, final_path: "final/x.mp4" } };
+    await expect(startEditAnyway({ videoId, admin: "a" }, { store: store(edited as never), start: vi.fn() })).rejects.toThrow(EDIT_ANYWAY_HAS_EDIT);
+    const gone = { ...raw(), video: { ...raw().video, status: "editing" } };
+    await expect(startEditAnyway({ videoId, admin: "a" }, { store: store(gone as never), start: vi.fn() })).rejects.toThrow(NOT_IN_QUEUE);
+    const failing = store(raw() as never);
+    await expect(startEditAnyway({ videoId, admin: "a" }, { store: failing, start: async () => { throw new Error("no worker"); } })).rejects.toThrow(/could not be started/);
+    expect(failing.moveVideo).toHaveBeenLastCalledWith(videoId, "team_review", ["rendered"], expect.any(String));
+    expect(failing.setPostStatus).toHaveBeenLastCalledWith("p", "team_review", expect.any(String));
   });
 });

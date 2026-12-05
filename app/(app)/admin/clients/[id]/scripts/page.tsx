@@ -3,17 +3,17 @@ import { ActionButton } from "@/components/admin/action-button";
 import { ActionForm } from "@/components/admin/action-form";
 import { AdminPage } from "@/components/admin/admin-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ScriptReviewActions } from "@/components/admin/script-review-actions";
+import { RewriteWithAi, ScriptReviewActions } from "@/components/admin/script-review-actions";
 import { ScriptReviewHistory } from "@/components/admin/script-review-history";
 import { getBrand } from "@/lib/brands";
 import { listClientFeedback } from "@/lib/client-feedback-store";
 import { isMockHeygen } from "@/lib/config";
 import { listPosts } from "@/lib/posts";
-import { canOfferRewriteAnyway } from "@/lib/qa/script-override";
+import { canOfferRewriteAnyway, canRetryVideo } from "@/lib/qa/script-override";
 import { canRunChecks, latestScript } from "@/lib/qa/can-run-checks";
 import { checkScript, reviewScriptAction, writeScript } from "../actions";
 import { rewriteAnyway } from "../actions";
-import { makeVideoAction } from "../render-actions";
+import { makeVideoAction, retryVideoAction } from "../render-actions";
 
 const statusLabels: Record<string, string> = {
   planned: "Plan ready",
@@ -85,6 +85,14 @@ async function ScriptsList({ params }: Pick<PageProps<"/admin/clients/[id]/scrip
                           rewrite={canOfferRewriteAnyway(post) ? rewriteAnyway.bind(null, script.id) : undefined}
                           clientNote={scriptNotes.get(post.id) ?? null}
                         />
+                      </div>
+                    ) : null}
+                    {post.status === "team_review" && script && canOfferRewriteAnyway(post) ? (
+                      <div className="w-72 space-y-3">
+                        {canRetryVideo(post) ? (
+                          <ActionButton action={retryVideoAction.bind(null, post.id)} label="Try video again" pendingLabel="Saving…" variant="outline" size="sm" />
+                        ) : null}
+                        <RewriteWithAi action={rewriteAnyway.bind(null, script.id)} clientNote={scriptNotes.get(post.id) ?? null} />
                       </div>
                     ) : null}
                     {post.status === "approved" ? (

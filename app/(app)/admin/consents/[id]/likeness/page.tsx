@@ -55,6 +55,10 @@ async function LikenessDetail({ params }: Pick<PageProps<"/admin/consents/[id]/l
   const items = await listLikenessTest(avatar.id, { videos: createVideoStore(), files: createVideoFiles() });
   const engines = likenessEngines(avatar.supported_engines);
   const deciding = avatar.status === "likeness_test";
+  // Owner, 5 Dec 2026: the PAID button stood next to the free "Check HeyGen again" even when every
+  // engine already had a video on the way. It is offered only for an engine with no live video.
+  const missing = engines.filter((e) => !items.some((i) => i.video.engine === e && i.video.status !== "failed"));
+  const anyRendering = items.some((i) => i.video.status === "rendering");
   const mock = isMockHeygen();
 
   return (
@@ -88,15 +92,23 @@ async function LikenessDetail({ params }: Pick<PageProps<"/admin/consents/[id]/l
               : `Real mode: this makes ${engines.length} paid HeyGen renders. Ask the owner first.`}
           </p>
           {deciding && (
-            <div className="flex flex-wrap gap-4">
-              <ActionForm
-                action={startLikenessTestAction.bind(null, avatar.id)}
-                label={items.length ? "Render missing ones" : "Start the likeness test"}
-                pendingLabel="Starting…"
-                confirmSpend={!mock}
-              />
-              {items.some((i) => i.video.status === "rendering") && (
-                <ActionButton action={checkLikenessAction.bind(null, avatar.id)} label="Check HeyGen again" pendingLabel="Checking…" variant="outline" />
+            <div className="space-y-4">
+              {anyRendering && (
+                <div className="space-y-1">
+                  <ActionButton action={checkLikenessAction.bind(null, avatar.id)} label="Check HeyGen again" pendingLabel="Checking…" variant="outline" />
+                  <p className="text-muted-foreground text-xs">Free: only asks HeyGen whether the videos are ready.</p>
+                </div>
+              )}
+              {missing.length > 0 && (
+                <div className="space-y-1 border-t pt-4">
+                  <ActionForm
+                    action={startLikenessTestAction.bind(null, avatar.id)}
+                    label={items.length ? `Render the missing ones (${missing.length})` : "Start the likeness test"}
+                    pendingLabel="Starting…"
+                    confirmSpend={!mock}
+                  />
+                  {!mock && <p className="text-muted-foreground text-xs">Costs money: {missing.length} new HeyGen video{missing.length === 1 ? "" : "s"}.</p>}
+                </div>
               )}
             </div>
           )}

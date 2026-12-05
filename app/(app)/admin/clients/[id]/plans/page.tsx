@@ -10,10 +10,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getBrand } from "@/lib/brands";
 import { isMockHeygen } from "@/lib/config";
 import { listPosts } from "@/lib/posts";
-import { canOfferRewriteAnyway } from "@/lib/qa/script-override";
+import { canOfferRewriteAnyway, canRetryVideo } from "@/lib/qa/script-override";
 import { canRunChecks, latestScript } from "@/lib/qa/can-run-checks";
 import { checkScript, editTopicAction, planNextFourWeeks, reviewScriptAction, rewriteAnyway, writeScript } from "../actions";
-import { makeVideoAction } from "../render-actions";
+import { makeVideoAction, retryVideoAction } from "../render-actions";
 
 export default function PlansPage({ params }: PageProps<"/admin/clients/[id]/plans">) {
   return (
@@ -83,7 +83,14 @@ async function Plans({ params }: Pick<PageProps<"/admin/clients/[id]/plans">, "p
                   return <ActionForm action={makeVideoAction.bind(null, post.id)} label="Create video" pendingLabel="Starting…" confirmSpend={!isMockHeygen()} variant="outline" size="sm" />;
                 }
                 if (latest && canOfferRewriteAnyway(post)) {
-                  return <RewriteWithAi action={rewriteAnyway.bind(null, latest.id)} clientNote={noteFor(post.id, "script_change")} />;
+                  return (
+                    <div className="space-y-3">
+                      {canRetryVideo(post) ? (
+                        <ActionButton action={retryVideoAction.bind(null, post.id)} label="Try video again" pendingLabel="Saving…" variant="outline" size="sm" />
+                      ) : null}
+                      <RewriteWithAi action={rewriteAnyway.bind(null, latest.id)} clientNote={noteFor(post.id, "script_change")} />
+                    </div>
+                  );
                 }
                 return latest && canRunChecks(post.scripts, post) ? (
                   <ActionButton action={checkScript.bind(null, latest.id)} label="Run checks" pendingLabel="Checking…" variant="outline" size="sm" />

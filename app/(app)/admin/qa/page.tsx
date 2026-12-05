@@ -8,7 +8,7 @@ import { LiveProgress } from "@/components/progress/live-progress";
 import { BeingMadeBar } from "@/components/progress/being-made-bar";
 import { listBeingMade, listQueue } from "@/lib/qa/queue-store";
 import { adminVideoProgress } from "@/lib/video-store";
-import { previewRevisionAction, reviewVideoAction, startRevisionAction } from "./actions";
+import { editAnywayAction, previewRevisionAction, reviewVideoAction, startRevisionAction } from "./actions";
 
 const section = adminSection("/admin/qa");
 
@@ -63,7 +63,7 @@ async function Queue() {
         {items.length} video{items.length === 1 ? "" : "s"} waiting, oldest first.
       </p>
       {items.map((item) => (
-        <QueueItemView key={item.id} item={item} action={reviewVideoAction} preview={previewRevisionAction} start={startRevisionAction} tracks={tracks} />
+        <QueueItemView key={item.id} item={item} action={reviewVideoAction} preview={previewRevisionAction} start={startRevisionAction} tracks={tracks} editAnyway={editAnywayAction.bind(null, item.id)} />
       ))}
     </div>
   );

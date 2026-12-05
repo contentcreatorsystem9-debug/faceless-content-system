@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { runClaudeTask, type ClaudeContext, type ClaudeTaskName, type TaskOutput } from "@/lib/claude";
 import type { MockScenario } from "@/lib/claude-mocks";
 import { PlainError } from "@/lib/plain-error";
-import { canOfferRewriteAnyway, OVERRIDE_HAS_VIDEO, OVERRIDE_NOT_NEEDED, rewriteScriptAnyway } from "@/lib/qa/script-override";
+import { canOfferRewriteAnyway, canRetryVideo, OVERRIDE_HAS_VIDEO, OVERRIDE_NOT_NEEDED, rewriteScriptAnyway } from "@/lib/qa/script-override";
 import { SCRIPT_REWRITE_CLOSED, runScriptChecks, type QaBrand, type StoredScript } from "@/lib/qa/script-pipeline";
 import { scriptVersionResult } from "@/lib/qa/store";
 import { writeScriptForPost } from "@/lib/scripts";
@@ -167,14 +167,29 @@ describe("p5-b1 (Rowan 5): Gate 1's rewrite asks the cheap question first", () =
 
 describe("p5-b1 (QA SF3): where the Rewrite anyway button is offered", () => {
   const vid = (status: string, kind = "post") => ({ status, kind });
-  it("script_review / needs_you with no active video only; never team_review; never with an active post video", () => {
+  it("script_review / needs_you / team_review with no active video only; never with an active post video", () => {
     expect(canOfferRewriteAnyway({ status: "script_review", videos: [] })).toBe(true);
     expect(canOfferRewriteAnyway({ status: "needs_you" })).toBe(true);
-    expect(canOfferRewriteAnyway({ status: "team_review", videos: [] })).toBe(false);
+    // Owner, 5 Dec 2026: a script the checker failed (or a failed video) had no button at all.
+    expect(canOfferRewriteAnyway({ status: "team_review", videos: [vid("failed")] })).toBe(true);
+    expect(canOfferRewriteAnyway({ status: "team_review", videos: [vid("team_review")] })).toBe(false);
     expect(canOfferRewriteAnyway({ status: "scripting", videos: [] })).toBe(false);
     expect(canOfferRewriteAnyway({ status: "script_review", videos: [vid("queued")] })).toBe(false);
     expect(canOfferRewriteAnyway({ status: "needs_you", videos: [vid("final_qa")] })).toBe(false);
     // Failed / skipped videos and likeness tests are not active post videos (same rule as the database).
     expect(canOfferRewriteAnyway({ status: "script_review", videos: [vid("failed"), vid("skipped"), vid("rendering", "likeness_test")] })).toBe(true);
+  });
+});
+
+describe("Try video again (owner, 5 Dec 2026)", () => {
+  const vid = (status: string, kind = "post") => ({ status, kind });
+  const passed = [{ version: 1, qa_status: "failed" }, { version: 2, qa_status: "passed" }];
+  it("only a team_review post whose video failed, whose latest script passed, with no active video", () => {
+    expect(canRetryVideo({ status: "team_review", scripts: passed, videos: [vid("failed")] })).toBe(true);
+    expect(canRetryVideo({ status: "team_review", scripts: passed, videos: [vid("failed"), vid("team_review")] })).toBe(false);
+    expect(canRetryVideo({ status: "team_review", scripts: passed, videos: [] })).toBe(false); // the script checker sent it: rewrite instead
+    expect(canRetryVideo({ status: "team_review", scripts: [{ version: 3, qa_status: "team_review" }], videos: [vid("failed")] })).toBe(false);
+    expect(canRetryVideo({ status: "approved", scripts: passed, videos: [vid("failed")] })).toBe(false);
+    expect(canRetryVideo({ status: "team_review", scripts: passed, videos: [vid("failed", "likeness_test")] })).toBe(false);
   });
 });

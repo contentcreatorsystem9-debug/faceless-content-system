@@ -36,10 +36,11 @@ export const rewriteAnywayInput = z.object({
 
 /**
  * p5-b1 (QA SF3): where the page offers "Rewrite anyway": posts past scripting with no active post
- * video. Not team_review (it often has a video; the team clears it first, then the post is offered
- * again). Same "active" rule as insert_script_version: kind post and not failed / skipped.
+ * video. Same "active" rule as insert_script_version: kind post and not failed / skipped.
+ * team_review too (owner, 5 Dec 2026: a script the checker failed, or a post whose video failed,
+ * had no button at all); while it has an active video the queue decides instead.
  */
-export const REWRITE_ANYWAY_STATUSES = ["script_review", "needs_you"] as const;
+export const REWRITE_ANYWAY_STATUSES = ["script_review", "needs_you", "team_review"] as const;
 const INACTIVE_VIDEO_STATUSES = ["failed", "skipped"];
 export const isActivePostVideo = (v: { kind: string; status: string }) => v.kind === "post" && !INACTIVE_VIDEO_STATUSES.includes(v.status);
 
@@ -87,4 +88,21 @@ export async function rewriteScriptAnyway(args: {
   const id = await args.store.insertScriptVersion(next, { by: args.adminEmail, reason: args.reason });
   // The post is back in scripting: Gates 1 and 2 as usual (a version 2+ is never auto-rewritten again).
   return runScriptChecks({ brand: args.brand, postId: args.postId, script: { ...next, id }, maxSeconds: args.maxSeconds, run: args.run, store: args.store });
+}
+/**
+ * "Try video again" (owner, 5 Dec 2026): a post whose video failed (for example HeyGen refused it:
+ * not enough credit) sat in team_review with no way back. Offered when the latest script passed its
+ * checks and no post video is active; the post goes back to approved, then Create video as usual
+ * (the spend box still asks).
+ */
+export function canRetryVideo(post: {
+  status: string;
+  scripts?: { version: number; qa_status: string }[];
+  videos?: { kind: string; status: string }[];
+}): boolean {
+  if (post.status !== "team_review") return false;
+  const latest = [...(post.scripts ?? [])].sort((a, b) => b.version - a.version)[0];
+  if (!latest || latest.qa_status !== "passed") return false;
+  const videos = post.videos ?? [];
+  return !videos.some(isActivePostVideo) && videos.some((v) => v.kind === "post" && v.status === "failed");
 }
