@@ -21,6 +21,7 @@ vi.mock("@trigger.dev/sdk", () => ({
 }));
 vi.mock("@/lib/video-store", () => ({ createVideoStore: () => mem.store, createVideoFiles: () => files.storage }));
 vi.mock("@/lib/heygen-spend-store", () => ({ createSpendStore: () => spend.store }));
+vi.mock("@/lib/render-speech", () => ({ renderSpeech: () => async (_video: unknown, text: string) => ({ script: text, voice: null }) }));
 /** Lets one test hand the action a (mock) client whose POST answer is lost. */
 let wrapClient: ((client: import("@/lib/heygen").HeygenClient) => import("@/lib/heygen").HeygenClient) | null = null;
 vi.mock("@/lib/heygen", async (importOriginal) => {

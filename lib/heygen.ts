@@ -253,6 +253,11 @@ export type NewVideo = {
   /** Only when a public https site URL is configured. */
   callbackUrl?: string | null;
   title?: string;
+  /**
+   * The voice engine (`voice_settings.engine_settings`), e.g. ElevenLabs v3 for Urdu
+   * (lib/heygen-speech.ts). Omitted = HeyGen's default voice, as before.
+   */
+  voice?: { engine_type: string; model: string } | null;
 };
 export type WebhookEndpoint = { endpointId: string; secret: string | null };
 
@@ -539,6 +544,7 @@ export function createHeygenClient(overrides: Partial<HeygenDeps> = {}) {
       };
       if (input.callbackUrl) body.callback_url = input.callbackUrl;
       if (input.title) body.title = input.title;
+      if (input.voice) body.voice_settings = { engine_settings: { engine_type: input.voice.engine_type, model: input.voice.model } };
       const fixture = { data: { video_id: `video_mock_${input.callbackId}` } };
       const json = await call(fixture, "/v3/videos", { method: "POST", body });
       const parsed = parse(createdVideoSchema, json, "create video");

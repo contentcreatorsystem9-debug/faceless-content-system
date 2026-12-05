@@ -5,6 +5,7 @@ import { createSpendStore } from "../lib/heygen-spend-store";
 import { PlainError } from "../lib/plain-error";
 import { RENDER } from "../lib/qa/config";
 import { heygenCallbackUrl, renderVideo } from "../lib/render";
+import { renderSpeech } from "../lib/render-speech";
 import { createVideoStore } from "../lib/video-store";
 import { pollRenderTask } from "./poll-render";
 
@@ -42,6 +43,7 @@ export const renderVideoTask = schemaTask({
       spend: createSpendStore(),
       confirmSpend: confirmSpend === true,
       callbackUrl: heygenCallbackUrl(),
+      speech: renderSpeech(),
     };
     for (let waits = 0; ; waits++) {
       let result;

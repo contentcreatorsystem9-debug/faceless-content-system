@@ -164,6 +164,47 @@ describe("postRenderResult (create_post_render answer from Supabase)", () => {
   });
 });
 
+describe("renderVideo: what HeyGen says (Roman Urdu → Urdu letters + ElevenLabs)", () => {
+  it("sends the prepared script and voice engine; display/spoken text in the DB is unchanged", async () => {
+    const video = await queuedPostVideo();
+    const client = createHeygenClient({ apiKey: "dummy" });
+    const create = vi.spyOn(client, "createVideo");
+    const speech = vi.fn(async () => ({ script: "میں زین ہوں۔", voice: { engine_type: "elevenlabs", model: "eleven_v3" } }));
+
+    await renderVideo(video.id, { videos: mem.store, heygen: client, spend: spend.store, speech });
+
+    expect(speech).toHaveBeenCalledWith(expect.objectContaining({ id: video.id }), "Doctor Aaysha says brush twice a day. Floss once. See you next week.");
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ spokenText: "میں زین ہوں۔", voice: { engine_type: "elevenlabs", model: "eleven_v3" } }),
+    );
+  });
+
+  it("a failure to prepare the words claims nothing, spends nothing and saves a plain error", async () => {
+    const video = await queuedPostVideo();
+    const client = createHeygenClient({ apiKey: "dummy" });
+    const create = vi.spyOn(client, "createVideo");
+    const speech = vi.fn(async () => {
+      throw new Error("AI busy");
+    });
+
+    await expect(renderVideo(video.id, { videos: mem.store, heygen: client, spend: spend.store, speech })).rejects.toThrow(
+      /could not be written in Urdu letters/,
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(spend.rows).toEqual([]);
+    expect(mem.videos[0]).toMatchObject({ status: "queued", render_started_at: null, heygen_video_id: null });
+    expect(mem.videos[0].error).toMatch(/could not be written in Urdu letters/);
+  });
+
+  it("likeness tests never use it (their line is English)", async () => {
+    const video = await queuedPostVideo();
+    mem.videos[0]!.kind = "likeness_test";
+    const speech = vi.fn();
+    await renderVideo(video.id, { videos: mem.store, heygen: createHeygenClient({ apiKey: "dummy" }), spend: spend.store, speech });
+    expect(speech).not.toHaveBeenCalled();
+  });
+});
+
 describe("renderVideo: money rules", () => {
   it("(a) mock mode: zero fetches, a mock HeyGen id, status rendering, post rendering, one provider_usage row (mock)", async () => {
     const spy = vi.spyOn(globalThis, "fetch");

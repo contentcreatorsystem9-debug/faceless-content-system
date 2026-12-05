@@ -2,6 +2,7 @@ import "server-only";
 import { redact } from "@/lib/admin-errors";
 import { readEnv } from "@/lib/config";
 import { HeygenError, type HeygenClient, type HeygenErrorCode } from "@/lib/heygen";
+import { SPEECH_LETTERS_FAILED, type HeygenVoice } from "@/lib/heygen-speech";
 import { SpendGuardError, withHeygenSpend, type SpendStore } from "@/lib/heygen-spend";
 import { releasePlanSlot, reservePlanSlot } from "@/lib/plan-slots";
 import { PlainError } from "@/lib/plain-error";
@@ -38,6 +39,12 @@ export type RenderDeps = {
   confirmSpend?: boolean;
   /** heygenCallbackUrl(): only with a public https site. */
   callbackUrl?: string | null;
+  /**
+   * What HeyGen says for a post video and with which voice engine (lib/heygen-speech.ts:
+   * Roman Urdu → Urdu letters + ElevenLabs). Runs before the claim, so a failure spends nothing.
+   * Omitted: the spoken text is sent as written, with HeyGen's default voice.
+   */
+  speech?: (video: VideoRow, text: string) => Promise<{ script: string; voice: HeygenVoice | null }>;
 };
 
 export type RenderStart =
@@ -203,6 +210,18 @@ export async function renderVideo(videoId: string, deps: RenderDeps): Promise<Re
     throw new PlainError("HeyGen's own consent for this twin is not accepted yet. Nothing was sent to HeyGen.");
   }
 
+  // Before the claim: if the words can't be prepared for the voice, nothing is claimed or spent.
+  // The error is saved on the row; a plain Error lets the task retry (the AI may be busy).
+  let speech: { script: string; voice: HeygenVoice | null } = { script: text, voice: null };
+  if (video.kind === "post" && deps.speech) {
+    try {
+      speech = await deps.speech(video, text);
+    } catch (error) {
+      await deps.videos.updateVideo(video.id, { error: SPEECH_LETTERS_FAILED }).catch(() => null);
+      throw new Error(SPEECH_LETTERS_FAILED, { cause: error });
+    }
+  }
+
   const claim = await deps.videos.claimRenderSlot(video.id, RENDER.max_concurrent);
   if (claim === "busy") return { status: "waiting" };
   if (claim === "missing") throw new PlainError("Video not found.");
@@ -224,8 +243,9 @@ export async function renderVideo(videoId: string, deps: RenderDeps): Promise<Re
       () =>
         deps.heygen.createVideo({
           lookId: avatar.heygen_look_id!,
-          spokenText: text,
+          spokenText: speech.script,
           voiceId: avatar.voice_id!,
+          voice: speech.voice,
           engine: video.engine!,
           callbackId: video.id,
           callbackUrl: deps.callbackUrl ?? null,

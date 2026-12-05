@@ -97,6 +97,17 @@ describe("POST /v3/videos (mock off, fake fetch)", () => {
     expect(HEYGEN_VIDEO_RESOLUTION).toBe("1080p");
   });
 
+  it("sends the voice engine as voice_settings.engine_settings only when one is given (Urdu → ElevenLabs)", async () => {
+    const fake = fakeFetch([json({ data: { video_id: "hg_v" } }), json({ data: { video_id: "hg_v2" } })]);
+    const client = realClient(fake.fetch);
+    await client.createVideo({ ...input, voice: { engine_type: "elevenlabs", model: "eleven_v3" } });
+    await client.createVideo({ ...input, voice: null });
+    expect(JSON.parse(String(fake.calls[0].init.body)).voice_settings).toEqual({
+      engine_settings: { engine_type: "elevenlabs", model: "eleven_v3" },
+    });
+    expect(JSON.parse(String(fake.calls[1].init.body))).not.toHaveProperty("voice_settings");
+  });
+
   it("adds callback_url only when one is given", async () => {
     const fake = fakeFetch([json({ data: { video_id: "hg_video_2" } })]);
     await realClient(fake.fetch).createVideo({ ...input, callbackUrl: "https://app.example.com/api/webhooks/heygen" });

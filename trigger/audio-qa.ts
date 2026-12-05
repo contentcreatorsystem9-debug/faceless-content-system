@@ -8,6 +8,7 @@ import { PlainError } from "../lib/plain-error";
 import { afterRender, gateCrashed } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
 import { heygenCallbackUrl, renderVideo } from "../lib/render";
+import { renderSpeech } from "../lib/render-speech";
 import { createVideoStore } from "../lib/video-store";
 import { startNext } from "./next-step";
 
@@ -51,7 +52,7 @@ export const audioQaTask = schemaTask({
         files: createEditFiles(),
         run: (task, ctx) => runClaudeTask(task, ctx),
         render: (id) =>
-          renderVideo(id, { videos: createVideoStore(), heygen: heygen(), spend: createSpendStore(), callbackUrl: heygenCallbackUrl() }),
+          renderVideo(id, { videos: createVideoStore(), heygen: heygen(), spend: createSpendStore(), callbackUrl: heygenCallbackUrl(), speech: renderSpeech() }),
       });
       logger.log("Gate 3 finished", { videoId, status: outcome.status });
       await startNext(next);

@@ -10,6 +10,7 @@ import { afterVisual, gateCrashed } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
 import type { VisualGateOutcome } from "../lib/qa/visual-gate";
 import { heygenCallbackUrl, renderVideo } from "../lib/render";
+import { renderSpeech } from "../lib/render-speech";
 import { createVideoStore } from "../lib/video-store";
 import { startNext } from "./next-step";
 
@@ -43,7 +44,7 @@ export async function runVisualQa(videoId: string): Promise<VisualGateOutcome> {
     store: createPipelineStore(),
     files: createEditFiles(),
     run: (task, ctx) => runClaudeTask(task, ctx),
-    render: (id) => renderVideo(id, { videos: createVideoStore(), heygen: heygen(), spend: createSpendStore(), callbackUrl: heygenCallbackUrl() }),
+    render: (id) => renderVideo(id, { videos: createVideoStore(), heygen: heygen(), spend: createSpendStore(), callbackUrl: heygenCallbackUrl(), speech: renderSpeech() }),
   });
   logger.log("Gate 5 finished", { videoId, status: outcome.status });
   await startNext(next);
