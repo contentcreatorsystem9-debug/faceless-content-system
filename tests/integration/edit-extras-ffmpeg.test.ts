@@ -19,7 +19,7 @@ import { CAPTION_LAYOUT, CAPTION_STYLE_NAMES, buildAss, estimatePageBox } from "
 import { EDIT_OVERLAYS, buildEditArgs } from "@/lib/edit";
 import { captionFontsDir, runFfmpeg } from "@/lib/edit-flow";
 import { audioFilterGraph, getMusicLibrary } from "@/lib/music";
-import { LOUDNESS, MUSIC } from "@/lib/qa/config";
+import { EDIT, LOUDNESS, MUSIC } from "@/lib/qa/config";
 import type { Transcript } from "@/lib/stt";
 
 // p4-b2 with the REAL local ffmpeg/ffprobe: the whole edit job (runEditJob:
@@ -108,7 +108,7 @@ describe.skipIf(!FFMPEG)("p4-b2 editor extras with real ffmpeg", () => {
       width: 1080, height: 1920, r_frame_rate: "30/1", avg_frame_rate: "30/1",
       video_codec: "h264", pix_fmt: "yuv420p", audio_codec: "aac", sample_rate: "48000", channels: 2,
     });
-    expect(Math.abs(p.duration_s - 10)).toBeLessThanOrEqual(0.15);
+    expect(Math.abs(p.duration_s - (10 + EDIT.end_hold_s))).toBeLessThanOrEqual(0.15); // + the end hold
   });
 
   it("loudness: -14 LUFS ±1 integrated, true peak ≤ -1.0 dBTP (two-pass loudnorm, measured on the final AAC)", () => {

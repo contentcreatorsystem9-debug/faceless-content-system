@@ -8,6 +8,7 @@ import fixture from "@/tests/fixtures/stt/sample-transcript.json";
 import { hasFfmpeg, makeLandscapeInput, probe } from "@/tests/helpers/ffmpeg-local";
 import { CAPTION_STYLES, buildAss, type CaptionStyleName } from "@/lib/captions";
 import { buildEditArgs } from "@/lib/edit";
+import { EDIT } from "@/lib/qa/config";
 import { captionFontsDir, runFfmpeg } from "@/lib/edit-flow";
 import type { Transcript } from "@/lib/stt";
 
@@ -63,7 +64,7 @@ function expectReel(file: string, inputDurationS: number) {
     channels: 2,
   });
   expect(p.sar === null || p.sar === "1:1").toBe(true);
-  expect(Math.abs(p.duration_s - inputDurationS)).toBeLessThanOrEqual(0.15);
+  expect(Math.abs(p.duration_s - (inputDurationS + EDIT.end_hold_s))).toBeLessThanOrEqual(0.15); // + the end hold
 }
 
 if (!FFMPEG) console.warn("[edit-ffmpeg] SKIPPED: ffmpeg/ffprobe are not installed on this machine.");

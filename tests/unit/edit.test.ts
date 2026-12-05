@@ -67,7 +67,7 @@ describe("buildEditArgs", () => {
       "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-y",
       "-i", "/tmp/job/raw.mp4",
       "-filter_complex",
-      `${videoFilterGraph("/tmp/job/captions.ass", "/app/assets/fonts")};[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[aout]`,
+      `${videoFilterGraph("/tmp/job/captions.ass", "/app/assets/fonts").replace(/\[vout\]$/, "[vbody]")};[vbody]tpad=stop_mode=clone:stop_duration=1[vout];[0:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad=pad_dur=1[aout]`,
       "-map", "[vout]", "-map", "[aout]", // the voice track is required: no sound = an error, not a silent reel
       "-c:v", "libx264", "-preset", "faster", "-crf", "20", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
@@ -265,8 +265,8 @@ describe("buildEditArgs with every extra (p4-b2)", () => {
     ]);
     const graph = args[17];
     expect(graph.startsWith(`[0:v]${SCALE}[base];[1:v]`)).toBe(true);
-    expect(graph).toContain(`${SUBS},${LABEL},${WATERMARK}[vout]`);
-    expect(graph).toContain(`[3:a]${FMT},atrim=duration=12,afade=t=in:d=0.5,afade=t=out:st=10.5:d=1.5,volume=-16dB[bed]`);
+    expect(graph).toContain(`${SUBS},${LABEL},${WATERMARK}[vbody];[vbody]tpad=stop_mode=clone:stop_duration=1[vout]`);
+    expect(graph).toContain(`[3:a]${FMT},atrim=duration=13,afade=t=in:d=0.5,afade=t=out:st=11.5:d=1.5,volume=-16dB[bed]`);
     expect(graph).toContain("[bed][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[music]");
     expect(graph).toContain(
       "amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-19.43:measured_TP=-6.02" +
@@ -287,14 +287,14 @@ describe("buildEditArgs with every extra (p4-b2)", () => {
       "-i", "/tmp/job/raw.mp4",
       "-stream_loop", "-1", "-i", "/tmp/job/bed.m4a",
       "-filter_complex",
-      `[0:a]${FMT},asplit=2[voice][sc];` +
-        `[1:a]${FMT},atrim=duration=12,afade=t=in:d=0.5,afade=t=out:st=10.5:d=1.5,volume=-16dB[bed];` +
+      `[0:a]${FMT},apad=pad_dur=1,asplit=2[voice][sc];` +
+        `[1:a]${FMT},atrim=duration=13,afade=t=in:d=0.5,afade=t=out:st=11.5:d=1.5,volume=-16dB[bed];` +
         "[bed][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[music];" +
         "[voice][music]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json[aout]",
       "-map", "[aout]", "-f", "null", "-",
     ]);
     expect(buildLoudnessMeasureArgs({ input: "/tmp/job/raw.mp4", musicPath: null, durationS: 12 })).toContain(
-      `[0:a]${FMT},loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json[aout]`,
+      `[0:a]${FMT},apad=pad_dur=1,loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json[aout]`,
     );
   });
 

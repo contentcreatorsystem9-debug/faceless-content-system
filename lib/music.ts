@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { musicDuckRatio } from "@/lib/music-levels";
 import { PlainError } from "@/lib/plain-error";
-import { LOUDNESS, MUSIC } from "@/lib/qa/config";
+import { EDIT, LOUDNESS, MUSIC } from "@/lib/qa/config";
 
 // Music bed + loudness (Phase 4 part B, docs/EDITOR-NOTES.md "Music and loudness").
 // Pure filter strings (lib/edit.ts puts them in the ffmpeg command) plus the
@@ -83,6 +83,8 @@ export type AudioGraphInput = {
   sfx?: { input: number } | null;
   /** "voice" / "music": render one side of the same chain only (Gate 4 stem check). Default "mix". */
   stem?: "mix" | "voice" | "music";
+  /** Silence added after the voice (the picture holds as long; lib/edit.ts). Default EDIT.end_hold_s. */
+  holdS?: number;
 };
 
 const FORMAT = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
@@ -93,14 +95,17 @@ export function audioFilterGraph(input: AudioGraphInput): string {
   const tail =
     input.loudness === null ? "" : input.loudness === "measure" ? `,${loudnormMeasureFilter()}` : `,${loudnormApplyFilter(input.loudness)},aresample=48000`;
   const fx = input.sfx ? `[${input.sfx.input}:a]${FORMAT}[fx]` : null;
+  const hold = round(Math.max(0, input.holdS ?? EDIT.end_hold_s));
+  // The voice is padded first, so every amix (duration=first) and the music run into the end hold.
+  const voice = `[0:a]${FORMAT}${hold > 0 ? `,apad=pad_dur=${hold}` : ""}`;
   if (!input.music) {
-    if (!fx) return `[0:a]${FORMAT}${tail}[aout]`;
-    return `[0:a]${FORMAT}[voice];${fx};[voice][fx]amix=inputs=2:duration=first:normalize=0${tail}[aout]`;
+    if (!fx) return `${voice}${tail}[aout]`;
+    return `${voice}[voice];${fx};[voice][fx]amix=inputs=2:duration=first:normalize=0${tail}[aout]`;
   }
-  const d = round(input.music.durationS);
+  const d = round(input.music.durationS + hold);
   const duck = MUSIC.duck;
   const parts = [
-    `[0:a]${FORMAT},asplit=2[voice][sc]`,
+    `${voice},asplit=2[voice][sc]`,
     `[${input.music.input}:a]${FORMAT},atrim=duration=${d},afade=t=in:d=${MUSIC.fade_in_s},` +
       `afade=t=out:st=${round(Math.max(0, d - MUSIC.fade_out_s))}:d=${MUSIC.fade_out_s},volume=${input.music.gain_db ?? MUSIC.bed_gain_db}dB[bed]`,
     `[bed][sc]sidechaincompress=threshold=${duck.threshold}:ratio=${musicDuckRatio(input.music.gain_db ?? MUSIC.bed_gain_db)}:attack=${duck.attack_ms}:release=${duck.release_ms}[music]`,

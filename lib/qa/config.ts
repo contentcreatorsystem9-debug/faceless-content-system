@@ -121,6 +121,13 @@ export const EDIT = {
   /** trigger/edit-video.ts maxDuration (seconds of compute); Trigger.dev stops the run after this. */
   task_max_duration_s: 1800,
   /**
+   * Owner, 5 Dec 2026: a HeyGen render stops ON the last word (measured: no silence at the end), so a
+   * reel ended with a jolt. The finished video keeps its last picture this long after the voice
+   * (tpad clone), the voice gets the same silence (apad) and the music fades out over it. Kept under
+   * TECH_QA.max_freeze_s (1.5 s) so Gate 4's frozen-frames check still passes.
+   */
+  end_hold_s: 1,
+  /**
    * p4-b1: an edit claim (videos.edit_run_id) older than this may be taken over
    * by another run. Equal to the task's maxDuration: by then the old run is stopped.
    */

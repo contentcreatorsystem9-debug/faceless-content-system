@@ -571,7 +571,7 @@ describe("runEditJob", () => {
     expect(seenArgs.slice(at, at + 3)).toEqual(["-stream_loop", "-1", "-i"]);
     expect(seenArgs[at + 3]).toMatch(/tests\/fixtures\/music\/bed-(calm|bright|soft)\.m4a$/);
     expect(seenArgs.join(" ")).toContain("[bed][sc]sidechaincompress=");
-    expect(seenArgs.join(" ")).toContain("afade=t=out:st=4.5:d=1.5"); // the 6 s video's end
+    expect(seenArgs.join(" ")).toContain("afade=t=out:st=5.5:d=1.5"); // the 6 s video + the 1 s end hold
   });
 
   it("p4-b2: MOCK_PEXELS=false → the plain 'B-roll search is not set up yet' error is saved (no network)", async () => {

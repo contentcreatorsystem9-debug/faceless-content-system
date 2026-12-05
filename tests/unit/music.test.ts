@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { EDIT } from "@/lib/qa/config";
 import {
   LOUDNORM_SILENT,
   MUSIC_NOT_SET_UP,
@@ -73,14 +74,14 @@ describe("audioFilterGraph", () => {
   const F = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
 
   it("voice only (no music): format, then loudnorm pass 2, back to 48 kHz", () => {
-    expect(audioFilterGraph({ loudness: MEASURED })).toBe(`[0:a]${F},${loudnormApplyFilter(MEASURED)},aresample=48000[aout]`);
+    expect(audioFilterGraph({ loudness: MEASURED })).toBe(`[0:a]${F},apad=pad_dur=1,${loudnormApplyFilter(MEASURED)},aresample=48000[aout]`);
   });
 
   it("with music: the bed is trimmed, faded, turned down, then ducked by the voice (sidechain); voice + music mixed, then loudnorm", () => {
     expect(audioFilterGraph({ music: { input: 3, durationS: 12 }, loudness: MEASURED })).toBe(
       [
-        `[0:a]${F},asplit=2[voice][sc]`,
-        `[3:a]${F},atrim=duration=12,afade=t=in:d=0.5,afade=t=out:st=10.5:d=1.5,volume=-16dB[bed]`,
+        `[0:a]${F},apad=pad_dur=1,asplit=2[voice][sc]`,
+        `[3:a]${F},atrim=duration=13,afade=t=in:d=0.5,afade=t=out:st=11.5:d=1.5,volume=-16dB[bed]`,
         "[bed][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[music]",
         `[voice][music]amix=inputs=2:duration=first:normalize=0,${loudnormApplyFilter(MEASURED)},aresample=48000[aout]`,
       ].join(";"),
@@ -102,7 +103,15 @@ describe("audioFilterGraph", () => {
   });
 
   it("a very short video never gets a negative fade start", () => {
-    expect(audioFilterGraph({ music: { input: 1, durationS: 1 }, loudness: null })).toContain("afade=t=out:st=0:d=1.5");
+    expect(audioFilterGraph({ music: { input: 1, durationS: 1 }, loudness: null, holdS: 0 })).toContain("afade=t=out:st=0:d=1.5");
+  });
+
+  it("end hold (owner, 5 Dec 2026): the voice gets EDIT.end_hold_s of silence and the music fades out over it", () => {
+    const graph = audioFilterGraph({ music: { input: 1, durationS: 20 }, loudness: null });
+    expect(graph).toContain(`[0:a]${F},apad=pad_dur=${EDIT.end_hold_s},asplit=2[voice][sc]`);
+    expect(graph).toContain(`atrim=duration=${20 + EDIT.end_hold_s},`);
+    expect(graph).toContain(`afade=t=out:st=${20 + EDIT.end_hold_s - 1.5}:d=1.5`);
+    expect(audioFilterGraph({ loudness: null, holdS: 0 })).toBe(`[0:a]${F}[aout]`);
   });
 });
 

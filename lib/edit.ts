@@ -1,6 +1,7 @@
 import path from "node:path";
 import { CAPTION_LAYOUT, CAPTION_STYLE_NAMES, MAX_PAGE_LINES, captionBoxTop } from "@/lib/captions";
 import { audioFilterGraph, type LoudnormMeasured } from "@/lib/music";
+import { EDIT } from "@/lib/qa/config";
 
 // The ffmpeg command builder for the editor (Phase 4, docs/EDITOR-NOTES.md).
 // Pure functions only: no files, no processes. lib/edit-flow.ts runs the
@@ -285,6 +286,22 @@ export function videoFilterGraph(captionsPath: string, fontsDir: string, options
 
 const LEAD = ["-nostdin", "-hide_banner", "-nostats", "-loglevel", "info"];
 
+/**
+ * The end hold (EDIT.end_hold_s, owner 5 Dec 2026): the last picture stays on screen while the
+ * music fades out, instead of the reel stopping on the last word. lib/music.ts pads the voice by
+ * the same amount.
+ */
+export function endHoldFilter(holdS: number = EDIT.end_hold_s): string {
+  return `tpad=stop_mode=clone:stop_duration=${round(holdS)}`;
+}
+
+/** The video graph ends in [vout]; the hold goes right before it. */
+function withEndHold(videoGraph: string): string {
+  if (!(EDIT.end_hold_s > 0)) return videoGraph;
+  if (!videoGraph.endsWith("[vout]")) throw new Error("The video graph must end in [vout].");
+  return `${videoGraph.slice(0, -"[vout]".length)}[vbody];[vbody]${endHoldFilter()}[vout]`;
+}
+
 /** The music bed input: looped forever (-stream_loop -1); the filter trims it to the video. */
 const musicInput = (file: string) => ["-stream_loop", "-1", "-i", file];
 
@@ -375,13 +392,13 @@ export function buildEditArgs(input: EditArgsInput): string[] {
   const sfx = extras.sfx ? checkPath(extras.sfx.path, "sound effects") : null;
   const sfxIndex = scenesIndex + (scenes ? 1 : 0);
   const graph = [
-    videoFilterGraph(captions, fonts, {
+    withEndHold(videoFilterGraph(captions, fonts, {
       broll: broll.map((cut, i) => ({ input: 1 + i, start_s: cut.start_s, duration_s: cut.duration_s })),
       aiLabel: extras.ai_label === true,
       watermark: extras.watermark === true,
       layer: layer ? { input: layerIndex, top_y: layer.top_y } : null,
       scenes: scenes ? { input: scenesIndex } : null,
-    }),
+    })),
     audioFilterGraph({
       music: music ? { input: musicIndex, durationS: input.durationS!, gain_db: extras.music!.gain_db } : null,
       sfx: sfx ? { input: sfxIndex } : null,
