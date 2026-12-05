@@ -3,7 +3,8 @@
     "avatar_group": {
       "id": "group_mock_0001",
       "consent_status": "pending",
-      "url": "https://consent.example.invalid/mock/group_mock_0001"
-    }
+      "status": "pending_consent"
+    },
+    "url": "https://consent.example.invalid/mock/group_mock_0001"
   }
 }

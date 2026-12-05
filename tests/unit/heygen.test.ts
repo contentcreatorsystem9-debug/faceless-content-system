@@ -146,6 +146,23 @@ describe("real requests (MOCK_HEYGEN=false) have the documented shape", () => {
     });
   });
 
+  it("consent: the link HeyGen really sends is data.url, next to data.avatar_group (first real call, 5 Dec 2026)", async () => {
+    const { fn } = fakeFetch([
+      {
+        json: {
+          data: {
+            avatar_group: { id: "g1", consent_status: "pending", status: "pending_consent" },
+            url: "https://app.heygen.com/avatars/api-video/record?token=t",
+          },
+        },
+      },
+    ]);
+    expect(await real(fn).startConsent("g1")).toEqual({
+      consentStatus: "pending",
+      consentUrl: "https://app.heygen.com/avatars/api-video/record?token=t",
+    });
+  });
+
   it("POST /v3/avatars/{group_id}/consent starts the consent flow", async () => {
     const { fn, calls } = fakeFetch([
       { json: { data: { avatar_group: { id: "g 1", consent_status: "pending", url: "https://heygen.example/c" } } } },

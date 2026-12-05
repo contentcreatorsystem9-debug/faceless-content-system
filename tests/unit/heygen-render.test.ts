@@ -151,8 +151,8 @@ describe("POST /v3/videos (mock off, fake fetch)", () => {
 });
 
 describe("downloadVideo (mock off, fake fetch): the safe downloader (QA MUST FIX 1)", () => {
-  it("the allowlist is HeyGen's documented file host only; limits live in lib/qa/config.ts RENDER", () => {
-    expect(HEYGEN_DOWNLOAD_HOSTS).toEqual(["resource2.heygen.ai"]);
+  it("the allowlist is HeyGen's documented host plus the one seen on the first real render; limits live in lib/qa/config.ts RENDER", () => {
+    expect(HEYGEN_DOWNLOAD_HOSTS).toEqual(["resource2.heygen.ai", "files2.heygen.ai"]);
     expect(RENDER.download_max_bytes).toBe(200 * 1024 * 1024);
     expect(RENDER.download_max_redirects).toBe(3);
     expect(RENDER.download_timeout_s).toBe(300);

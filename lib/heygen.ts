@@ -39,12 +39,12 @@ export const MOCK_FIXTURE_VIDEO = "tests/fixtures/consent-good.mp4";
  * match; lib/safe-download.ts). Source: HeyGen docs, "Avatar 6" model page
  * (developers.heygen.com/docs/models/avatar-6, completed-video example:
  * `"video_url": "https://resource2.heygen.ai/videos/.../VIDEO.mp4"`).
- * UNCONFIRMED (docs: no example host is shown for GET /v3/videos/{id} or the
- * avatar_video.success webhook `url`, and no CDN list exists). Fails closed:
- * a video on any other host is refused with a plain error. Check the real
- * host on the first real render and add it here with its source.
+ * CONFIRMED 5 Dec 2026 (first real render, a heygen-avatar-6 likeness test): GET /v3/videos/{id}
+ * gives `video_url` on `files2.heygen.ai` (path /aws_pacific/avatar_tmp/…, 200, video/mp4, no
+ * redirect); the gif is on resource2. Fails closed: a video on any other host is refused with a
+ * plain error. The webhook `url` host is still unseen (no webhook registered yet).
  */
-export const HEYGEN_DOWNLOAD_HOSTS: readonly string[] = ["resource2.heygen.ai"];
+export const HEYGEN_DOWNLOAD_HOSTS: readonly string[] = ["resource2.heygen.ai", "files2.heygen.ai"];
 
 const TIMEOUT_MS = 60_000;
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -146,10 +146,14 @@ const createAvatarSchema = z.object({
   }),
 });
 
-// Docs: "Avatar Consent". Where the consent page `url` sits inside the answer
-// is UNCONFIRMED (docs: "avatar_group containing consent_status and ... url").
+// Docs: "Avatar Consent". CONFIRMED on the first real call (5 Dec 2026): the consent page link is
+// `data.url` (host app.heygen.com), next to `data.avatar_group` (consent_status "pending", status
+// "pending_consent"). `data.avatar_group.url` is still read as a fallback.
 const consentSchema = z.object({
-  data: z.object({ avatar_group: z.object({ consent_status: z.string(), url: nullableString }) }),
+  data: z.object({
+    url: nullableString,
+    avatar_group: z.object({ consent_status: z.string(), url: nullableString }),
+  }),
 });
 
 // Docs: "Avatar Groups".
@@ -470,8 +474,8 @@ export function createHeygenClient(overrides: Partial<HeygenDeps> = {}) {
     /** POST /v3/avatars/{group_id}/consent: HeyGen's own webcam consent (link valid 24 h). */
     async startConsent(groupId: string): Promise<ConsentStart> {
       const json = await call(mockConsent, `/v3/avatars/${enc(groupId)}/consent`, { method: "POST", body: {} });
-      const group = parse(consentSchema, json, "consent").data.avatar_group;
-      return { consentStatus: group.consent_status, consentUrl: group.url };
+      const { data } = parse(consentSchema, json, "consent");
+      return { consentStatus: data.avatar_group.consent_status, consentUrl: data.url ?? data.avatar_group.url };
     },
 
     /** GET /v3/avatars/{group_id}: consent_status and group status (no webhook for consent). */
