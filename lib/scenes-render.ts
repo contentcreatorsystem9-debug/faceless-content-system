@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readEnv } from "@/lib/config";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
+import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import { bundleRemotion } from "@/lib/remotion-bundle";
 
 // Renders the whole PICTURE of a scenes video (remotion/StyleTemplate.tsx): the twin, b-roll,
@@ -84,7 +85,56 @@ export async function renderScenesVideo(input: {
     photos[label] = { src: await publish(photo.file, `photo-${n++}`), width: photo.width, height: photo.height };
   }
   const props: StyleTemplateProps = { ...input.props, face, broll, photos };
+  return renderComposition({ id: SCENES_COMPOSITION_ID, props, publicDir, input, started });
+}
 
+/**
+ * A video drawn on the client's template (remotion/templates/TemplateReel.tsx): the speaker and
+ * each chosen clip or photo are copied into the render's public folder first. Silent, like the
+ * scenes video: FFmpeg adds the voice, music, loudness and marks.
+ */
+export async function renderTemplateVideo(input: {
+  props: TemplateReelProps;
+  face: { file: string; duration_s: number };
+  media: Record<string, { file: string; duration_s: number; still?: boolean }>;
+  fontsDir: string;
+  workDir: string;
+  outFile: string;
+  timeoutMs?: number;
+  onProgress?: (fraction: number) => void;
+}): Promise<RenderScenesResult> {
+  const started = Date.now();
+  const publicDir = path.join(input.workDir, "template-public");
+  await mkdir(path.join(publicDir, "fonts"), { recursive: true });
+  await mkdir(path.join(publicDir, "media"), { recursive: true });
+  for (const file of (await readdir(input.fontsDir)).filter((f) => f.endsWith(".ttf"))) {
+    await copyFile(path.join(input.fontsDir, file), path.join(publicDir, "fonts", file));
+  }
+  const publish = async (file: string, name: string) => {
+    const target = `${name}${path.extname(file).toLowerCase() || ".mp4"}`;
+    await copyFile(file, path.join(publicDir, "media", target));
+    return `media/${target}`;
+  };
+  const media: TemplateReelProps["media"] = {};
+  let i = 0;
+  for (const [label, clip] of Object.entries(input.media)) {
+    media[label] = { src: await publish(clip.file, `clip-${i++}`), duration_s: clip.duration_s, ...(clip.still ? { still: true } : {}) };
+  }
+  const props: TemplateReelProps = { ...input.props, face: { src: await publish(input.face.file, "face"), duration_s: input.face.duration_s }, media };
+  return renderComposition({ id: TEMPLATE_COMPOSITION_ID, props, publicDir, input, started });
+}
+
+export const TEMPLATE_COMPOSITION_ID = "TemplateReel";
+
+/** Bundles, renders `id` with `props` to input.outFile (silent H.264), and always removes the bundle. */
+async function renderComposition(args: {
+  id: string;
+  props: StyleTemplateProps | TemplateReelProps;
+  publicDir: string;
+  started: number;
+  input: { outFile: string; scale?: number; timeoutMs?: number; concurrency?: number | null; onProgress?: (fraction: number) => void };
+}): Promise<RenderScenesResult> {
+  const { input, props, publicDir, started } = args;
   const { renderMedia, selectComposition } = await import("@remotion/renderer");
   // In its own process: the bundler cannot load under the worker's "react-server" condition.
   const serveUrl = await bundleRemotion({ entryPoint: path.join(ROOT, "remotion", "index.ts"), publicDir, root: ROOT });
@@ -97,7 +147,7 @@ export async function renderScenesVideo(input: {
   try {
     const composition = await selectComposition({
       serveUrl,
-      id: SCENES_COMPOSITION_ID,
+      id: args.id,
       inputProps: props,
       browserExecutable,
     });

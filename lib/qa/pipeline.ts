@@ -1,5 +1,6 @@
 import { logAdminError } from "@/lib/admin-errors";
 import { editJobFor } from "@/lib/qa/edit-job";
+import { isTemplateId } from "@/lib/templates";
 import type { EditJob } from "@/lib/edit-flow";
 import { runAudioGate, type AudioGateDeps, type AudioGateOutcome } from "@/lib/qa/audio-gate";
 import type { PipelineStore } from "@/lib/qa/pipeline-types";
@@ -11,7 +12,7 @@ import { runVisualGate, type VisualGateDeps, type VisualGateOutcome } from "@/li
 // (by id, with `key` as a global idempotency key, so a retry never starts a step twice).
 //
 //   render finished ('rendered', poll-render)   → audio-qa      (Gate 3)
-//   Gate 3 passed                                → edit-video
+//   Gate 3 passed                                → edit-video (a template brand: broll-search, then an admin's Choose B-roll)
 //   Gate 3 failed once (fixable)                 → the re-render was sent → poll-render (or render-video when all slots were busy)
 //   edit finished into final_qa                  → technical-qa  (Gate 4)
 //   Gate 4 failed once                           → edit-video again (the one rebuild)
@@ -27,7 +28,8 @@ export type NextTask =
   | { taskId: "render-video"; payload: { videoId: string }; key: string }
   | { taskId: "audio-qa"; payload: { videoId: string }; key: string }
   | { taskId: "technical-qa"; payload: { videoId: string }; key: string }
-  | { taskId: "visual-qa"; payload: { videoId: string }; key: string };
+  | { taskId: "visual-qa"; payload: { videoId: string }; key: string }
+  | { taskId: "broll-search"; payload: { videoId: string }; key: string };
 
 /**
  * Gate 5 on an edit that passed Gate 4, then the next step: the one re-edit (edit-video with the
@@ -61,6 +63,9 @@ export async function afterRender(videoId: string, deps: AudioGateDeps): Promise
   if (outcome.status === "passed") {
     const ctx = await deps.store.getGateContext(videoId);
     if (!ctx) return { outcome, next: null };
+    // A client with a template (owner, 7 Dec 2026): the stock offers are searched and an admin
+    // chooses them (Admin → Choose B-roll) before the edit. Everyone else: the edit starts now.
+    if (isTemplateId(ctx.brand?.video_template)) return { outcome, next: { taskId: "broll-search", payload: { videoId }, key: `broll-search-${videoId}-1` } };
     return { outcome, next: { taskId: "edit-video", payload: editJobFor(ctx), key: `edit-${videoId}-1` } };
   }
   if (outcome.status === "rerendering") {
@@ -93,10 +98,11 @@ export const GATE_CRASH_REASONS = {
   audio: "The audio check stopped with an error. The team will look at this video.",
   technical: "The technical check stopped with an error. The team will look at this video.",
   visual: "The visual check stopped with an error. The team will look at this video.",
+  broll: "The B-roll search stopped with an error. The team will look at this video.",
 } as const;
 
 /** The status a video waits in while each gate runs: only a row still there is moved. Gate 5 runs while it is final_qa. */
-const GATE_STATUS = { audio: "audio_qa", technical: "final_qa", visual: "final_qa" } as const;
+const GATE_STATUS = { audio: "audio_qa", technical: "final_qa", visual: "final_qa", broll: "audio_qa" } as const;
 
 /**
  * p5-b1 (QA SF1): the audio-qa / technical-qa task crashed and will not be retried (the task's

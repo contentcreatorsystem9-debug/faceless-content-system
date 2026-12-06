@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CAPTION_STYLE_NAMES } from "@/lib/captions";
 import { scenePlanSchema } from "@/lib/scene-revision";
 import { SCENE_TYPES, type SceneType } from "@/lib/style-kits";
+import { templatePlanSchema } from "@/lib/template-edit";
 
 // videos.edit_manifest (p5-a2): what the editor (lib/edit-flow.ts) actually built, saved with the
 // final file. Gate 4 (lib/qa/technical-gate.ts) checks the edit against it: caption pages and word
@@ -67,6 +68,11 @@ export const editManifestSchema = z.object({
   scene_plan_by: z.enum(["ai", "script"]).optional(),
   /** The scene plan as drawn, so a re-edit changes only what the team asked for (lib/scene-revision.ts). */
   scene_plan: scenePlanSchema.nullable().optional(),
+  /**
+   * A video drawn on the client's template (lib/template-edit.ts): the parts and the clip or photo
+   * the admin chose for each (Choose B-roll). A rebuild or re-edit draws the same again.
+   */
+  template_plan: templatePlanSchema.nullable().optional(),
   /** When the pointer presses a follow / share button, so a music-only remix keeps the click sounds. */
   cta_clicks: z.array(z.number()).optional(),
   /** How many team re-edits this video has had, and what each one asked. */

@@ -6,6 +6,7 @@ import { isReadOnlyPortal } from "@/lib/customer-access";
 import { isPreviewBrandId, previewBrandId } from "@/lib/customer-preview";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { isTemplateId, type TemplateId } from "@/lib/templates";
 
 // The client's "Your brand" screen (/dashboard/brand): the brand form the client fills in
 // (when the team asked for it), then the brand profile the team sent for approval.
@@ -87,4 +88,19 @@ export async function getClientBrand(): Promise<{ brand: ClientBrand | null; pre
       },
     },
   };
+}
+
+/**
+ * The client's saved video look. Call only with a brand id from getClientBrand (already the
+ * client's own, or the admin preview). Before migration 20261207010000 the column is missing:
+ * then "unavailable" and the page hides the picker instead of breaking.
+ */
+export async function getClientVideoTemplate(brandId: string): Promise<{ available: boolean; template: TemplateId | null }> {
+  const { data, error } = await createAdminClient().from("brands").select("video_template").eq("id", brandId).maybeSingle();
+  if (error) {
+    console.error("[dashboard] video template not loaded:", error.message);
+    return { available: false, template: null };
+  }
+  const value = (data as { video_template?: unknown } | null)?.video_template;
+  return { available: true, template: isTemplateId(value) ? value : null };
 }

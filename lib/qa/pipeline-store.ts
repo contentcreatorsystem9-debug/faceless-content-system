@@ -51,8 +51,11 @@ const UNIQUE_VIOLATION = "23505";
 
 const VIDEO_COLUMNS =
   "id, brand_id, post_id, script_id, avatar_id, kind, status, attempt, raw_path, final_path, duration_s, transcript, ai_label, watermark, counts_toward_plan, edit_manifest, qa_fix_note, edit_run_id";
-const BRAND_COLUMNS =
+const BRAND_COLUMNS_BEFORE_TEMPLATES =
   "id, owner_id, name, niche, audience, offers, tone, sound_answers, samples, banned_words, language, profile_md, pillars, words_per_second, is_managed, autopilot_level, style_kit";
+const BRAND_COLUMNS = `${BRAND_COLUMNS_BEFORE_TEMPLATES}, video_template`;
+/** Postgres "undefined column": a database where migration 20261207010000 has not been run yet. */
+const UNDEFINED_COLUMN = "42703";
 
 export function createPipelineStore(): PipelineStore {
   const db = createAdminClient();
@@ -68,7 +71,12 @@ export function createPipelineStore(): PipelineStore {
           .eq("id", video.script_id)
           .maybeSingle(),
         db.from("posts").select("id, status, format").eq("id", video.post_id).maybeSingle(),
-        db.from("brands").select(BRAND_COLUMNS).eq("id", video.brand_id).maybeSingle(),
+        (async () => {
+          const answer = await db.from("brands").select(BRAND_COLUMNS).eq("id", video.brand_id).maybeSingle();
+          // Before migration 20261207010000 runs: the same row without a template (no Choose B-roll step).
+          if (answer.error?.code !== UNDEFINED_COLUMN) return answer;
+          return db.from("brands").select(BRAND_COLUMNS_BEFORE_TEMPLATES).eq("id", video.brand_id).maybeSingle();
+        })(),
       ]);
       for (const [what, answer] of [["script", script], ["post", post], ["brand", brand]] as const) {
         if (answer.error) fail(`load ${what}`, answer.error);

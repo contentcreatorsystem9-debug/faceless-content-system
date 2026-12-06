@@ -38,8 +38,8 @@ const PARTS: TemplatePart[] = [
 ];
 
 describe("video templates", () => {
-  it("has 10 templates, each with its own id and three different split shapes", () => {
-    expect(TEMPLATE_IDS).toHaveLength(10);
+  it("has 9 templates, each with its own id and three different split shapes", () => {
+    expect(TEMPLATE_IDS).toHaveLength(9);
     for (const id of TEMPLATE_IDS) {
       const tpl = VIDEO_TEMPLATES[id];
       expect(tpl.id).toBe(id);

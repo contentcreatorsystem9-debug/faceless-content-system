@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { Activity, Film, LayoutDashboard, ListChecks, Settings, Upload, Users } from "lucide-react";
+import { Activity, Clapperboard, Film, LayoutDashboard, ListChecks, Settings, Upload, Users } from "lucide-react";
 import { ADMIN_NAV } from "@/lib/admin-sections";
 
 const icons = {
   "/admin": LayoutDashboard,
   "/admin/clients": Users,
+  "/admin/broll": Clapperboard,
   "/admin/qa": ListChecks,
   "/admin/videos": Film,
   "/admin/upload": Upload,

@@ -79,6 +79,8 @@ export type QueueItem = {
   playsRaw: boolean;
   /** The scenes of a scenes video, for the re-edit panel; null for a plain edit. */
   scenes?: SceneRow[] | null;
+  /** Drawn on the client's template: "Choose B-roll again" sends it back to Admin → Choose B-roll. */
+  template?: boolean;
   /** The client's open "Suggest changes" on this post (saved message), or null. */
   clientChanges?: string | null;
   /** A signed link to the raw render: the voice alone, for the live music preview. */
@@ -158,6 +160,7 @@ export async function listQueue(): Promise<QueueItem[]> {
         clientChanges: video.post_id ? (asked.get(video.post_id) ?? null) : null,
         playsRaw: !video.final_path && Boolean(video.raw_path),
         scenes: plan ? sceneRows(plan) : null,
+        template: manifest.success && manifest.data.template_plan ? true : false,
         music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,
       };
     }),

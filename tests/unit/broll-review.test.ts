@@ -1,0 +1,220 @@
+// Choose B-roll (owner, 7 Dec 2026): parts from the script, offers per part, the admin's choice,
+// one click wins, and "Choose B-roll again" from the QA queue. Everything here is fake: no network.
+import { describe, expect, it, vi } from "vitest";
+import type { StockCard } from "@/lib/broll";
+import {
+  BROLL_REVIEW_ERRORS,
+  choicesFrom,
+  planFromChoices,
+  prepareBrollReview,
+  reopenBrollReview,
+  searchAgain,
+  startTemplateEdit,
+  type BrollReviewRow,
+  type BrollReviewStore,
+} from "@/lib/broll-review";
+import { draftParts, followAt, iconFor, templatePartsFor } from "@/lib/template-edit";
+import { planTemplateScenes, VIDEO_TEMPLATES } from "@/lib/templates";
+
+const VIDEO = "20000000-0000-4000-8000-000000000002";
+const BRAND = "10000000-0000-4000-8000-000000000001";
+
+const words = (list: [string, number, number][]) => list.map(([text, start_s, end_s]) => ({ text, start_s, end_s }));
+const W = words([
+  ["Airbnb", 0.2, 0.8], ["ki", 0.8, 1], ["kahani", 1, 1.5],
+  ["2007", 2, 2.6], ["mein", 2.6, 2.8], ["do", 2.8, 3], ["dost", 3, 3.4], ["rent", 3.4, 3.8], ["nahi", 3.8, 4], ["de", 4, 4.2], ["pa", 4.2, 4.4], ["rahe", 4.4, 4.7],
+  ["unhon", 5, 5.3], ["ne", 5.3, 5.4], ["flat", 5.4, 5.8], ["mein", 5.8, 6], ["mattress", 6, 6.6], ["bichhaye", 6.6, 7.2],
+  ["follow", 8, 8.4], ["karo", 8.4, 8.8],
+]);
+const BEATS = [
+  { role: "hook" as const, start_s: 0, end_s: 2, text: "Airbnb" },
+  { role: "point" as const, start_s: 2, end_s: 5, text: "do dost", broll: "two friends talking" },
+  { role: "story" as const, start_s: 5, end_s: 7.8, text: "flying cars", broll: "air mattress apartment" },
+  { role: "cta" as const, start_s: 7.8, end_s: 9 },
+];
+
+const card = (id: string, kind: "video" | "photo" = "video"): StockCard => ({
+  id, kind, provider: "Pexels", thumb: `https://images.pexels.com/${id}.jpg`, play: null, file: `https://videos.pexels.com/${id}.mp4`,
+  width: 1920, height: 1080, duration_s: kind === "video" ? 8 : 0, credit: { provider: "Pexels", video_url: "https://www.pexels.com/", author: null, author_url: null },
+});
+
+describe("template parts from the script", () => {
+  const parts = draftParts({ beats: BEATS, words: W, emphasis: ["mattress"], backups: { "two friends talking": "friends sofa" } });
+
+  it("hook and ask stay on the speaker; only the middle parts get a stock search", () => {
+    expect(parts.map((p) => [p.role, p.search])).toEqual([
+      ["hook", null],
+      ["point", "two friends talking"],
+      ["point", "air mattress apartment"],
+      ["cta", null],
+    ]);
+    expect(parts[1]!.backup).toBe("friends sofa");
+    expect(parts[1]!.line).toBe("2007 mein do dost rent nahi de pa rahe");
+  });
+
+  it("on-screen words are always said: a big number only when a number is said, a keyword only from the part's words", () => {
+    expect(parts[0]!.giant).toEqual({ text: "AIRBNB", at_s: 0.2 });
+    expect(parts[1]).toMatchObject({ giant: { text: "2007", at_s: 2 }, keyword: { text: "DO DOST", at_s: 2.8 } });
+    // "flying cars" is never said: the emphasis word is used instead.
+    expect(parts[2]!.keyword).toEqual({ text: "MATTRESS", at_s: 6 });
+    expect(parts[2]!.giant).toBeUndefined();
+  });
+
+  it("picks an icon only when the words fit one", () => {
+    expect(parts[1]!.icon).toBe("money"); // rent
+    expect(parts[2]!.icon).toBe("home"); // flat
+    expect(iconFor("kuch bhi nahi")).toBeUndefined();
+    expect(followAt(W, 7.8)).toBe(8);
+  });
+
+  it("a part with a chosen clip becomes a split; a part with none gets a design over the speaker", () => {
+    const plan = planFromChoices({ template: "bold_pop", scenes: parts.map((p) => ({ ...p, candidates: [] })) }, { "2": card("pexels:1"), "3": null });
+    const scenes = planTemplateScenes(VIDEO_TEMPLATES.bold_pop, templatePartsFor(plan, { 2: "part-2" }));
+    expect(scenes.map((s) => s.kind)).toEqual(["face", "split", "face", "face"]);
+    expect(scenes[2]!.keyword?.text).toBe("MATTRESS");
+  });
+});
+
+function memoryReviews(): BrollReviewStore & { rows: Map<string, BrollReviewRow> } {
+  const rows = new Map<string, BrollReviewRow>();
+  return {
+    rows,
+    async get(id) {
+      return structuredClone(rows.get(id) ?? null);
+    },
+    async save(row) {
+      rows.set(row.video_id, { ...structuredClone(row), status: "waiting", choices: {}, decided_by: null, decided_at: null, created_at: "2026-12-07T00:00:00Z" });
+    },
+    async setScenes(id, scenes) {
+      const row = rows.get(id);
+      if (row?.status === "waiting") row.scenes = structuredClone(scenes);
+    },
+    async claim(id, choices, by) {
+      const row = rows.get(id);
+      if (row?.status !== "waiting") return false;
+      Object.assign(row, { status: "chosen", choices: structuredClone(choices), decided_by: by });
+      return true;
+    },
+    async reopen(id) {
+      const row = rows.get(id);
+      if (row?.status !== "chosen") return false;
+      row.status = "waiting";
+      return true;
+    },
+  };
+}
+
+const transcript = { language: "ur", duration_s: 9, words: W.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })) };
+const DISPLAY = W.map((w) => w.text).join(" ");
+function context(over: { status?: string; template?: string | null; manifest?: unknown } = {}) {
+  return {
+    video: {
+      id: VIDEO, brand_id: BRAND, post_id: "p", status: over.status ?? "audio_qa", raw_path: `raw/${BRAND}/${VIDEO}.mp4`,
+      transcript, ai_label: false, watermark: false, edit_manifest: over.manifest ?? null,
+    },
+    script: { id: "s", display_text: DISPLAY, hook: "Airbnb ki kahani", cta: "follow karo", broll_keywords: [], edit_plan: { broll_moments: [], emphasis_words: ["mattress"], beats: [] } },
+    post: { id: "p", status: "rendering", format: "story" },
+    brand: { name: "Zain", niche: "coach", video_template: over.template === undefined ? "bold_pop" : over.template },
+  };
+}
+const pipeline = (ctx: ReturnType<typeof context>) => ({
+  getGateContext: vi.fn(async () => structuredClone(ctx)),
+  moveVideo: vi.fn(async (_id: string, _to: string, from: string[]) => from.includes(ctx.video.status)),
+  setPostStatus: vi.fn(async () => {}),
+});
+
+describe("the B-roll list", () => {
+  const director = {
+    direct: vi.fn(async () => ({
+      beats: [
+        { role: "hook" as const, at_words: "Airbnb ki", text: "Airbnb", broll: "" },
+        { role: "point" as const, at_words: "2007 mein", text: "do dost", broll: "two friends talking" },
+        { role: "story" as const, at_words: "unhon ne", text: "", broll: "air mattress apartment" },
+        { role: "cta" as const, at_words: "follow karo", text: "", broll: "" },
+      ],
+      backups: {},
+    })),
+    pick: vi.fn(),
+  };
+
+  it("offers videos then photos for each middle part only, and waits for the admin", async () => {
+    const reviews = memoryReviews();
+    const search = vi.fn(async (keyword: string, kind: "video" | "photo") => [card(`${kind}:${keyword}`, kind)]);
+    const outcome = await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search, director: director as never });
+    expect(outcome).toEqual({ status: "waiting", parts: 4, offered: 4 });
+    const row = reviews.rows.get(VIDEO)!;
+    expect(row).toMatchObject({ status: "waiting", template: "bold_pop", brand_id: BRAND });
+    expect(row.scenes.map((s) => s.candidates.map((c) => c.id))).toEqual([
+      [],
+      ["video:two friends talking", "photo:two friends talking"],
+      ["video:air mattress apartment", "photo:air mattress apartment"],
+      [],
+    ]);
+    expect(director.pick).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a brand without a template; a failed search is an empty list, not an error", async () => {
+    const reviews = memoryReviews();
+    const search = vi.fn(async () => {
+      throw new Error("Pexels down");
+    });
+    expect(await prepareBrollReview(VIDEO, { pipeline: pipeline(context({ template: null })) as never, reviews, search, director: director as never })).toMatchObject({ status: "skipped" });
+    expect(await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search, director: director as never })).toEqual({ status: "waiting", parts: 4, offered: 0 });
+  });
+
+  it("Search again replaces one part's offers with the admin's words", async () => {
+    const reviews = memoryReviews();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
+    const search = vi.fn(async (keyword: string) => [card(`new:${keyword}`)]);
+    expect(await searchAgain({ videoId: VIDEO, part: 3, words: "  inflatable   bed " }, { reviews, search })).toBe(2);
+    expect(reviews.rows.get(VIDEO)!.scenes[2]).toMatchObject({ search: "inflatable bed", candidates: [{ id: "new:inflatable bed" }, { id: "new:inflatable bed" }] });
+    await expect(searchAgain({ videoId: VIDEO, part: 1, words: "face" }, { reviews, search })).rejects.toThrow(/speaker/);
+  });
+
+  it("Make the edit: the chosen clips go to the editor, None makes a design, and only one click wins", async () => {
+    const reviews = memoryReviews();
+    const search = vi.fn(async (keyword: string, kind: "video" | "photo") => [card(`${kind}:${keyword}`, kind)]);
+    const ctx = context();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(ctx) as never, reviews, search, director: director as never });
+    const start = vi.fn(async () => {});
+    const p = pipeline(ctx);
+    await startTemplateEdit({ videoId: VIDEO, picks: { "2": "photo:two friends talking", "3": null }, admin: "a@b.c" }, { pipeline: p as never, reviews, start });
+    const [job, key] = start.mock.calls[0] as unknown as [{ templatePlan: { template: string; parts: { media: { id: string } | null }[] }; sceneRenderer: string }, string];
+    expect(key).toBe(`edit-${VIDEO}-broll`);
+    expect(job.sceneRenderer).toBe("remotion");
+    expect(job.templatePlan.template).toBe("bold_pop");
+    expect(job.templatePlan.parts.map((x) => x.media?.id ?? null)).toEqual([null, "photo:two friends talking", null, null]);
+    expect(p.setPostStatus).toHaveBeenCalledWith("p", "editing", null);
+    expect(reviews.rows.get(VIDEO)).toMatchObject({ status: "chosen", decided_by: "a@b.c" });
+    // A second click (another tab) changes nothing.
+    await expect(startTemplateEdit({ videoId: VIDEO, picks: {}, admin: "x@y.z" }, { pipeline: p as never, reviews, start })).rejects.toThrow(BROLL_REVIEW_ERRORS.taken);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a pick that is not on the list, and waits again when the edit cannot start", async () => {
+    const reviews = memoryReviews();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
+    expect(() => choicesFrom(reviews.rows.get(VIDEO)!, { "2": "made-up" })).toThrow(BROLL_REVIEW_ERRORS.bad_pick);
+    await expect(
+      startTemplateEdit({ videoId: VIDEO, picks: { "2": "a" }, admin: "a@b.c" }, { pipeline: pipeline(context()) as never, reviews, start: async () => { throw new Error("no worker"); } }),
+    ).rejects.toThrow(/could not be started/);
+    expect(reviews.rows.get(VIDEO)!.status).toBe("waiting");
+  });
+
+  it("Choose B-roll again: only a template video in the queue goes back to the list, with its choices kept", async () => {
+    const reviews = memoryReviews();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
+    await startTemplateEdit({ videoId: VIDEO, picks: { "2": "a" }, admin: "a@b.c" }, { pipeline: pipeline(context()) as never, reviews, start: async () => {} });
+    const plan = planFromChoices(reviews.rows.get(VIDEO)!, reviews.rows.get(VIDEO)!.choices);
+    const manifest = {
+      version: 1, raw_duration_s: 9, format: "story", caption_style: "big_words", captions: [], broll: [], protected: null, music: null,
+      ai_label: false, watermark: false, not_applied: [], template_plan: plan,
+    };
+    await expect(reopenBrollReview(VIDEO, { pipeline: pipeline(context({ status: "ready", manifest })) as never, reviews })).rejects.toThrow(/no longer waiting/);
+    await expect(reopenBrollReview(VIDEO, { pipeline: pipeline(context({ status: "team_review" })) as never, reviews })).rejects.toThrow(BROLL_REVIEW_ERRORS.not_template);
+    const p = pipeline(context({ status: "team_review", manifest }));
+    await reopenBrollReview(VIDEO, { pipeline: p as never, reviews });
+    expect(p.moveVideo).toHaveBeenCalledWith(VIDEO, "rendered", ["team_review"], null);
+    expect(reviews.rows.get(VIDEO)).toMatchObject({ status: "waiting", choices: { "2": { id: "a" } } });
+  });
+});

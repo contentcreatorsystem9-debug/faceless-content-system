@@ -173,9 +173,31 @@ export function choosePexelsFile(files: PexelsFile[], orientation: Orientation =
   return { link: best.link!, width: best.width, height: best.height };
 }
 
+/**
+ * What an offer looks like on Admin → Choose B-roll (plain data, saved in broll_reviews): its
+ * preview picture, a small file to play, and the file the editor downloads if it is chosen.
+ */
+export type StockCard = {
+  id: string;
+  kind: "video" | "photo";
+  provider: "Pexels" | "Pixabay";
+  /** Preview picture (shown to the admin only while choosing). */
+  thumb: string;
+  /** A small MP4 to watch while choosing (videos), else null. */
+  play: string | null;
+  /** The file the editor downloads. */
+  file: string;
+  width: number;
+  height: number;
+  duration_s: number;
+  credit: BrollCredit;
+};
+
 /** One stock clip or photo a source offers, before anything is downloaded. */
 export type StockCandidate = {
   id: string;
+  /** Plain data for the Choose B-roll page (the real sources fill it). */
+  card?: StockCard;
   /** Its preview picture, for the picture check. null = the source gave none. */
   preview: (() => Promise<ClaudeImage>) | null;
   /** Downloads it into `dir`. null = it could not be had (too big, gone). */
@@ -236,7 +258,7 @@ export async function lookFirst<T extends Pick<StockCandidate, "preview">>(
 }
 
 /** Every source's offers, taking turns, so the first questions show both. */
-function takingTurns<T>(lists: T[][]): T[] {
+export function takingTurns<T>(lists: T[][]): T[] {
   const out: T[] = [];
   for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]!);
   return out;
@@ -386,9 +408,35 @@ export function pexelsSource(overrides: Partial<PexelsDeps> = {}): StockSource {
       .flatMap((video) => {
         const file = choosePexelsFile(video.video_files ?? [], orientation);
         if (!file) return [];
+        // The smallest MP4 to watch while choosing.
+        const watch = [...(video.video_files ?? [])]
+          .filter((f) => f.file_type === "video/mp4" && f.link)
+          .sort((a, b) => (a.width ?? 0) - (b.width ?? 0))[0];
+        const credit: BrollCredit = {
+          provider: "Pexels",
+          video_url: video.url ?? `https://www.pexels.com/video/${video.id}/`,
+          author: video.user?.name ?? null,
+          author_url: video.user?.url ?? null,
+        };
         return [
           {
             id: `pexels:${video.id}`,
+            ...(video.image
+              ? {
+                  card: {
+                    id: `pexels:${video.id}`,
+                    kind: "video" as const,
+                    provider: "Pexels" as const,
+                    thumb: video.image,
+                    play: watch?.link ?? null,
+                    file: file.link,
+                    width: file.width ?? video.width,
+                    height: file.height ?? video.height,
+                    duration_s: video.duration,
+                    credit,
+                  },
+                }
+              : {}),
             preview: video.image ? () => small(video.image!, orientation) : null,
             get: async (dir: string): Promise<BrollClip> => {
               const bytes = await deps.download(file.link);
@@ -428,6 +476,18 @@ export function pexelsSource(overrides: Partial<PexelsDeps> = {}): StockSource {
       .filter((photo) => full(photo.src))
       .map((photo) => ({
         id: `pexels:photo-${photo.id}`,
+        card: {
+          id: `pexels:photo-${photo.id}`,
+          kind: "photo" as const,
+          provider: "Pexels" as const,
+          thumb: photo.src?.medium ?? full(photo.src)!,
+          play: null,
+          file: full(photo.src)!,
+          width: photo.width,
+          height: photo.height,
+          duration_s: 0,
+          credit: { provider: "Pexels" as const, video_url: photo.url ?? "https://www.pexels.com/", author: photo.photographer ?? null, author_url: photo.photographer_url ?? null },
+        },
         preview: () => deps.downloadImage(photo.src!.medium ?? full(photo.src)!),
         get: async (dir: string): Promise<BrollClip> => {
           const image = await deps.downloadImage(full(photo.src)!);

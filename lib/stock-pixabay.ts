@@ -110,10 +110,26 @@ export function pixabaySource(overrides: Partial<PixabayDeps> = {}): StockSource
   function offer(
     keyword: string,
     still: boolean,
-    item: { hit: PixabayHit; link: string; width: number; height: number; duration_s: number; thumbnail: string | undefined },
+    item: { hit: PixabayHit; link: string; width: number; height: number; duration_s: number; thumbnail: string | undefined; play?: string },
   ): StockCandidate {
     return {
       id: `pixabay:${item.hit.id}`,
+      ...(item.thumbnail
+        ? {
+            card: {
+              id: `pixabay:${item.hit.id}`,
+              kind: still ? ("photo" as const) : ("video" as const),
+              provider: "Pixabay" as const,
+              thumb: item.thumbnail,
+              play: still ? null : (item.play ?? item.link),
+              file: item.link,
+              width: item.width,
+              height: item.height,
+              duration_s: item.duration_s,
+              credit: { provider: "Pixabay" as const, video_url: item.hit.pageURL ?? "https://pixabay.com/", author: item.hit.user ?? null, author_url: null },
+            },
+          }
+        : {}),
       preview: item.thumbnail ? () => preview(item.thumbnail!) : null,
       get: async (dir) => {
         const got = await deps.download(item.link, still ? "image" : "video");
@@ -145,7 +161,7 @@ export function pixabaySource(overrides: Partial<PixabayDeps> = {}): StockSource
             if (!file || file.height < MIN_VIDEO_HEIGHT) return [];
             // A split screen shows the whole clip, so only wide ones.
             if (orientation === "landscape" && file.width <= file.height) return [];
-            return [{ hit, link: file.url, width: file.width, height: file.height, duration_s: hit.duration!, thumbnail: file.thumbnail }];
+            return [{ hit, link: file.url, width: file.width, height: file.height, duration_s: hit.duration!, thumbnail: file.thumbnail, play: hit.videos?.tiny?.url ?? hit.videos?.small?.url }];
           })
           // Portrait first (fills the 9:16 screen without cropping).
           .sort((a, b) => Number(b.height > b.width) - Number(a.height > a.width))

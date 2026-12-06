@@ -55,6 +55,8 @@ export function editJobFor(ctx: GateContext): EditJob {
     ...(manifest.success && manifest.data.music?.chosen ? { musicGainDb: manifest.data.music.gain_db } : {}),
     // A rebuild keeps the same music.
     ...(manifest.success && manifest.data.music?.bed_id.startsWith("storage:") ? { musicName: manifest.data.music.bed_id.slice("storage:".length) } : {}),
+    // A template video draws the same parts and chosen clips again (Choose B-roll).
+    ...(manifest.success && manifest.data.template_plan ? { templatePlan: manifest.data.template_plan, sceneRenderer: "remotion" as const } : {}),
     // The look the video was drawn with wins over the brand's current one.
     ...(manifest.success && manifest.data.scene_plan?.kit
       ? { styleKit: manifest.data.scene_plan.kit, brandColour: STYLE_KITS[manifest.data.scene_plan.kit].highlight }

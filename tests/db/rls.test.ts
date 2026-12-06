@@ -365,6 +365,36 @@ describe("avatars (Phase 3 twin creation)", () => {
     });
   });
 
+  it("video templates: brands.video_template takes one of the 9 templates or nothing; customers read it but never write it", async () => {
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set video_template = 'bold_pop' where id = $1", [BRAND_A]);
+      await expect(db.query("update public.brands set video_template = 'neon_night' where id = $1", [BRAND_A])).rejects.toThrow(/check constraint/);
+    });
+    await asUser(USER_A, async () => {
+      expect((await db.query("select video_template from public.brands where id = $1", [BRAND_A])).rows).toEqual([{ video_template: "bold_pop" }]);
+      // Another client's brand stays hidden.
+      expect((await db.query("select video_template from public.brands where id = $1", [BRAND_B])).rows).toEqual([]);
+      await expect(db.query("update public.brands set video_template = 'notebook' where id = $1", [BRAND_A])).rejects.toThrow(/permission denied/);
+    });
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set video_template = null where id = $1", [BRAND_A]);
+    });
+  });
+
+  it("Choose B-roll: broll_reviews is server only and takes only waiting or chosen", async () => {
+    await asRole("service_role", null, async () => {
+      expect((await db.query<{ on: boolean }>("select relrowsecurity as on from pg_class where relname = 'broll_reviews'")).rows).toEqual([{ on: true }]);
+      await expect(
+        db.query(
+          `insert into public.broll_reviews (video_id, brand_id, template, status) values (gen_random_uuid(), '${BRAND_A}', 'bold_pop', 'maybe')`,
+        ),
+      ).rejects.toThrow(/check constraint|foreign key/);
+    });
+    await asUser(USER_A, async () => {
+      await expect(db.query("select * from public.broll_reviews")).rejects.toThrow(/permission denied/);
+    });
+  });
+
   it("decision 2: consents.clip_check_status takes only pending/running/done/failed", async () => {
     await asRole("service_role", null, async () => {
       const consent = await db.query<{ id: string; status: string | null }>(
@@ -691,6 +721,7 @@ describe("audit fix 9: customer-safe columns on brands, posts, scripts, consents
         "language", "pillars", "posting_days", "posts_per_week", "audience_countries", "posting_times_override",
         "autopilot_level", "profile_md", "current_version", "contact_email", "created_at",
         "client_form_requested_at", "client_form_submitted_at", "profile_sent_at", "profile_approved_at",
+        "video_template",
       ],
       internal: ["engine", "words_per_second", "is_managed", "paused", "style_kit"],
     },
@@ -1456,7 +1487,7 @@ describe("webhook_events (HeyGen webhooks)", () => {
 describe("table privileges for anon and authenticated", () => {
   // Allow-list: internal tables. Customers cannot even read these; only server
   // code (service_role) uses them. Any other public table must be customer-readable.
-  const INTERNAL_TABLES = ["ai_usage", "app_settings", "brand_qa_settings", "client_feedback", "contact_messages", "customer_reviews", "email_outbox", "human_reviews", "provider_usage", "qa_reports", "script_reviews", "waitlist_signups", "webhook_events"];
+  const INTERNAL_TABLES = ["ai_usage", "app_settings", "brand_qa_settings", "broll_reviews", "client_feedback", "contact_messages", "customer_reviews", "email_outbox", "human_reviews", "provider_usage", "qa_reports", "script_reviews", "waitlist_signups", "webhook_events"];
   const PRIVILEGES = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"] as const;
 
   async function publicTables(): Promise<string[]> {

@@ -19,7 +19,9 @@ import { inviteClientAction } from "./invite-actions";
 import { ClientInviteForm } from "@/components/admin/client-invite-form";
 import { StyleKitForm } from "@/components/admin/style-kit-form";
 import { isStyleKitName, kitForBrand, kitNameForBrand, VIDEO_LAYOUTS } from "@/lib/style-kits";
-import { saveStyleKitAction } from "./style-actions";
+import { saveStyleKitAction, saveVideoTemplateAction } from "./style-actions";
+import { TemplatePicker } from "@/components/template-picker";
+import { isTemplateId } from "@/lib/templates";
 import { ClientStepsButtons } from "@/components/admin/client-steps";
 import { brandStep } from "@/lib/customer-onboarding";
 import { emailClientReadyAction, sendProfileToClientAction } from "./client-steps-actions";
@@ -89,6 +91,24 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
             action={saveStyleKitAction.bind(null, brand.id)}
             saved={isStyleKitName(brand.style_kit) ? brand.style_kit : null}
             nicheKit={kitNameForBrand({ niche: brand.niche })}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Video template</CardTitle>
+          <p className="text-muted-foreground text-sm">
+            The look new videos are made in. With a template, each video first waits in Choose B-roll (pick the clips), then the edit runs. The client can
+            also choose this on their Your brand page.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <TemplatePicker
+            action={saveVideoTemplateAction.bind(null, brand.id)}
+            saved={isTemplateId(brand.video_template) ? brand.video_template : null}
+            allowNone
+            buttonLabel="Save template"
           />
         </CardContent>
       </Card>

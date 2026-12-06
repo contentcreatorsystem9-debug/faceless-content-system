@@ -1,0 +1,176 @@
+import { z } from "zod";
+import type { TimedWord } from "@/lib/broll";
+import { normalizeToken } from "@/lib/captions";
+import type { Beat } from "@/lib/style-kits";
+import { ICON_NAMES, TEMPLATE_IDS, type IconName, type TemplatePart } from "@/lib/templates";
+
+// A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
+//
+// The scene director's timed beats become the template's PARTS: the hook and the ask stay on the
+// speaker; every other part may show one stock clip or photo, which an admin chooses on
+// Admin → Choose B-roll (or "none": then that part gets a design over the speaker instead: an
+// icon, a keyword box, a big number). On-screen words always come from the script itself:
+// a keyword must be words that are said in that part, a big number only when a number is said.
+
+export const stockCardSchema = z.object({
+  id: z.string().min(1).max(200),
+  kind: z.enum(["video", "photo"]),
+  provider: z.enum(["Pexels", "Pixabay"]),
+  thumb: z.string().max(2000),
+  play: z.string().max(2000).nullable(),
+  file: z.string().min(1).max(2000),
+  width: z.number().min(0),
+  height: z.number().min(0),
+  duration_s: z.number().min(0),
+  credit: z.object({
+    provider: z.enum(["Pexels", "Pixabay"]),
+    video_url: z.string(),
+    author: z.string().nullable(),
+    author_url: z.string().nullable(),
+  }),
+});
+
+const timedText = z.object({ text: z.string().min(1).max(40), at_s: z.number().min(0) });
+
+export const templatePartSchema = z.object({
+  n: z.number().int().min(1),
+  role: z.enum(["hook", "point", "cta"]),
+  start_s: z.number().min(0),
+  end_s: z.number().min(0),
+  /** The words said in this part (shown to the admin). */
+  line: z.string().max(800),
+  /** English stock search words (points only), and a second search to try. */
+  search: z.string().max(120).nullable(),
+  backup: z.string().max(120).nullable(),
+  icon: z.enum(ICON_NAMES).optional(),
+  keyword: timedText.optional(),
+  giant: timedText.optional(),
+});
+export type TemplatePartDraft = z.infer<typeof templatePartSchema>;
+
+/** What the editor draws: the template and each part with its chosen clip or photo (null = a design). */
+export const templatePlanSchema = z.object({
+  template: z.enum(TEMPLATE_IDS),
+  parts: z.array(templatePartSchema.extend({ media: stockCardSchema.nullable() })).min(1).max(40),
+  /** When the word "follow" is said (the Follow button is pressed then). */
+  follow_at_s: z.number().min(0).optional(),
+});
+export type TemplatePlan = z.infer<typeof templatePlanSchema>;
+
+/** Words that point to each icon (English and Roman Urdu / Hindi). The first match wins. */
+const ICON_WORDS: [IconName, string[]][] = [
+  ["money", ["money", "paisa", "paise", "paisay", "rupay", "rupees", "rupee", "rent", "kiraya", "price", "qeemat", "keemat", "dollar", "dollars", "profit", "kamai", "income", "salary", "fees", "fee", "cost", "budget", "bill", "bills", "loan", "sales"]],
+  ["home", ["home", "ghar", "house", "flat", "apartment", "property", "plot", "makaan", "makan", "room", "kamra"]],
+  ["bed", ["bed", "mattress", "sona", "neend", "sleep", "hotel", "guest", "guests"]],
+  ["users", ["log", "logon", "logo", "dost", "doston", "friends", "friend", "clients", "client", "customers", "customer", "team", "family", "patients", "patient", "students", "people", "audience", "followers"]],
+  ["pin", ["city", "shehar", "shahar", "jagah", "location", "place", "area", "address", "karachi", "lahore", "islamabad", "dubai", "london", "map", "country", "mulk"]],
+  ["calendar", ["saal", "sal", "year", "years", "mahine", "mahina", "month", "months", "hafte", "hafta", "week", "weeks", "din", "days", "day", "date", "tareekh", "appointment", "deadline"]],
+  ["briefcase", ["business", "karobar", "kaarobar", "kaam", "job", "office", "company", "career", "work", "startup", "brand", "dukan", "shop"]],
+  ["rocket", ["grow", "growth", "barhna", "barhao", "start", "shuru", "launch", "fast", "tez", "success", "kamyabi", "kamiyabi", "viral", "scale"]],
+];
+
+/** An icon for these words, or undefined when nothing fits (better none than a wrong one). */
+export function iconFor(text: string): IconName | undefined {
+  const words = new Set(text.split(/\s+/).map(normalizeToken).filter(Boolean));
+  return ICON_WORDS.find(([, list]) => list.some((w) => words.has(w)))?.[0];
+}
+
+const MAX_KEYWORD = 22;
+
+/** Each word of `phrase` found, in order, among `words` from `from`; the time of the first, or null. */
+function said(phrase: string, words: TimedWord[]): number | null {
+  const want = phrase.split(/\s+/).map(normalizeToken).filter(Boolean);
+  if (want.length === 0) return null;
+  const tokens = words.map((w) => normalizeToken(w.text));
+  for (let i = 0; i + want.length <= tokens.length; i++) {
+    if (want.every((w, j) => tokens[i + j] === w)) return words[i]!.start_s;
+  }
+  return null;
+}
+
+const clean = (text: string) => text.replace(/[^\p{L}\p{N}%' ]+/gu, " ").replace(/\s+/g, " ").trim();
+
+/** A short keyword said in this part: the director's text, else an emphasis word, else the longest word. */
+function keywordFor(beat: Beat, partWords: TimedWord[], emphasis: string[], fallback: boolean): { text: string; at_s: number } | undefined {
+  const tries = [
+    clean((beat.text ?? "").split("|")[0] ?? ""),
+    ...emphasis.map(clean),
+  ].filter((t) => t && t.length <= MAX_KEYWORD && t.split(" ").length <= 3);
+  for (const text of tries) {
+    const at = said(text, partWords);
+    if (at !== null) return { text: text.toUpperCase(), at_s: at };
+  }
+  if (!fallback) return undefined;
+  // Nothing better: the longest word said (5 letters or more), so a part without a clip still shows a word.
+  const longest = [...partWords]
+    .map((w) => ({ w, text: clean(w.text) }))
+    .filter((x) => x.text.length >= 5 && x.text.length <= MAX_KEYWORD && !/\d/.test(x.text))
+    .sort((a, b) => b.text.length - a.text.length)[0];
+  return longest ? { text: longest.text.toUpperCase(), at_s: longest.w.start_s } : undefined;
+}
+
+/** A number said in this part (a year, a count, a percent), as written; else undefined. */
+function numberFor(partWords: TimedWord[]): { text: string; at_s: number } | undefined {
+  for (const w of partWords) {
+    const text = w.text.replace(/[^\d%.,]/g, "").replace(/[.,]+$/, "");
+    if (/\d/.test(text) && text.length <= 7) return { text, at_s: w.start_s };
+  }
+  return undefined;
+}
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * The template parts from the director's (or the script's) timed beats and the caption words.
+ * hook → the speaker with a big word; points → a stock search (the admin chooses); cta → the speaker.
+ */
+export function draftParts(input: { beats: Beat[]; words: TimedWord[]; emphasis: string[]; backups: Record<string, string> }): TemplatePartDraft[] {
+  return input.beats.map((beat, i) => {
+    // The first part is the hook (the director always opens on it); the ask stays on the speaker.
+    const role: TemplatePartDraft["role"] = i === 0 ? "hook" : beat.role === "cta" ? "cta" : "point";
+    const partWords = input.words.filter((w) => w.start_s >= beat.start_s - 0.05 && w.start_s < beat.end_s);
+    const line = partWords.map((w) => w.text).join(" ").slice(0, 800);
+    const search = role === "point" ? ((beat.broll ?? "").split("|")[0]?.trim().slice(0, 120) || null) : null;
+    const number = numberFor(partWords);
+    const keyword = keywordFor(beat, partWords, input.emphasis, role === "point");
+    // The hook's keyword, when it is one word, becomes its big word (like "AIRBNB").
+    const giant = number ?? (role === "hook" && keyword && !keyword.text.includes(" ") ? keyword : undefined);
+    const icon = iconFor(`${line} ${search ?? ""}`);
+    return {
+      n: i + 1,
+      role,
+      start_s: round(beat.start_s),
+      end_s: round(beat.end_s),
+      line,
+      search,
+      backup: search ? (input.backups[search]?.slice(0, 120) ?? null) : null,
+      ...(icon && role !== "hook" ? { icon } : {}),
+      ...(keyword && keyword !== giant ? { keyword } : {}),
+      ...(giant ? { giant } : {}),
+    };
+  });
+}
+
+/** When "follow" is first said in the last part (the ask), else undefined. */
+export function followAt(words: TimedWord[], askStart_s: number): number | undefined {
+  return words.find((w) => w.start_s >= askStart_s - 0.05 && normalizeToken(w.text).startsWith("follow"))?.start_s;
+}
+
+/**
+ * The parts the template planner draws. `labels`: part number → the media label of its chosen clip
+ * or photo (lib/templates.ts planTemplateScenes makes a part without one a design over the face).
+ */
+export function templatePartsFor(plan: TemplatePlan, labels: Record<number, string>): TemplatePart[] {
+  return plan.parts.map((p) => {
+    const label = labels[p.n];
+    return {
+      role: p.role,
+      start_s: p.start_s,
+      end_s: p.end_s,
+      ...(label && p.role === "point" ? { broll: { wide: label, tall: label, extra: label } } : {}),
+      ...(p.icon ? { icon: p.icon } : {}),
+      ...(p.keyword ? { keyword: p.keyword } : {}),
+      ...(p.giant ? { giant: p.giant } : {}),
+    };
+  });
+}

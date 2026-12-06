@@ -3,6 +3,7 @@ import {
   AbsoluteFill,
   continueRender,
   delayRender,
+  Img,
   interpolate,
   Loop,
   OffthreadVideo,
@@ -39,8 +40,8 @@ export type TemplateReelProps = {
   duration_s: number;
   /** The speaker (a HeyGen render); null = a drawn stand-in. */
   face: { src: string; duration_s: number } | null;
-  /** Clip label → file in the public folder. */
-  media: Record<string, { src: string; duration_s: number }>;
+  /** Clip label → file in the public folder (still: a photo, shown with a slow zoom). */
+  media: Record<string, { src: string; duration_s: number; still?: boolean }>;
   words: TemplateWord[];
   scenes: TemplateScene[];
   name: string;
@@ -96,12 +97,14 @@ function FacePic({ face, startFrame, head }: { face: TemplateReelProps["face"]; 
   );
 }
 
-function Broll({ clip, box }: { clip: { src: string; duration_s: number } | undefined; box: { x: number; y: number; w: number; h: number } }) {
+function Broll({ clip, box }: { clip: { src: string; duration_s: number; still?: boolean } | undefined; box: { x: number; y: number; w: number; h: number } }) {
   const frame = useCurrentFrame();
   const zoom = interpolate(frame, [0, 5 * FPS], [1.04, 1.13], { extrapolateRight: "clamp" });
   return (
     <div style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden", background: "#222" }}>
-      {clip ? (
+      {clip?.still ? (
+        <Img src={staticFile(clip.src)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }} />
+      ) : clip ? (
         <Loop durationInFrames={Math.max(1, Math.floor(clip.duration_s * FPS) - 1)}>
           <OffthreadVideo src={staticFile(clip.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }} />
         </Loop>
@@ -288,8 +291,6 @@ function Giant({ text, tpl, x, y }: { text: string; tpl: VideoTemplate; x: numbe
   const size = Math.min(260, (room - 70) / (text.length * letter));
   const base: CSSProperties = { position: "absolute", left: x, top: y, transform: `translate(-50%, -50%) scale(${slam})`, whiteSpace: "nowrap", fontSize: size, lineHeight: 1, opacity: clamp01(frame, 0, 3) };
   switch (tpl.id) {
-    case "neon_night":
-      return <div style={{ ...base, fontFamily: "Anton", color: "transparent", WebkitTextStroke: `5px ${c.accent}`, filter: `drop-shadow(0 0 10px ${c.accent}) drop-shadow(0 0 30px ${c.accent2})` }}>{text}</div>;
     case "bold_pop":
       return <div style={{ ...base, fontFamily: "Anton", color: c.accent, WebkitTextStroke: "12px #111", paintOrder: "stroke fill", textShadow: "12px 12px 0 #111", transform: `${base.transform} rotate(-5deg)` }}>{text}</div>;
     case "clean_minimal":

@@ -28,6 +28,10 @@ import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
 import type { ScenesMedia } from "@/lib/scenes-render";
 import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat, type SceneType } from "@/lib/style-kits";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
+import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
+import type { CardDownload } from "@/lib/stock-cards";
+import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
+import { planTemplateScenes, VIDEO_TEMPLATES } from "@/lib/templates";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -112,6 +116,11 @@ export const editJobSchema = z.object({
   audioOnly: z.object({ fromPath: z.string().min(1).max(400), manifest: editManifestSchema }).optional(),
   /** An uploaded recording (Upload & Edit): no brand tag or name on screen. */
   plainScreen: z.boolean().default(false),
+  /**
+   * Draw the video on the client's template with these parts and chosen clips (Choose B-roll,
+   * lib/broll-review.ts). Wins over the style-kit scenes; any failure → the plain edit.
+   */
+  templatePlan: templatePlanSchema.nullable().optional(),
   /** The scene plan to draw again (a re-edit or a Gate rebuild): no director, same clips where possible. */
   savedPlan: scenePlanSchema.nullable().optional(),
   /** Team re-edits so far and what they asked (kept in the manifest). */
@@ -207,6 +216,18 @@ export type EditDeps = {
     /** 0 to 1 while the frames are drawn. */
     onProgress?: (fraction: number) => void;
   }) => Promise<{ render_s: number; frames: number }>;
+  /** Renders a template video (remotion/templates/TemplateReel.tsx). Default: lib/scenes-render.ts renderTemplateVideo. */
+  template?: (input: {
+    props: TemplateReelProps;
+    face: { file: string; duration_s: number };
+    media: Record<string, { file: string; duration_s: number; still?: boolean }>;
+    fontsDir: string;
+    workDir: string;
+    outFile: string;
+    onProgress?: (fraction: number) => void;
+  }) => Promise<{ render_s: number; frames: number }>;
+  /** Downloads a clip or photo the admin chose. Default: lib/stock-cards.ts downloadCard. */
+  cardDownload?: CardDownload;
 };
 
 export type EditOutcome =
@@ -690,6 +711,84 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       };
     };
 
+    /**
+     * A video on the client's template (Choose B-roll): the chosen clip or photo of each part is
+     * downloaded (a failed download, or a clip Gate 5 rejected, makes that part a design over the
+     * speaker), the template's planner places the splits, Remotion draws the picture.
+     */
+    const makeTemplate = async (
+      given: TemplatePlan,
+    ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]>; clicks: number[]; plan: TemplatePlan }> => {
+      const plan: TemplatePlan = { ...given, parts: given.parts.map((p) => ({ ...p })) };
+      const download = deps.cardDownload ?? (await import("@/lib/stock-cards")).downloadCard;
+      const media: Record<string, { file: string; duration_s: number; still?: boolean }> = {};
+      const labels: Record<number, string> = {};
+      const idOf: Record<string, string> = {};
+      for (const part of plan.parts) {
+        const card = part.media;
+        if (!card) continue;
+        if (avoided.has(card.id)) {
+          part.media = null;
+          continue;
+        }
+        try {
+          const clip = await download(card, workDir);
+          const label = `part-${part.n}`;
+          media[label] = { file: clip.file, duration_s: clip.duration_s > 0 ? clip.duration_s : 8, ...(card.kind === "photo" ? { still: true } : {}) };
+          labels[part.n] = label;
+          idOf[label] = card.id;
+          usedClips.add(card.id);
+          if (!brollCredits.some((c) => c.clip === card.id)) brollCredits.push({ clip: card.id, ...card.credit });
+        } catch (error) {
+          logAdminError("[edit] a chosen clip could not be downloaded; that part gets a design", { videoId: video.id, clip: card.id }, error);
+          part.media = null;
+        }
+      }
+      const words = alignWords(job.displayText, transcript!);
+      const scenes = planTemplateScenes(VIDEO_TEMPLATES[plan.template], templatePartsFor(plan, labels));
+      const last = plan.parts.at(-1)!;
+      const follow = last.role === "cta" ? followAt(words, last.start_s) : undefined;
+      const props: TemplateReelProps = {
+        template: plan.template,
+        duration_s: Math.round(durationS * 1000) / 1000,
+        face: null,
+        media: {},
+        words: words.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })),
+        scenes,
+        name: job.scenesBrand?.name ?? "",
+        role: job.scenesBrand?.role_label ?? "",
+        handle: "",
+        ...(follow !== undefined ? { follow_at_s: follow } : {}),
+        ...(plan.template === "breaking_news" ? { ticker: job.hook.slice(0, 140) } : {}),
+      };
+      const outFile = path.join(workDir, "template.mp4");
+      const render =
+        deps.template ?? (async (input: Parameters<NonNullable<EditDeps["template"]>>[0]) => (await import("@/lib/scenes-render")).renderTemplateVideo(input));
+      deps.progress?.(SCENES_SEARCH_END, "drawing");
+      const onProgress = (fraction: number) => deps.progress?.(SCENES_SEARCH_END + fraction * (SCENES_RENDER_END - SCENES_SEARCH_END), "drawing");
+      const limitS = Math.max(SCENES.render_timeout_s, durationS * SCENES.render_timeout_per_video_s);
+      const done = await withTimeout(
+        render({ props, face: { file: rawFile, duration_s: durationS }, media, fontsDir, workDir, outFile, onProgress }),
+        limitS * 1000,
+        "template video",
+      );
+      if ((await stat(outFile)).size === 0) throw new Error("the template video file is empty");
+      console.info(
+        `[edit] template video=${video.id} template=${plan.template} frames=${done.frames} render=${done.render_s}s scenes=${scenes.map((x) => x.shape ?? x.kind).join(",")}`,
+      );
+      return {
+        file: outFile,
+        scenes: scenes.map((x) => ({
+          type: x.kind === "split" ? ("split" as const) : ("full_face" as const),
+          start_s: x.start_s,
+          end_s: x.end_s,
+          clips: x.kind === "split" && x.broll && idOf[x.broll] ? [idOf[x.broll]!] : [],
+        })),
+        clicks: follow !== undefined ? [follow] : [],
+        plan,
+      };
+    };
+
     // Scenes video (VIDEO_SCENES=remotion): beats -> timed beats -> the kit's scenes -> stock clips for
     // the b-roll scenes -> Remotion draws the whole picture. Any failure -> the plain edit below.
     let scenesVideo: { path: string } | null = null;
@@ -698,7 +797,24 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     let timed: Beat[] | null = null;
     let backups: Record<string, string> = {};
     let planBy: "ai" | "script" = "script";
-    if (job.savedPlan) {
+    let templateClicks: number[] | null = null;
+    let templateDrawn: TemplatePlan | null = null;
+    if (job.templatePlan) {
+      // The client's template with the admin's choices. Any failure → the plain edit (the team sees it).
+      enter("scenes");
+      try {
+        const made = await makeTemplate(job.templatePlan);
+        scenesVideo = { path: made.file };
+        scenesManifest = made.scenes;
+        scenesRenderer = "remotion";
+        templateClicks = made.clicks;
+        templateDrawn = made.plan;
+        planBy = "ai";
+      } catch (error) {
+        scenesRenderer = "fallback";
+        logAdminError("[edit] template video failed; making the plain edit", { videoId: video.id }, error);
+      }
+    } else if (job.savedPlan) {
       // The plan is already timed; the beats are not needed.
       timed = job.savedPlan.scenes.map((s) => ({ role: "story" as const, start_s: s.start_s, end_s: s.end_s }));
     } else if (job.sceneRenderer === "remotion") {
@@ -786,7 +902,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     // Soft sounds where the picture or a card changes (scenes videos; none in the calm kit).
     // A failure only means a video without them.
     // A click for each follow / share button the pointer presses (only the scenes video draws them).
-    const clicks = scenesManifest ? ctaButtons(alignWords(job.displayText, transcript), job.cta, durationS).flatMap((g) => g.clicks.map((c) => c.at_s)) : [];
+    const clicks = templateClicks ?? (scenesManifest ? ctaButtons(alignWords(job.displayText, transcript), job.cta, durationS).flatMap((g) => g.clicks.map((c) => c.at_s)) : []);
     const sfxFile = await makeSfx(scenesManifest, clicks, durationS);
 
     enter("loudness");
@@ -865,6 +981,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       scenes: scenesManifest,
       ...(scenesManifest ? { scene_plan_by: planBy } : {}),
       scene_plan: scenesManifest ? drawnPlan : null,
+      // A failed template keeps its plan, so a rebuild or "Choose B-roll again" still has the parts.
+      ...(job.templatePlan ? { template_plan: templateDrawn ?? job.templatePlan } : {}),
       ...(scenesManifest ? { cta_clicks: clicks } : {}),
       revision: job.revision,
       revisions: job.revisions,

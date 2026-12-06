@@ -8,7 +8,7 @@ import { buildSfxArgs, type SfxCue } from "@/lib/sfx";
 import { planTemplateScenes, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId, type TemplatePart } from "@/lib/templates";
 import type { TemplateReelProps, TemplateWord } from "@/remotion/templates/TemplateReel";
 
-// `npm run templates:preview` (by hand, on the laptop; spends nothing): the 10 templates as 15 s
+// `npm run templates:preview` (by hand, on the laptop; spends nothing): the 9 templates as 15 s
 // reels with Sir's real voice and face (D:/logs/demo-reel/raw.mp4, first 15 s) and real stock
 // b-roll (npm run templates:media first). Output: ../logs/templates/<n>-<template>.mp4 plus a
 // contact sheet per template. TEMPLATES="bold_pop,notebook" renders only those;
@@ -63,7 +63,7 @@ function cuesFor(id: TemplateId, props: TemplateReelProps): SfxCue[] {
 
 const ffmpeg = (args: string[]) => execFileSync("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", ...args]);
 
-test("10 template previews", async () => {
+test("9 template previews", async () => {
   const work = await import("node:fs/promises").then((fs) => fs.mkdtemp(path.join(os.tmpdir(), "templates-")));
   const publicDir = path.join(work, "public");
   await mkdir(path.join(publicDir, "fonts"), { recursive: true });
@@ -145,5 +145,5 @@ test("10 template previews", async () => {
     await rm(serveUrl, { recursive: true, force: true }).catch(() => undefined);
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
-  await writeFile(path.join(OUT, "README.txt"), "10 template previews (15 s). Voice and face: Sir's demo clip. B-roll: Pexels / Pixabay (credits in media/credits.json).\n");
+  await writeFile(path.join(OUT, "README.txt"), "9 template previews (15 s). Voice and face: Sir's demo clip. B-roll: Pexels / Pixabay (credits in media/credits.json).\n");
 }, 60 * 60_000);

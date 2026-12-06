@@ -300,6 +300,67 @@ describe("runEditJob", () => {
       expect(m.row).toMatchObject({ status: "final_qa" });
     });
 
+    // Choose B-roll (7 Dec 2026): a video on the client's template with the admin's choices.
+    const card = (id: string) => ({
+      id, kind: "video" as const, provider: "Pexels" as const, thumb: "", play: null, file: `mock:${id}`, width: 1920, height: 1080, duration_s: 6,
+      credit: { provider: "Pexels" as const, video_url: "https://www.pexels.com/", author: "A", author_url: null },
+    });
+    const part = (n: number, role: "hook" | "point" | "cta", start_s: number, end_s: number, media: ReturnType<typeof card> | null) => ({
+      n, role, start_s, end_s, line: "words", search: role === "point" ? "coffee shop" : null, backup: null, media,
+      ...(role === "point" ? { keyword: { text: "CAFE", at_s: start_s + 0.2 } } : {}),
+    });
+    const templatePlan = {
+      template: "bold_pop" as const,
+      parts: [part(1, "hook", 0, 1.5, null), part(2, "point", 1.5, 3, card("pexels:1")), part(3, "point", 3, 4.5, null), part(4, "cta", 4.5, 6, null)],
+    };
+    const okTemplate = () =>
+      vi.fn(async (input: { outFile: string }) => {
+        await writeFile(input.outFile, Buffer.from("template picture"));
+        return { render_s: 30, frames: 180 };
+      });
+
+    it("a template video: only the chosen clips are downloaded, the template draws the picture, a part with none gets a design", async () => {
+      const m = memory();
+      const template = okTemplate();
+      const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
+      const broll = { search: vi.fn(async () => [stockClip("mock:other")]) };
+      const outcome = await runEditJob(
+        { ...scenesJob, templatePlan },
+        { ...m, broll, template, cardDownload, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
+      );
+      expect(outcome.status).toBe("edited");
+      expect(broll.search).not.toHaveBeenCalled();
+      expect(cardDownload).toHaveBeenCalledTimes(1);
+      const input = template.mock.calls[0][0] as unknown as { props: { template: string; scenes: { kind: string }[] }; media: Record<string, unknown>; face: { file: string } };
+      expect(input.props.template).toBe("bold_pop");
+      expect(input.props.scenes.map((s) => s.kind)).toEqual(["face", "split", "face", "face"]);
+      expect(Object.keys(input.media)).toEqual(["part-2"]);
+      expect(input.face.file).toMatch(/raw\.mp4$/);
+      const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+      expect(manifest).toMatchObject({ captions_renderer: "scenes", scenes_renderer: "remotion", scene_plan: null });
+      expect(manifest.scenes!.map((s) => [s.type, s.clips])).toEqual([["full_face", []], ["split", ["pexels:1"]], ["full_face", []], ["full_face", []]]);
+      expect(manifest.template_plan?.parts[1]!.media?.id).toBe("pexels:1");
+      expect(manifest.broll_credits.map((c) => c.clip)).toEqual(["pexels:1"]);
+    });
+
+    it("a template clip Gate 5 rejected, or one that fails to download, becomes a design over the speaker", async () => {
+      for (const setup of [{ avoid: ["pexels:1"], fails: false }, { avoid: [], fails: true }]) {
+        const m = memory();
+        const template = okTemplate();
+        const cardDownload = vi.fn(async (c: { id: string }) => {
+          if (setup.fails) throw new Error("gone");
+          return stockClip(c.id);
+        });
+        await runEditJob(
+          { ...scenesJob, templatePlan, avoidBrollClips: setup.avoid },
+          { ...m, template, cardDownload, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
+        );
+        const input = template.mock.calls[0][0] as unknown as { props: { scenes: { kind: string }[] } };
+        expect(input.props.scenes.map((s) => s.kind)).toEqual(["face", "face", "face", "face"]);
+        expect(editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest).template_plan?.parts[1]!.media).toBeNull();
+      }
+    });
+
     it("a b-roll scene without a clip becomes a card over the face; a Gate 5 caption fix and avoided clips carry over", async () => {
       const m = memory();
       const scenes = okScenes();

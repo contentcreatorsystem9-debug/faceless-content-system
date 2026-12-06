@@ -21,7 +21,10 @@ export function QueueItemView({
   start,
   tracks,
   editAnyway,
+  chooseAgain,
 }: {
+  /** "Choose B-roll again": offered for a video drawn on a template. */
+  chooseAgain?: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   tracks?: Track[];
   /** "Sound is fine, edit it": offered only for a raw render (no edit yet). */
   editAnyway?: (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -103,6 +106,16 @@ export function QueueItemView({
           )}
         </section>
 
+        {item.template && item.final_path && chooseAgain ? (
+          <section className="space-y-2 rounded-lg border p-3">
+            <h3 className="text-sm font-medium">Change the B-roll</h3>
+            <p className="text-muted-foreground text-xs">
+              This video is on the client&apos;s template. Send it back to Choose B-roll with its clips ticked, change any part, then press Make the edit
+              there. Same HeyGen video, no cost.
+            </p>
+            <ActionForm action={chooseAgain} label="Choose B-roll again" pendingLabel="Sending…" variant="outline" size="sm" />
+          </section>
+        ) : null}
         {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} music={item.music} videoUrl={item.playUrl} voiceUrl={item.voiceUrl} initialComment={clientWords(item.clientChanges)} /> : null}
 
         <QaReviewForm videoId={item.id} canApprove={Boolean(item.final_path)} action={action} />

@@ -1,4 +1,4 @@
-// The 10 video templates (owner, 6 Dec 2026): any client may pick any of them (niche does not lock a
+// The 9 video templates (owner, 6 Dec 2026): any client may pick any of them (niche does not lock a
 // template, see the memory note "video templates direction"); the client's logo and colours go on top
 // later. A template is a LOOK: colours, fonts, caption style, icon style, how scenes change, a frame
 // (film grain, ticker, letterbox...) and, above all, which SPLIT SHAPES its split scenes use. One
@@ -141,7 +141,6 @@ export const SPLIT_GEOMETRY: Record<SplitShape, SplitGeometry> = {
 
 export const TEMPLATE_IDS = [
   "neon_documentary",
-  "neon_night",
   "bold_pop",
   "clean_minimal",
   "corporate_pro",
@@ -152,6 +151,11 @@ export const TEMPLATE_IDS = [
   "podcast_clip",
 ] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
+
+/** True for one of the templates (brands.video_template may be null or an old value). */
+export function isTemplateId(value: unknown): value is TemplateId {
+  return typeof value === "string" && (TEMPLATE_IDS as readonly string[]).includes(value);
+}
 
 export type CaptionLook = "serif_chip" | "neon_glow" | "sticker" | "clean" | "box" | "gold_serif" | "news" | "marker" | "bubble" | "big_center";
 export type IconLook = "neon" | "sticker" | "line" | "gold" | "doodle";
@@ -193,12 +197,6 @@ export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
     colours: { bg: "#0b0d12", accent: "#FFD400", accent2: "#FF2D55", text: "#FFFFFF" },
     heading: "Anton", caption: "serif_chip", icons: "neon", keyword: "red_box", transition: "flash", frame: "film", seam: 6,
     splits: ["diagonal", "corner_circle", "slant"],
-  },
-  neon_night: {
-    id: "neon_night", name: "Neon Night", feel: "Raat ki roshniyan: jamni aur neela, har cheez chamakti hai",
-    colours: { bg: "#120726", accent: "#22E6FF", accent2: "#FF3DF2", text: "#FFFFFF" },
-    heading: "Anton", caption: "neon_glow", icons: "neon", keyword: "neon_box", transition: "glitch", frame: "synth", seam: 6,
-    splits: ["v_shape", "corner_window", "slanted_band"],
   },
   bold_pop: {
     id: "bold_pop", name: "Bold Pop", feel: "Tez aur mazedaar: peela aur kaala, stickers aur jhatke",
@@ -309,3 +307,16 @@ export function planTemplateScenes(template: VideoTemplate, parts: TemplatePart[
 export function headTransform(head: { x: number; y: number; scale: number }): { left: number; top: number; scale: number } {
   return { left: head.x - HEAD.x * head.scale, top: head.y - HEAD.y * head.scale, scale: head.scale };
 }
+
+/** One plain English line per template for the picker (client + admin). */
+export const TEMPLATE_ABOUT: Record<TemplateId, string> = {
+  neon_documentary: "Story style: film colours, glowing icons, one big yellow word.",
+  bold_pop: "Fast and fun: yellow and black, stickers, quick cuts.",
+  clean_minimal: "Calm and clean: lots of space, thin lines.",
+  corporate_pro: "Professional: deep blue, neat boxes, trust.",
+  luxury_gold: "Premium: black and gold, cinema bars, slow changes.",
+  breaking_news: "News style: red bar, LIVE tag, moving headline.",
+  notebook: "Diary style: paper, marker lines, hand-drawn icons.",
+  split_story: "A new shape every scene: three parts, V shape, slanted band.",
+  podcast_clip: "Podcast style: sound waves, big words in the middle.",
+};

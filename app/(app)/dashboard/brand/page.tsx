@@ -6,8 +6,10 @@ import { ClientFeedbackForm } from "@/components/customer/client-feedback-form";
 import { BrandForm } from "@/components/onboarding/brand-form";
 import { BrandSentToast } from "@/components/customer/brand-sent-toast";
 import { ProfileText } from "@/components/profile-text";
-import { brandStep, getClientBrand, type ClientBrand } from "@/lib/customer-onboarding";
+import { TemplatePicker } from "@/components/template-picker";
+import { brandStep, getClientBrand, getClientVideoTemplate, type ClientBrand } from "@/lib/customer-onboarding";
 import { submitClientBrandAction } from "./actions";
+import { saveClientTemplateAction } from "./template-actions";
 
 export const metadata: Metadata = { title: "Your brand · Creator Tool" };
 
@@ -72,7 +74,27 @@ async function BrandContent() {
           <CardContent className="text-muted-foreground px-6 py-10 text-center text-sm">Your team is preparing your brand profile. You will get an email when it is ready to review.</CardContent>
         </Card>
       ) : null}
+      <VideoLook brandId={brand.id} preview={preview} />
     </div>
+  );
+}
+
+/** "Your video look": the 9 templates; the saved one is ticked. Hidden until the database has the column. */
+async function VideoLook({ brandId, preview }: { brandId: string; preview: boolean }) {
+  const { available, template } = await getClientVideoTemplate(brandId);
+  if (!available) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Your video look</CardTitle>
+        <p className="text-muted-foreground mt-1 text-sm">
+          {template ? "This is the look of your videos. You can change it any time." : "Pick how your videos look. You can change it any time."}
+        </p>
+      </CardHeader>
+      <CardContent>
+        <TemplatePicker action={saveClientTemplateAction} saved={template} disabled={preview} />
+      </CardContent>
+    </Card>
   );
 }
 
