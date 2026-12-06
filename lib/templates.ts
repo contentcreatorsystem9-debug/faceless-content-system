@@ -16,12 +16,12 @@ export const TEMPLATE_FPS = 30;
 /** Where the speaker's head is on the full 1080x1920 face picture (HeyGen twins sit like this). */
 export const HEAD = { x: 540, y: 720 } as const;
 
+// No "side by side" (picture left, face right): the owner does not want that split (6 Dec 2026).
 export const SPLIT_SHAPES = [
   "diagonal", // corner to corner: a steep slanted line, picture above, face below
   "slant", // a gentle slanted line across the middle
   "corner_window", // picture full screen, the face in a rounded window in a corner
   "corner_circle", // picture full screen, the face in a circle in a corner
-  "side_by_side", // picture left, face right
   "three_parts", // picture, face, picture (three bands)
   "v_shape", // picture above a V-shaped edge, face in the V
   "slanted_band", // face full screen, the picture in a slanted band across the chest
@@ -101,17 +101,6 @@ export const SPLIT_GEOMETRY: Record<SplitShape, SplitGeometry> = {
     icon: { x: 790, y: 560 },
     captionY: 1600,
     room: 800,
-    wants: "tall",
-  },
-  side_by_side: {
-    regions: [
-      { show: "broll", clip: poly([[0, 0], [540, 0], [540, H], [0, H]]), box: { x: 0, y: 0, w: 540, h: H } },
-      { show: "face", clip: poly([[540, 0], [W, 0], [W, H], [540, H]]), head: { x: 810, y: 760, scale: 1.1 } },
-    ],
-    seams: [[[540, 0], [540, H]]],
-    icon: { x: 270, y: 560 },
-    captionY: 1600,
-    room: 900,
     wants: "tall",
   },
   three_parts: {
@@ -221,13 +210,13 @@ export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
     id: "clean_minimal", name: "Clean Minimal", feel: "Saaf aur sukoon wala: safaid jagah, patli lakeerein",
     colours: { bg: "#F4F2EE", accent: "#1F6FEB", accent2: "#111111", text: "#FFFFFF" },
     heading: "Poppins SemiBold", caption: "clean", icons: "line", keyword: "underline", transition: "fade", frame: "none", seam: 0,
-    splits: ["side_by_side", "corner_window", "slant"],
+    splits: ["slant", "corner_window", "corner_circle"],
   },
   corporate_pro: {
     id: "corporate_pro", name: "Corporate Pro", feel: "Professional: gehra neela, saaf dabbe, bharosa",
     colours: { bg: "#0A1A33", accent: "#3DA9FF", accent2: "#0F3D7A", text: "#FFFFFF" },
     heading: "Poppins ExtraBold", caption: "box", icons: "line", keyword: "box", transition: "slide", frame: "corporate", seam: 8,
-    splits: ["slant", "side_by_side", "three_parts"],
+    splits: ["slant", "corner_window", "three_parts"],
   },
   luxury_gold: {
     id: "luxury_gold", name: "Luxury Gold", feel: "Shahi: kaala aur sunehra, film ki patti, aahista badalte scene",
@@ -245,13 +234,13 @@ export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
     id: "notebook", name: "Notebook", feel: "Diary jaisa: kaghaz, marker ki lakeer, haath se bane icons",
     colours: { bg: "#F3EBD8", accent: "#FFD23F", accent2: "#E4572E", text: "#1D1D1D" },
     heading: "Poppins ExtraBold", caption: "marker", icons: "doodle", keyword: "marker", transition: "slide", frame: "paper", seam: 0,
-    splits: ["corner_window", "side_by_side", "diagonal"],
+    splits: ["corner_window", "v_shape", "diagonal"],
   },
   split_story: {
-    id: "split_story", name: "Split Story", feel: "Har scene naya tukda: teen hisse, V shape, aadha aadha",
+    id: "split_story", name: "Split Story", feel: "Har scene naya tukda: teen hisse, V shape, tirchi patti",
     colours: { bg: "#101418", accent: "#00E09E", accent2: "#FF7A00", text: "#FFFFFF" },
     heading: "Poppins ExtraBold", caption: "bubble", icons: "line", keyword: "tag", transition: "slide", frame: "chapters", seam: 10,
-    splits: ["three_parts", "v_shape", "side_by_side"],
+    splits: ["three_parts", "v_shape", "slanted_band"],
   },
   podcast_clip: {
     id: "podcast_clip", name: "Podcast Clip", feel: "Podcast ka hissa: awaaz ki lehrein, bare lafz beech mein",

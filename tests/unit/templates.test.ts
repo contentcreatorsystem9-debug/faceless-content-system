@@ -47,6 +47,10 @@ describe("video templates", () => {
     }
   });
 
+  it("never offers the half-half side-by-side split (owner, 6 Dec 2026)", () => {
+    expect(SPLIT_SHAPES as readonly string[]).not.toContain("side_by_side");
+  });
+
   it("uses every split shape somewhere", () => {
     const used = new Set(TEMPLATE_IDS.flatMap((id) => VIDEO_TEMPLATES[id].splits));
     expect([...used].sort()).toEqual([...SPLIT_SHAPES].sort());

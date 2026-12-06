@@ -418,7 +418,6 @@ function Frame({ tpl, props }: { tpl: VideoTemplate; props: TemplateReelProps })
         <AbsoluteFill>
           <AbsoluteFill style={{ background: `linear-gradient(180deg, ${c.accent2}22, rgba(18,7,38,0.0) 40%, ${c.accent}1f)`, mixBlendMode: "screen" }} />
           <AbsoluteFill style={{ background: "repeating-linear-gradient(0deg, rgba(0,0,0,0.16) 0px, rgba(0,0,0,0.16) 2px, transparent 2px, transparent 5px)" }} />
-          <AbsoluteFill style={{ boxShadow: `inset 0 0 0 6px ${c.accent2}, inset 0 0 40px ${c.accent2}` }} />
         </AbsoluteFill>
       );
     case "pop":
