@@ -132,7 +132,7 @@ export function BrollPicker({
                 Part {scene.n} · {span}
               </p>
               <p className="mt-1 text-sm">“{scene.line || "…"}”</p>
-              <p className="text-muted-foreground mt-1 text-xs">Searched for: {scene.search ?? "nothing"}</p>
+              <p className="text-muted-foreground mt-1 text-xs">{scene.search ? `Searched for: ${scene.search}` : "No search words yet: write some below and press Search again."}</p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               <label className={`relative flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 p-3 text-center ${picks[key] === "none" ? "border-primary" : "border-dashed"}`}>

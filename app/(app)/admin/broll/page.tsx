@@ -19,6 +19,10 @@ export default function BrollPage() {
   );
 }
 
+/** Pakistan time, like "7 Dec, 01:03". */
+const karachiTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+
 async function WaitingList() {
   await requireAdmin();
   const waiting = await listWaitingReviews();
@@ -39,7 +43,7 @@ async function WaitingList() {
                   {item.client} · {isTemplateId(item.template) ? VIDEO_TEMPLATES[item.template].name : item.template} · {item.parts} parts
                 </p>
               </div>
-              <span className="text-muted-foreground text-xs">waiting since {new Date(item.since).toISOString().slice(0, 16).replace("T", " ")}</span>
+              <span className="text-muted-foreground text-xs">waiting since {karachiTime(item.since)}</span>
             </li>
           ))}
         </ul>

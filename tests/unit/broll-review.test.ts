@@ -214,7 +214,31 @@ describe("the B-roll list", () => {
     await expect(reopenBrollReview(VIDEO, { pipeline: pipeline(context({ status: "team_review" })) as never, reviews })).rejects.toThrow(BROLL_REVIEW_ERRORS.not_template);
     const p = pipeline(context({ status: "team_review", manifest }));
     await reopenBrollReview(VIDEO, { pipeline: p as never, reviews });
-    expect(p.moveVideo).toHaveBeenCalledWith(VIDEO, "rendered", ["team_review"], null);
+    expect(p.moveVideo).toHaveBeenCalledWith(VIDEO, "audio_qa", ["team_review"], null);
     expect(reviews.rows.get(VIDEO)).toMatchObject({ status: "waiting", choices: { "2": { id: "a" } } });
+  });
+});
+
+describe("keywords keep a name whole", () => {
+  it("'BnB' becomes AIR BNB and 'San' becomes SAN FRANCISCO; lower-case words stay alone", () => {
+    const w = words([
+      ["Air", 0, 0.4], ["BnB", 0.4, 0.8], ["bhi", 0.8, 1], ["shuru", 1, 1.4], ["kiya.", 1.4, 2],
+      ["Do", 2, 2.3], ["hazaar", 2.3, 2.7], ["saat,", 2.7, 3], ["San", 3, 3.3], ["Francisco.", 3.3, 4],
+      ["rent", 4, 4.4], ["nahi", 4.4, 4.8],
+    ]);
+    const parts = draftParts({
+      beats: [
+        { role: "hook", start_s: 0, end_s: 2 },
+        { role: "point", start_s: 2, end_s: 4, broll: "san francisco" },
+        { role: "point", start_s: 4, end_s: 4.8, broll: "rent" },
+      ],
+      words: w,
+      emphasis: ["BnB", "San", "rent"],
+      backups: {},
+    });
+    expect(parts[0]!.keyword?.text ?? parts[0]!.giant?.text).toBe("AIR BNB");
+    expect(parts[1]!.keyword?.text).toBe("SAN FRANCISCO");
+    expect(parts[1]!.keyword?.at_s).toBe(3);
+    expect(parts[2]!.keyword?.text).toBe("RENT");
   });
 });

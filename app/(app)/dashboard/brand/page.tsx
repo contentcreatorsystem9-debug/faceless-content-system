@@ -53,6 +53,8 @@ async function BrandContent() {
         <StatusBanner step={step} />
       </div>
       <Steps step={step} />
+      {/* After approval the look sits near the top (the long profile comes after it). */}
+      {step === "approved" ? <VideoLook brandId={brand.id} preview={preview} /> : null}
       {step === "form" || step === "waiting_profile" ? (
         <Card>
           <CardHeader>
@@ -74,7 +76,7 @@ async function BrandContent() {
           <CardContent className="text-muted-foreground px-6 py-10 text-center text-sm">Your team is preparing your brand profile. You will get an email when it is ready to review.</CardContent>
         </Card>
       ) : null}
-      <VideoLook brandId={brand.id} preview={preview} />
+      {step === "approved" ? null : <VideoLook brandId={brand.id} preview={preview} />}
     </div>
   );
 }

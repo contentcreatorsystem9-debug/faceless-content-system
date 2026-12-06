@@ -33,7 +33,7 @@ Code:
 
 ## Picker, Choose B-roll and the real edit (7 Dec 2026)
 
-- **Migration `20261207010000_video_templates_broll_reviews.sql`** (run it on the database):
+- **Migration `20261207010000_video_templates_broll_reviews.sql`** (run on the database 7 Dec 2026):
   `brands.video_template` (one of the 9 ids or null; customers may read it) and the server-only
   table `broll_reviews` (RLS on, no customer access).
 - **Picker** (`components/template-picker.tsx`, previews `public/templates/<id>.mp4|.jpg`):
@@ -50,6 +50,8 @@ Code:
 - **Real edit**: `lib/edit-flow.ts` `makeTemplate` draws the `TemplateReel` composition
   (`renderTemplateVideo` in `lib/scenes-render.ts`), then the same FFmpeg step adds sound, music,
   loudness and marks. The plan is saved in `edit_manifest.template_plan`.
+- Deploy: the online Trigger worker must be redeployed (`npm run trigger:deploy`) with the site, or
+  template videos skip Choose B-roll / ignore the choices.
 - Open: the QA music-only re-edit needs `scene_plan`, so template videos cannot change music
   there yet (use Choose B-roll again). Client logo and colours, the website showcase. The serif
   look uses the system Georgia font: add an OFL serif font file to `assets/fonts/` before templates

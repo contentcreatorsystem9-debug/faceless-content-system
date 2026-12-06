@@ -81,6 +81,11 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
       <Card>
         <CardHeader>
           <CardTitle>Video style</CardTitle>
+          {isTemplateId(brand.video_template) ? (
+            <p className="notice rounded-xl px-3 py-2 text-sm">
+              Not used now: this client has a video template (below). The style here is used only if the template is set back to None.
+            </p>
+          ) : null}
           <p className="text-muted-foreground text-sm">
             Every video of this client uses this style: {kitForBrand(brand).label} ({kitForBrand(brand).suits}). {VIDEO_LAYOUTS.talking.label} posts:{" "}
             {VIDEO_LAYOUTS.talking.mix}. {VIDEO_LAYOUTS.story.label} posts: {VIDEO_LAYOUTS.story.mix}. A change applies to new videos only.

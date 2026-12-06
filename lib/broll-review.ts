@@ -64,7 +64,7 @@ export const BROLL_REVIEW_ERRORS = {
   bad_pick: "One of the choices is no longer on the list. Reload the page and choose again.",
 } as const;
 
-/** The statuses a video may wait in for its B-roll choice: audio_qa (first time) or rendered (again). */
+/** The statuses a video may wait in for its B-roll choice: audio_qa (first time and again; rendered from older rows). */
 export const WAITING_STATUSES = ["audio_qa", "rendered"] as const;
 
 /** Offers for one search: videos first, then photos. A failed search is an empty list, never an error. */
@@ -213,7 +213,9 @@ export async function reopenBrollReview(
   const manifest = editManifestSchema.safeParse(ctx.video.edit_manifest);
   const review = await deps.reviews.get(videoId);
   if (!manifest.success || !manifest.data.template_plan || !review) throw new PlainError(BROLL_REVIEW_ERRORS.not_template);
-  if (!(await deps.pipeline.moveVideo(videoId, "rendered", ["team_review"], null))) throw new PlainError("This video is no longer waiting in the queue. Reload the page.");
+  // Back to audio_qa, where a first-time video waits too: progress bars then say "checking / picking
+  // pictures", not "rendering".
+  if (!(await deps.pipeline.moveVideo(videoId, "audio_qa", ["team_review"], null))) throw new PlainError("This video is no longer waiting in the queue. Reload the page.");
   await deps.reviews.reopen(videoId);
-  await deps.pipeline.setPostStatus(ctx.video.post_id, "editing", null);
+  await deps.pipeline.setPostStatus(ctx.video.post_id, "audio_qa", null);
 }

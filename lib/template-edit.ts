@@ -77,15 +77,33 @@ export function iconFor(text: string): IconName | undefined {
 
 const MAX_KEYWORD = 22;
 
-/** Each word of `phrase` found, in order, among `words` from `from`; the time of the first, or null. */
-function said(phrase: string, words: TimedWord[]): number | null {
+/** Where `phrase` is said among `words` (first and last index), or null. */
+function saidAt(phrase: string, words: TimedWord[]): { first: number; last: number } | null {
   const want = phrase.split(/\s+/).map(normalizeToken).filter(Boolean);
   if (want.length === 0) return null;
   const tokens = words.map((w) => normalizeToken(w.text));
   for (let i = 0; i + want.length <= tokens.length; i++) {
-    if (want.every((w, j) => tokens[i + j] === w)) return words[i]!.start_s;
+    if (want.every((w, j) => tokens[i + j] === w)) return { first: i, last: i + want.length - 1 };
   }
   return null;
+}
+
+const capital = (text: string) => /^\p{Lu}/u.test(clean(text));
+
+/**
+ * A name cut in half ("BnB" of "Air BnB", "San" of "San Francisco"): a keyword that starts with a
+ * capital takes the capitalised words right next to it (3 words at most), so it reads whole.
+ */
+function wholeName(text: string, words: TimedWord[]): { text: string; at_s: number } | null {
+  const at = saidAt(text, words);
+  if (!at) return null;
+  let { first, last } = at;
+  if (capital(words[first]!.text)) {
+    while (first > 0 && last - first < 2 && capital(words[first - 1]!.text) && !/[.!?]$/.test(words[first - 1]!.text)) first--;
+    while (last + 1 < words.length && last - first < 2 && capital(words[last + 1]!.text) && !/[.!?,]$/.test(words[last]!.text)) last++;
+  }
+  const whole = clean(words.slice(first, last + 1).map((w) => w.text).join(" "));
+  return { text: whole.length <= MAX_KEYWORD ? whole : clean(text), at_s: words[first]!.start_s };
 }
 
 const clean = (text: string) => text.replace(/[^\p{L}\p{N}%' ]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -97,8 +115,8 @@ function keywordFor(beat: Beat, partWords: TimedWord[], emphasis: string[], fall
     ...emphasis.map(clean),
   ].filter((t) => t && t.length <= MAX_KEYWORD && t.split(" ").length <= 3);
   for (const text of tries) {
-    const at = said(text, partWords);
-    if (at !== null) return { text: text.toUpperCase(), at_s: at };
+    const found = wholeName(text, partWords);
+    if (found) return { text: found.text.toUpperCase(), at_s: found.at_s };
   }
   if (!fallback) return undefined;
   // Nothing better: the longest word said (5 letters or more), so a part without a clip still shows a word.

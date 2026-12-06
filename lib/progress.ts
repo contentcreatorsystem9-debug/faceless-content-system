@@ -50,7 +50,7 @@ export function videoProgress(status: string, audience: Audience): Progress | nu
     case "rendered":
       return at(0, "running", client ? "Your video is being made" : "Rendering the video");
     case "audio_qa":
-      return at(1, "running", client ? "Checking the sound" : "Gate 3: audio and pronunciation check");
+      return at(1, "running", client ? "Checking the sound and picking pictures" : "Gate 3 audio check (template clients: then Choose B-roll)");
     case "editing":
       return at(2, "running", client ? "Adding captions and music" : "Editing: captions, b-roll, music");
     case "final_qa":
