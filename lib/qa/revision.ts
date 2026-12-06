@@ -17,6 +17,8 @@ import type { EditJob } from "@/lib/edit-flow";
 
 export const NO_PLAN = "This video has no scene list (it was a plain edit), so it cannot be re-edited scene by scene. Reject it instead.";
 export const NOT_IN_QUEUE = "This video is no longer waiting in the queue. Reload the page.";
+/** A video drawn on a template (lib/broll-review.ts): its clips change through Choose B-roll again. */
+export const TEMPLATE_MUSIC_ONLY = "This video is on a template: change its clips with “Choose B-roll again”. Here you can change only the music.";
 
 const MAX_COMMENT = 600;
 
@@ -35,13 +37,15 @@ const saidDuring = (manifest: EditManifest, from: number, to: number) =>
     .join(" ")
     .slice(0, 400);
 
-async function queued(videoId: string, store: RevisionStore): Promise<{ ctx: GateContext; manifest: EditManifest; plan: ScenePlan }> {
+/** plan null = a template video (music only); a plain edit has neither and is refused. */
+async function queued(videoId: string, store: RevisionStore): Promise<{ ctx: GateContext; manifest: EditManifest; plan: ScenePlan | null }> {
   const ctx = await store.getGateContext(videoId);
   if (!ctx) throw new PlainError("Video not found.");
   if (ctx.video.status !== "team_review") throw new PlainError(NOT_IN_QUEUE);
   const parsed = editManifestSchema.safeParse(ctx.video.edit_manifest);
-  const plan = parsed.success ? parsed.data.scene_plan : null;
-  if (!parsed.success || !plan) throw new PlainError(NO_PLAN);
+  if (!parsed.success) throw new PlainError(NO_PLAN);
+  const plan = parsed.data.scene_plan ?? null;
+  if (!plan && !parsed.data.template_plan) throw new PlainError(NO_PLAN);
   return { ctx, manifest: parsed.data, plan };
 }
 
@@ -56,6 +60,10 @@ export async function proposeRevision(
   const comment = input.comment.trim().slice(0, MAX_COMMENT);
   if (!comment && input.picked.length === 0 && !input.music && !input.volume) throw new PlainError("Write what should change, choose it next to a scene, or pick other music.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
+  if (!plan) {
+    if (comment || input.picked.length > 0) throw new PlainError(TEMPLATE_MUSIC_ONLY);
+    return { changes: [], summary: "Music change", cannot: "", ...(input.music ? { music: input.music } : {}), ...(input.volume ? { volume: input.volume } : {}) };
+  }
 
   let read: Proposal = { changes: [], summary: "", cannot: "" };
   if (comment) {
@@ -90,7 +98,9 @@ export async function startRevision(
 ): Promise<{ revision: number }> {
   if (input.changes.length === 0 && !input.music && !input.volume) throw new PlainError("There is nothing to change.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
-  const changed = applyChanges(plan, input.changes);
+  if (!plan && input.changes.length > 0) throw new PlainError(TEMPLATE_MUSIC_ONLY);
+  // A template video keeps its template plan (editJobFor); only the music changes.
+  const changed = plan ? applyChanges(plan, input.changes) : { plan: null, avoid: [] as string[] };
   const revision = (manifest.revision ?? 0) + 1;
   const base = editJobFor(ctx);
   const job: EditJob = {
@@ -98,7 +108,7 @@ export async function startRevision(
     sceneRenderer: "remotion",
     ...(input.music ? { musicName: input.music } : {}),
     ...(input.volume ? { musicGainDb: gainForPercent(input.volume) } : {}),
-    savedPlan: changed.plan,
+    ...(changed.plan ? { savedPlan: changed.plan } : {}),
     revision,
     revisions: [
       ...(manifest.revisions ?? []),

@@ -52,8 +52,9 @@ Code:
   loudness and marks. The plan is saved in `edit_manifest.template_plan`.
 - Deploy: the online Trigger worker must be redeployed (`npm run trigger:deploy`) with the site, or
   template videos skip Choose B-roll / ignore the choices.
-- Open: the QA music-only re-edit needs `scene_plan`, so template videos cannot change music
-  there yet (use Choose B-roll again). Client logo and colours, the website showcase. The serif
-  look uses the system Georgia font: add an OFL serif font file to `assets/fonts/` before templates
-  run on the Linux worker. `public/templates/` previews show the demo speaker's face and are public
-  once deployed.
+- Done (7 Dec 2026, go-live pass): the QA queue can change the MUSIC of a template video
+  (music-only panel, `TEMPLATE_MUSIC_ONLY` in `lib/qa/revision.ts`); clips still change through
+  Choose B-roll again. The serif looks fall back to Liberation Serif on the Linux worker (Chrome's
+  fonts-liberation). `lib/templates.ts` is in the Trigger `additionalFiles` (test-checked).
+- Open: client logo and colours, the website showcase. `public/templates/` previews show the demo
+  speaker's face and are public once deployed.

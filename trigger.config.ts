@@ -39,7 +39,7 @@ export default defineConfig({
     extensions: [
       ffmpeg(),
       additionalFiles({
-        files: ["./assets/fonts/**", "./remotion/**", "./lib/graphics-layer.ts", "./lib/captions.ts", "./lib/plain-error.ts", "./lib/style-kits.ts", "./lib/qa/script-letters.ts", "./tsconfig.json"],
+        files: ["./assets/fonts/**", "./remotion/**", "./lib/graphics-layer.ts", "./lib/captions.ts", "./lib/plain-error.ts", "./lib/style-kits.ts", "./lib/templates.ts", "./lib/qa/script-letters.ts", "./tsconfig.json"],
       }),
       // Installed by name: the Remotion bundle runs in its own process from a text script
       // (lib/remotion-bundle.ts), so the build cannot see that these are needed.

@@ -22,12 +22,8 @@ export const SCRIPT_QA = {
 export const CLIP_CHECKS = {
   min_duration_s: 15,
   max_duration_s: 600,
-  /**
-   * TEMPORARY (owner, 2 Dec 2026): 576 lets a WhatsApp copy (576x1024) through while testing.
-   * Put it back to 1080 before real clients: a twin is only as sharp as its clip. HeyGen itself
-   * accepts 640 px on the long side.
-   */
-  min_short_side_px: 576,
+  /** A twin is only as sharp as its clip (back to 1080 for go-live, 7 Dec 2026; 576 was for testing only). */
+  min_short_side_px: 1080,
   min_fps: 25,
   max_fps: 61,
   /** Integrated loudness (EBU R128). */

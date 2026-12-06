@@ -62,8 +62,8 @@ export const RECORDING = {
   audio_bits: 128_000,
   /** Stop early if the file gets this big (some cameras ignore the bitrate). */
   stop_bytes: 47 * 1024 * 1024,
-  /** The least the clip checks accept (lib/qa/config.ts CLIP_CHECKS.min_short_side_px; TEMPORARY 576). */
-  min_short_side_px: 576,
+  /** The least the clip checks accept (lib/qa/config.ts CLIP_CHECKS.min_short_side_px). */
+  min_short_side_px: 1080,
   /** What we still ask the camera for: below this the recorder says a sharper one is better. */
   ideal_short_side_px: 1080,
 };

@@ -38,8 +38,9 @@ export function requestDoneEmail(kind: ClientFeedbackKind, postTitle: string | n
       };
     case "video_redo":
       return {
-        subject: "Your video has been redone",
-        lines: [`We remade the video${about} as you asked.`, "It is waiting for you in your videos."],
+        // Neutral (7 Dec 2026): resolving an old redo request does not always mean a new video was made.
+        subject: "An update on your video",
+        lines: [`Our team has handled your request${about}.`, "Have a look in your videos, and tell us if anything else should change."],
         path: "/dashboard/videos",
         quote,
         buttonLabel: "Watch my video",

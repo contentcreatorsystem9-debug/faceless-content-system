@@ -1,6 +1,6 @@
 // QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
 import { describe, expect, it, vi } from "vitest";
-import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, NOT_IN_QUEUE, NO_PLAN } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY } from "@/lib/qa/revision";
 import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
 import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
 import { humanReviewReasons } from "@/lib/qa/visual-checks";
@@ -180,5 +180,39 @@ describe("Sound is fine, edit it (owner, 5 Dec 2026)", () => {
     await expect(startEditAnyway({ videoId, admin: "a" }, { store: failing, start: async () => { throw new Error("no worker"); } })).rejects.toThrow(/could not be started/);
     expect(failing.moveVideo).toHaveBeenLastCalledWith(videoId, "team_review", ["rendered"], expect.any(String));
     expect(failing.setPostStatus).toHaveBeenLastCalledWith("p", "team_review", expect.any(String));
+  });
+});
+
+describe("template videos (7 Dec 2026): only the music changes here", () => {
+  const templateManifest = {
+    ...manifest,
+    scene_plan: null,
+    music: { bed_id: "storage:a.mp3", gain_db: -16 },
+    template_plan: { template: "clean_minimal", parts: [{ n: 1, role: "hook", start_s: 0, end_s: 5, line: "Hi there", search: null, backup: null, media: null }] },
+  };
+  const templated = () => {
+    const ctx = context("team_review", templateManifest);
+    Object.assign(ctx.video, { final_path: "final/b/v/runs/run_1.mp4" });
+    return ctx;
+  };
+
+  it("changes the music without the AI and keeps the template plan", async () => {
+    const run = vi.fn();
+    const proposal = await proposeRevision({ videoId, comment: "", picked: [], music: "calm-one.mp3" }, { store: store(templated()), run });
+    expect(run).not.toHaveBeenCalled();
+    expect(proposal).toMatchObject({ changes: [], music: "calm-one.mp3" });
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "Music change", admin: "a@b.c", music: "calm-one.mp3" }, { store: store(templated()), start });
+    const job = (start.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(job).toMatchObject({ musicName: "calm-one.mp3", templatePlan: { template: "clean_minimal" }, audioOnly: { fromPath: "final/b/v/runs/run_1.mp4" } });
+    expect(job.savedPlan ?? null).toBeNull();
+  });
+
+  it("sends clip changes and comments to Choose B-roll again; a plain edit is still refused", async () => {
+    await expect(proposeRevision({ videoId, comment: "change the clip", picked: [] }, { store: store(templated()), run: vi.fn() })).rejects.toThrow(TEMPLATE_MUSIC_ONLY);
+    await expect(
+      startRevision({ videoId, changes: [{ scene: 1, action: "speaker_only" }] as never, comment: "", summary: "", admin: "a@b.c" }, { store: store(templated()), start: vi.fn() }),
+    ).rejects.toThrow(TEMPLATE_MUSIC_ONLY);
+    await expect(proposeRevision({ videoId, comment: "", picked: [], music: "x.mp3" }, { store: store(context("team_review", { ...manifest, scene_plan: null })), run: vi.fn() })).rejects.toThrow(NO_PLAN);
   });
 });

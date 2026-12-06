@@ -116,7 +116,20 @@ export function QueueItemView({
             <ActionForm action={chooseAgain} label="Choose B-roll again" pendingLabel="Sending…" variant="outline" size="sm" />
           </section>
         ) : null}
-        {item.scenes && preview && start ? <RevisionPanel videoId={item.id} scenes={item.scenes} preview={preview} start={start} tracks={tracks} music={item.music} videoUrl={item.playUrl} voiceUrl={item.voiceUrl} initialComment={clientWords(item.clientChanges)} /> : null}
+        {(item.scenes || (item.template && item.final_path)) && preview && start ? (
+          <RevisionPanel
+            videoId={item.id}
+            scenes={item.scenes ?? []}
+            preview={preview}
+            start={start}
+            tracks={tracks}
+            music={item.music}
+            videoUrl={item.playUrl}
+            voiceUrl={item.voiceUrl}
+            initialComment={clientWords(item.clientChanges)}
+            musicOnly={!item.scenes}
+          />
+        ) : null}
 
         <QaReviewForm videoId={item.id} canApprove={Boolean(item.final_path)} action={action} />
       </CardContent>

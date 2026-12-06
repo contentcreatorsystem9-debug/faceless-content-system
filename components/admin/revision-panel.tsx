@@ -42,6 +42,7 @@ export function RevisionPanel({
   voiceUrl = null,
   uploaded = false,
   initialComment = "",
+  musicOnly = false,
 }: {
   videoId: string;
   scenes: SceneRow[];
@@ -56,6 +57,8 @@ export function RevisionPanel({
   uploaded?: boolean;
   /** What the client asked, ready in the comment box. */
   initialComment?: string;
+  /** A template video: only the music box (its clips change through Choose B-roll again). */
+  musicOnly?: boolean;
 }) {
   const [previewState, previewAction, reading] = useActionState(preview, IDLE_REVISION);
   const [startState, startAction, starting] = useActionState(start, IDLE_REVISION);
@@ -80,7 +83,13 @@ export function RevisionPanel({
     <section className="space-y-3 rounded-xl border p-3">
       <div>
         <h3 className="text-sm font-medium">Change and re-edit</h3>
-        <p className="text-muted-foreground text-xs">{uploaded ? "Only the scenes you name change." : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}</p>
+        <p className="text-muted-foreground text-xs">
+          {musicOnly
+            ? "This video is on a template: change its clips with “Choose B-roll again” above. Here you can change the music. No HeyGen cost."
+            : uploaded
+              ? "Only the scenes you name change."
+              : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}
+        </p>
       </div>
       {tracks.length > 0 ? (
         <form action={applyAction} className="space-y-2 rounded-lg border p-3" aria-busy={applying}>
@@ -114,6 +123,7 @@ export function RevisionPanel({
           )}
         </form>
       ) : null}
+      {musicOnly ? null : (
       <form action={previewAction} className="space-y-3" aria-busy={reading}>
         <input type="hidden" name="video_id" value={videoId} />
         <ol className="divide-border divide-y text-sm">
@@ -160,6 +170,7 @@ export function RevisionPanel({
           </p>
         )}
       </form>
+      )}
 
       {proposal && (proposal.changes.length > 0 || proposal.music || proposal.volume) ? (
         <form action={startAction} className="bg-muted/50 space-y-2 rounded-lg p-3" aria-busy={starting}>

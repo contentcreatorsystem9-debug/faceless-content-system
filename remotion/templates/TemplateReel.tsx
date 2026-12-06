@@ -60,7 +60,8 @@ const isLight = (hex: string) => {
   const n = parseInt(hex.slice(1, 7), 16);
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150;
 };
-const fontOf = (font: FontName): string => (font === "Serif" ? "Georgia, 'Times New Roman', serif" : font);
+// Serif: Georgia on Windows/Mac; on the Linux worker Chrome brings Liberation Serif (fonts-liberation).
+const fontOf = (font: FontName): string => (font === "Serif" ? "Georgia, 'Liberation Serif', 'Times New Roman', serif" : font);
 
 function useFonts(files: { family: string; file: string }[]): void {
   const [handle] = useState(() => delayRender("Loading template fonts"));

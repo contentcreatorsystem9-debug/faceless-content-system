@@ -27,10 +27,15 @@ describe("trigger.config.ts", () => {
     // Remotion bundles remotion/ with webpack INSIDE the task, so the lib files it imports (and
     // theirs, except type-only imports) must be in additionalFiles.
     const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+    // Any depth of "../" (remotion/templates/ imports "../../lib/templates") or "@/".
     const runtimeImports = (source: string) =>
-      [...source.matchAll(/^import (?!type )[^;]*?from "(?:\.\.\/|@\/)lib\/([\w/-]+)"/gm)].map((m) => `lib/${m[1]}.ts`);
+      [...source.matchAll(/^import (?!type )[^;]*?from "(?:(?:\.\.\/)+|@\/)lib\/([\w/-]+)"/gm)].map((m) => `lib/${m[1]}.ts`);
     const needed = new Set<string>();
-    const queue = readdirSync(path.join(process.cwd(), "remotion")).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => runtimeImports(read(`remotion/${f}`)));
+    // Every .ts/.tsx under remotion/, sub-folders included (7 Dec 2026: remotion/templates/ was missed).
+    const remotionFiles = (readdirSync(path.join(process.cwd(), "remotion"), { recursive: true }) as string[])
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => /\.tsx?$/.test(f));
+    const queue = remotionFiles.flatMap((f) => runtimeImports(read(`remotion/${f}`)));
     while (queue.length > 0) {
       const file = queue.pop()!;
       if (needed.has(file)) continue;
@@ -38,7 +43,7 @@ describe("trigger.config.ts", () => {
       queue.push(...runtimeImports(read(file)));
     }
     const configSource = read("trigger.config.ts");
-    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/qa/script-letters.ts", "lib/style-kits.ts"]);
+    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/qa/script-letters.ts", "lib/style-kits.ts", "lib/templates.ts"]);
     for (const file of needed) expect(configSource).toContain(`"./${file}"`);
   });
 

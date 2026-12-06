@@ -3,9 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runClaudeTask, type ClaudeContext, type ClaudeTaskName } from "@/lib/claude";
-import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
+import { editManifestSchema, stockWindows, type EditManifest } from "@/lib/qa/edit-manifest";
+import { probeFinalJson } from "@/lib/qa/technical-gate";
+import { EDIT } from "@/lib/qa/config";
 import { framePlan, overlayDrawn, overlayRegions, pixelIssues } from "@/lib/qa/visual-checks";
-import { runVisualGate, sampleFrames } from "@/lib/qa/visual-gate";
+import { parseFrameProbe, runVisualGate, sampleFrames } from "@/lib/qa/visual-gate";
 import { editForReal, transcriptFor } from "@/tests/helpers/edit-real";
 import { hasFfmpeg, makeTalkingInput } from "@/tests/helpers/ffmpeg-local";
 import { memoryPipeline } from "@/tests/helpers/pipeline-memory";
@@ -53,11 +55,16 @@ describe.skipIf(!FFMPEG)("Gate 5 frames + pixel checks with the real ffmpeg", ()
     const work = await mkdtemp(path.join(root, "frames-"));
     const { file, manifest } = made.label;
     const frames = await sampleFrames(file, manifest, work);
-    const plan = framePlan({ durationS: 8, frameCount: 240, fps: 30, broll: manifest.broll });
+    // The plan from the REAL file: the 8 s input plus the end hold (EDIT.end_hold_s, 5 Dec 2026),
+    // and the same stock windows the gate uses.
+    const probe = parseFrameProbe(await probeFinalJson(file));
+    expect(probe.durationS).toBeGreaterThan(8 + EDIT.end_hold_s - 0.1);
+    expect(probe.durationS).toBeLessThan(8 + EDIT.end_hold_s + 0.2);
+    const plan = framePlan({ durationS: probe.durationS, frameCount: probe.frameCount, fps: probe.fps, broll: stockWindows(manifest) });
     expect(frames.map((f) => [f.at_seconds, f.kind])).toEqual(plan.map((f) => [f.at_seconds, f.kind]));
     expect(frames[0].kind).toBe("first");
     expect(frames.at(-1)!.kind).toBe("last");
-    expect(frames.filter((f) => f.kind === "broll").length).toBe(manifest.broll.length);
+    expect(frames.filter((f) => f.kind === "broll").length).toBe(stockWindows(manifest).length);
     for (const f of frames) {
       expect([...f.jpeg.subarray(0, 2)]).toEqual([0xff, 0xd8]);
       expect({ width: f.band.width, height: f.band.height }).toEqual({ width: 1080, height: 80 });
