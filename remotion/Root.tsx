@@ -2,6 +2,7 @@ import { Composition } from "remotion";
 import { GRAPHICS_LAYER, layerFrames, type GraphicsLayerProps } from "../lib/graphics-layer";
 import { CaptionsLayer } from "./CaptionsLayer";
 import { StyleTemplate, TEMPLATE_SIZE, type StyleTemplateProps } from "./StyleTemplate";
+import { TemplateReel, type TemplateReelProps } from "./templates/TemplateReel";
 
 // Remotion entry: one composition, the transparent captions layer. Real props
 // come from lib/graphics-layer.ts buildGraphicsLayerProps (word timings from
@@ -71,6 +72,22 @@ const TEMPLATE_SAMPLE: StyleTemplateProps = {
   cta: "Follow for more",
 };
 
+// The 10 template previews (npm run templates:preview); real props come from scripts/templates-preview.ts.
+const REEL_SAMPLE: TemplateReelProps = {
+  template: "neon_documentary",
+  duration_s: 4,
+  face: null,
+  media: {},
+  words: "Airbnb bhi shuru kiya".split(" ").map((text, i) => ({ text, start_s: 0.3 + i * 0.4, end_s: 0.7 + i * 0.4 })),
+  scenes: [
+    { kind: "face", start_s: 0, end_s: 2, giant: { text: "AIRBNB", at_s: 0.3 } },
+    { kind: "split", start_s: 2, end_s: 4, shape: "diagonal", icon: "users", keyword: { text: "RENT", at_s: 2.5 } },
+  ],
+  name: "Zain",
+  role: "Business coach",
+  handle: "@yourhandle",
+};
+
 export function RemotionRoot() {
   return (
     <>
@@ -82,6 +99,16 @@ export function RemotionRoot() {
       fps={TEMPLATE_SIZE.fps}
       durationInFrames={Math.ceil(TEMPLATE_SAMPLE.duration_s * TEMPLATE_SIZE.fps)}
       defaultProps={TEMPLATE_SAMPLE}
+      calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil(props.duration_s * TEMPLATE_SIZE.fps) })}
+    />
+    <Composition
+      id="TemplateReel"
+      component={TemplateReel}
+      width={TEMPLATE_SIZE.width}
+      height={TEMPLATE_SIZE.height}
+      fps={TEMPLATE_SIZE.fps}
+      durationInFrames={Math.ceil(REEL_SAMPLE.duration_s * TEMPLATE_SIZE.fps)}
+      defaultProps={REEL_SAMPLE}
       calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil(props.duration_s * TEMPLATE_SIZE.fps) })}
     />
     <Composition

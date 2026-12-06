@@ -1,0 +1,322 @@
+// The 10 video templates (owner, 6 Dec 2026): any client may pick any of them (niche does not lock a
+// template, see the memory note "video templates direction"); the client's logo and colours go on top
+// later. A template is a LOOK: colours, fonts, caption style, icon style, how scenes change, a frame
+// (film grain, ticker, letterbox...) and, above all, which SPLIT SHAPES its split scenes use. One
+// video never shows the same split twice in a row: the shapes take turns in the template's order.
+//
+// Pure data and pure functions: the Remotion composition (remotion/templates/TemplateReel.tsx) and
+// the preview script (npm run templates:preview) both read this file. Nothing here touches the
+// production edit yet (lib/style-kits.ts still drives real edits until the template picker lands).
+
+/** Screen size of every template (9:16). */
+export const TEMPLATE_W = 1080;
+export const TEMPLATE_H = 1920;
+export const TEMPLATE_FPS = 30;
+
+/** Where the speaker's head is on the full 1080x1920 face picture (HeyGen twins sit like this). */
+export const HEAD = { x: 540, y: 720 } as const;
+
+export const SPLIT_SHAPES = [
+  "diagonal", // corner to corner: a steep slanted line, picture above, face below
+  "slant", // a gentle slanted line across the middle
+  "corner_window", // picture full screen, the face in a rounded window in a corner
+  "corner_circle", // picture full screen, the face in a circle in a corner
+  "side_by_side", // picture left, face right
+  "three_parts", // picture, face, picture (three bands)
+  "v_shape", // picture above a V-shaped edge, face in the V
+  "slanted_band", // face full screen, the picture in a slanted band across the chest
+] as const;
+export type SplitShape = (typeof SPLIT_SHAPES)[number];
+
+export type Point = readonly [number, number];
+
+/** One region of a split: what shows there and its outline on the 1080x1920 screen. */
+export type SplitRegion =
+  | { show: "broll" | "broll2"; clip: string; box: { x: number; y: number; w: number; h: number } }
+  | { show: "face"; clip: string; head: { x: number; y: number; scale: number } };
+
+export type SplitGeometry = {
+  regions: SplitRegion[];
+  /** Lines drawn along the edges (seams), in screen pixels. */
+  seams: Point[][];
+  /** A drawn outline (window / circle border). */
+  outline?: { kind: "rect"; x: number; y: number; w: number; h: number; r: number } | { kind: "circle"; cx: number; cy: number; r: number };
+  /** Where the scene's icon and keyword go (a free spot that does not cover the face). */
+  icon: { x: number; y: number };
+  /** Middle of the caption lines (clear of the face). */
+  captionY: number;
+  /** How tall the icon + giant word + keyword stack may be at `icon` (the icon is dropped first). */
+  room: number;
+  /** Full-screen picture shapes want a tall clip; band shapes want a wide one. */
+  wants: "tall" | "wide";
+};
+
+const poly = (points: Point[]) => `polygon(${points.map(([x, y]) => `${x}px ${y}px`).join(", ")})`;
+const W = TEMPLATE_W;
+const H = TEMPLATE_H;
+
+/** The shapes, drawn once. Heads are placed where the face region has the most room. */
+export const SPLIT_GEOMETRY: Record<SplitShape, SplitGeometry> = {
+  diagonal: {
+    regions: [
+      { show: "broll", clip: poly([[0, 0], [W, 0], [W, 430], [0, 1290]]), box: { x: 0, y: 0, w: W, h: 1290 } },
+      { show: "face", clip: poly([[0, 1290], [W, 430], [W, H], [0, H]]), head: { x: 540, y: 1150, scale: 1 } },
+    ],
+    seams: [[[0, 1290], [W, 430]]],
+    icon: { x: 250, y: 520 },
+    captionY: 1660,
+    room: 700,
+    wants: "wide",
+  },
+  slant: {
+    regions: [
+      { show: "broll", clip: poly([[0, 0], [W, 0], [W, 880], [0, 1010]]), box: { x: 0, y: 0, w: W, h: 1010 } },
+      { show: "face", clip: poly([[0, 1010], [W, 880], [W, H], [0, H]]), head: { x: 540, y: 1250, scale: 1 } },
+    ],
+    seams: [[[0, 1010], [W, 880]]],
+    icon: { x: 540, y: 500 },
+    captionY: 1690,
+    room: 780,
+    wants: "wide",
+  },
+  corner_window: {
+    regions: [
+      { show: "broll", clip: "none", box: { x: 0, y: 0, w: W, h: H } },
+      { show: "face", clip: "inset(360px 60px 980px 560px round 40px)", head: { x: 790, y: 650, scale: 0.6 } },
+    ],
+    seams: [],
+    outline: { kind: "rect", x: 560, y: 360, w: 460, h: 580, r: 40 },
+    icon: { x: 270, y: 560 },
+    captionY: 1600,
+    room: 700,
+    wants: "tall",
+  },
+  corner_circle: {
+    regions: [
+      { show: "broll", clip: "none", box: { x: 0, y: 0, w: W, h: H } },
+      { show: "face", clip: "circle(215px at 300px 1150px)", head: { x: 300, y: 1170, scale: 0.55 } },
+    ],
+    seams: [],
+    outline: { kind: "circle", cx: 300, cy: 1150, r: 215 },
+    icon: { x: 790, y: 560 },
+    captionY: 1600,
+    room: 800,
+    wants: "tall",
+  },
+  side_by_side: {
+    regions: [
+      { show: "broll", clip: poly([[0, 0], [540, 0], [540, H], [0, H]]), box: { x: 0, y: 0, w: 540, h: H } },
+      { show: "face", clip: poly([[540, 0], [W, 0], [W, H], [540, H]]), head: { x: 810, y: 760, scale: 1.1 } },
+    ],
+    seams: [[[540, 0], [540, H]]],
+    icon: { x: 270, y: 560 },
+    captionY: 1600,
+    room: 900,
+    wants: "tall",
+  },
+  three_parts: {
+    regions: [
+      { show: "broll", clip: poly([[0, 0], [W, 0], [W, 610], [0, 680]]), box: { x: 0, y: 0, w: W, h: 680 } },
+      { show: "face", clip: poly([[0, 680], [W, 610], [W, 1250], [0, 1320]]), head: { x: 540, y: 980, scale: 1 } },
+      { show: "broll2", clip: poly([[0, 1320], [W, 1250], [W, H], [0, H]]), box: { x: 0, y: 1250, w: W, h: H - 1250 } },
+    ],
+    seams: [[[0, 680], [W, 610]], [[0, 1320], [W, 1250]]],
+    icon: { x: 540, y: 320 },
+    captionY: 1600,
+    room: 560,
+    wants: "wide",
+  },
+  v_shape: {
+    regions: [
+      { show: "broll", clip: poly([[0, 0], [W, 0], [W, 760], [540, 1110], [0, 760]]), box: { x: 0, y: 0, w: W, h: 1110 } },
+      { show: "face", clip: poly([[0, 760], [540, 1110], [W, 760], [W, H], [0, H]]), head: { x: 540, y: 1400, scale: 1 } },
+    ],
+    seams: [[[0, 760], [540, 1110], [W, 760]]],
+    icon: { x: 540, y: 440 },
+    captionY: 1730,
+    room: 700,
+    wants: "wide",
+  },
+  slanted_band: {
+    regions: [
+      { show: "face", clip: "none", head: { x: 540, y: 720, scale: 1 } },
+      { show: "broll", clip: poly([[0, 1090], [W, 940], [W, 1390], [0, 1540]]), box: { x: 0, y: 940, w: W, h: 600 } },
+    ],
+    seams: [[[0, 1090], [W, 940]], [[0, 1540], [W, 1390]]],
+    icon: { x: 540, y: 250 },
+    captionY: 1720,
+    room: 420,
+    wants: "wide",
+  },
+};
+
+export const TEMPLATE_IDS = [
+  "neon_documentary",
+  "neon_night",
+  "bold_pop",
+  "clean_minimal",
+  "corporate_pro",
+  "luxury_gold",
+  "breaking_news",
+  "notebook",
+  "split_story",
+  "podcast_clip",
+] as const;
+export type TemplateId = (typeof TEMPLATE_IDS)[number];
+
+export type CaptionLook = "serif_chip" | "neon_glow" | "sticker" | "clean" | "box" | "gold_serif" | "news" | "marker" | "bubble" | "big_center";
+export type IconLook = "neon" | "sticker" | "line" | "gold" | "doodle";
+export type KeywordLook = "red_box" | "neon_box" | "sticker" | "underline" | "box" | "gold" | "news" | "marker" | "tag";
+export type TransitionLook = "cut" | "flash" | "swipe" | "fade" | "glitch" | "slide";
+export type FrameLook = "film" | "synth" | "none" | "letterbox" | "ticker" | "paper" | "waveform" | "corporate" | "chapters" | "pop";
+export type FontName = "Anton" | "Poppins ExtraBold" | "Poppins Bold" | "Poppins SemiBold" | "Serif";
+
+export type VideoTemplate = {
+  id: TemplateId;
+  /** Shown to the client. */
+  name: string;
+  /** One plain line for the client: what it feels like. */
+  feel: string;
+  colours: {
+    /** Behind everything (shows at the edges of splits). */
+    bg: string;
+    /** Seams, icons, the spoken word. */
+    accent: string;
+    /** Second colour (boxes, the follow button). */
+    accent2: string;
+    text: string;
+  };
+  heading: FontName;
+  caption: CaptionLook;
+  icons: IconLook;
+  keyword: KeywordLook;
+  transition: TransitionLook;
+  frame: FrameLook;
+  /** Seam width in px (0 = no line). */
+  seam: number;
+  /** The split shapes, in the order the video uses them (they take turns). */
+  splits: readonly [SplitShape, SplitShape, SplitShape];
+};
+
+export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
+  neon_documentary: {
+    id: "neon_documentary", name: "Neon Documentary", feel: "Kahani wala andaaz: film jaisa rang, chamakte icons, bara peela lafz",
+    colours: { bg: "#0b0d12", accent: "#FFD400", accent2: "#FF2D55", text: "#FFFFFF" },
+    heading: "Anton", caption: "serif_chip", icons: "neon", keyword: "red_box", transition: "flash", frame: "film", seam: 6,
+    splits: ["diagonal", "corner_circle", "slant"],
+  },
+  neon_night: {
+    id: "neon_night", name: "Neon Night", feel: "Raat ki roshniyan: jamni aur neela, har cheez chamakti hai",
+    colours: { bg: "#120726", accent: "#22E6FF", accent2: "#FF3DF2", text: "#FFFFFF" },
+    heading: "Anton", caption: "neon_glow", icons: "neon", keyword: "neon_box", transition: "glitch", frame: "synth", seam: 6,
+    splits: ["v_shape", "corner_window", "slanted_band"],
+  },
+  bold_pop: {
+    id: "bold_pop", name: "Bold Pop", feel: "Tez aur mazedaar: peela aur kaala, stickers aur jhatke",
+    colours: { bg: "#111111", accent: "#FFE600", accent2: "#FF4D2E", text: "#FFFFFF" },
+    heading: "Anton", caption: "sticker", icons: "sticker", keyword: "sticker", transition: "swipe", frame: "pop", seam: 14,
+    splits: ["slant", "three_parts", "v_shape"],
+  },
+  clean_minimal: {
+    id: "clean_minimal", name: "Clean Minimal", feel: "Saaf aur sukoon wala: safaid jagah, patli lakeerein",
+    colours: { bg: "#F4F2EE", accent: "#1F6FEB", accent2: "#111111", text: "#FFFFFF" },
+    heading: "Poppins SemiBold", caption: "clean", icons: "line", keyword: "underline", transition: "fade", frame: "none", seam: 0,
+    splits: ["side_by_side", "corner_window", "slant"],
+  },
+  corporate_pro: {
+    id: "corporate_pro", name: "Corporate Pro", feel: "Professional: gehra neela, saaf dabbe, bharosa",
+    colours: { bg: "#0A1A33", accent: "#3DA9FF", accent2: "#0F3D7A", text: "#FFFFFF" },
+    heading: "Poppins ExtraBold", caption: "box", icons: "line", keyword: "box", transition: "slide", frame: "corporate", seam: 8,
+    splits: ["slant", "side_by_side", "three_parts"],
+  },
+  luxury_gold: {
+    id: "luxury_gold", name: "Luxury Gold", feel: "Shahi: kaala aur sunehra, film ki patti, aahista badalte scene",
+    colours: { bg: "#000000", accent: "#D4AF37", accent2: "#8C6A1F", text: "#FFFFFF" },
+    heading: "Serif", caption: "gold_serif", icons: "gold", keyword: "gold", transition: "fade", frame: "letterbox", seam: 3,
+    splits: ["diagonal", "corner_window", "slanted_band"],
+  },
+  breaking_news: {
+    id: "breaking_news", name: "Breaking News", feel: "Khabron wala: laal patti, LIVE, chalti hui line",
+    colours: { bg: "#0d0d0d", accent: "#E10600", accent2: "#FFFFFF", text: "#FFFFFF" },
+    heading: "Poppins ExtraBold", caption: "news", icons: "line", keyword: "news", transition: "flash", frame: "ticker", seam: 8,
+    splits: ["slanted_band", "corner_window", "three_parts"],
+  },
+  notebook: {
+    id: "notebook", name: "Notebook", feel: "Diary jaisa: kaghaz, marker ki lakeer, haath se bane icons",
+    colours: { bg: "#F3EBD8", accent: "#FFD23F", accent2: "#E4572E", text: "#1D1D1D" },
+    heading: "Poppins ExtraBold", caption: "marker", icons: "doodle", keyword: "marker", transition: "slide", frame: "paper", seam: 0,
+    splits: ["corner_window", "side_by_side", "diagonal"],
+  },
+  split_story: {
+    id: "split_story", name: "Split Story", feel: "Har scene naya tukda: teen hisse, V shape, aadha aadha",
+    colours: { bg: "#101418", accent: "#00E09E", accent2: "#FF7A00", text: "#FFFFFF" },
+    heading: "Poppins ExtraBold", caption: "bubble", icons: "line", keyword: "tag", transition: "slide", frame: "chapters", seam: 10,
+    splits: ["three_parts", "v_shape", "side_by_side"],
+  },
+  podcast_clip: {
+    id: "podcast_clip", name: "Podcast Clip", feel: "Podcast ka hissa: awaaz ki lehrein, bare lafz beech mein",
+    colours: { bg: "#0f0f14", accent: "#FF5A36", accent2: "#FFC23D", text: "#FFFFFF" },
+    heading: "Anton", caption: "big_center", icons: "neon", keyword: "tag", transition: "cut", frame: "waveform", seam: 5,
+    splits: ["corner_circle", "slant", "diagonal"],
+  },
+};
+
+export const ICON_NAMES = ["home", "users", "bed", "money", "pin", "calendar", "briefcase", "rocket"] as const;
+export type IconName = (typeof ICON_NAMES)[number];
+
+/** One part of the script, timed, with what it may show. */
+export type TemplatePart = {
+  role: "hook" | "point" | "cta";
+  start_s: number;
+  end_s: number;
+  /** Stock clips found for this part: a wide one, a tall one, a second one (any may be missing). */
+  broll?: { wide?: string; tall?: string; extra?: string };
+  icon?: IconName;
+  /** A word or two to box when it is said. */
+  keyword?: { text: string; at_s: number };
+  /** A big word or year in the middle of the screen when it is said. */
+  giant?: { text: string; at_s: number };
+};
+
+export type TemplateScene = {
+  kind: "face" | "split";
+  start_s: number;
+  end_s: number;
+  shape?: SplitShape;
+  /** The clip for each picture region (labels of the media map). */
+  broll?: string;
+  broll2?: string;
+  icon?: IconName;
+  keyword?: { text: string; at_s: number };
+  giant?: { text: string; at_s: number };
+  /** Counted from 1 over the split scenes (Split Story shows "01", "02"...). */
+  chapter?: number;
+};
+
+/**
+ * Scenes for a template: the hook and the ask stay on the face; every other part with a clip
+ * becomes a split, the shapes taking turns in the template's order (never the same shape twice
+ * running). A part with no clip stays on the face. Pure.
+ */
+export function planTemplateScenes(template: VideoTemplate, parts: TemplatePart[]): TemplateScene[] {
+  let turn = 0;
+  let last: SplitShape | null = null;
+  return parts.map((part) => {
+    const base = { start_s: part.start_s, end_s: part.end_s, icon: part.icon, keyword: part.keyword, giant: part.giant };
+    const clips = part.broll ?? {};
+    if (part.role !== "point" || !(clips.wide || clips.tall || clips.extra)) return { kind: "face", ...base };
+    let shape = template.splits[turn % template.splits.length]!;
+    if (shape === last) shape = template.splits[++turn % template.splits.length]!;
+    turn++;
+    last = shape;
+    const geometry = SPLIT_GEOMETRY[shape];
+    const first = geometry.wants === "tall" ? clips.tall ?? clips.wide ?? clips.extra : clips.wide ?? clips.tall ?? clips.extra;
+    const second = [clips.extra, clips.wide, clips.tall].find((c) => c && c !== first) ?? first;
+    return { kind: "split", ...base, shape, broll: first, broll2: second, chapter: turn };
+  });
+}
+
+/** The transform that puts the face picture's head at (x, y) at the given size. */
+export function headTransform(head: { x: number; y: number; scale: number }): { left: number; top: number; scale: number } {
+  return { left: head.x - HEAD.x * head.scale, top: head.y - HEAD.y * head.scale, scale: head.scale };
+}

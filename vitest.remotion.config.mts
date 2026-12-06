@@ -16,7 +16,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["scripts/remotion-sample.ts", "scripts/style-templates.ts"],
+    include: ["scripts/remotion-sample.ts", "scripts/style-templates.ts", "scripts/templates-media.ts", "scripts/templates-preview.ts"],
     testTimeout: 10 * 60_000,
   },
 });

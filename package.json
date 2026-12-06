@@ -19,6 +19,8 @@
     "p4:artifacts": "vitest run --config vitest.artifacts.config.mts",
     "remotion:sample": "vitest run --config vitest.remotion.config.mts scripts/remotion-sample.ts",
     "style:templates": "vitest run --config vitest.remotion.config.mts scripts/style-templates.ts",
+    "templates:media": "vitest run --config vitest.remotion.config.mts scripts/templates-media.ts",
+    "templates:preview": "vitest run --config vitest.remotion.config.mts scripts/templates-preview.ts",
     "remotion:studio": "remotion studio remotion/index.ts",
     "trigger:dev": "trigger dev",
     "trigger:deploy": "trigger deploy",
