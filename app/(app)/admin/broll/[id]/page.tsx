@@ -4,9 +4,13 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { BrollPicker } from "@/components/admin/broll-picker";
 import { requireAdmin } from "@/lib/auth";
 import { createBrollReviewStore } from "@/lib/broll-review-store";
+import { percentForGain } from "@/lib/music-levels";
+import { listTracks } from "@/lib/music-store";
+import { editManifestSchema } from "@/lib/qa/edit-manifest";
 import { createPipelineStore } from "@/lib/qa/pipeline-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { VIDEO_TEMPLATES } from "@/lib/templates";
+import { createVideoFiles } from "@/lib/video-store";
 import { makeEditAction, searchAgainAction } from "../actions";
 
 // Admin → Choose B-roll → one video: the parts of the script with the offered clips and photos.
@@ -58,11 +62,19 @@ async function Picker({ params }: Pick<PageProps<"/admin/broll/[id]">, "params">
       </div>
     );
   }
+  // Music box: the tracks, the raw render for the preview, and the last edit's music (choose again).
+  const tracks = await listTracks().catch(() => []);
+  const voiceUrl = ctx?.video.raw_path ? await createVideoFiles().signedUrl(ctx.video.raw_path, 900).catch(() => null) : null;
+  const manifest = editManifestSchema.safeParse(ctx?.video.edit_manifest);
+  const last = manifest.success ? manifest.data.music : undefined;
+  const music = last
+    ? { name: last.bed_id.startsWith("storage:") ? last.bed_id.slice("storage:".length) : null, percent: percentForGain(last.gain_db) }
+    : null;
   const chosen = Object.fromEntries(Object.entries(review.choices).map(([part, card]) => [part, card?.id ?? null]));
   return (
     <div className="space-y-4">
       {header}
-      <BrollPicker scenes={review.scenes} chosen={chosen} search={searchAgainAction.bind(null, id)} make={makeEditAction.bind(null, id)} />
+      <BrollPicker scenes={review.scenes} chosen={chosen} search={searchAgainAction.bind(null, id)} make={makeEditAction.bind(null, id)} tracks={tracks} voiceUrl={voiceUrl} music={music} />
     </div>
   );
 }

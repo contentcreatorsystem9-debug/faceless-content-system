@@ -34,6 +34,7 @@ export function MusicPicker({
   current,
   videoUrl,
   voiceUrl,
+  keepLabel = "Keep the same music",
 }: {
   tracks: Track[];
   /** "" = keep the video's music. */
@@ -45,6 +46,8 @@ export function MusicPicker({
   current: string | null;
   videoUrl: string | null;
   voiceUrl: string | null;
+  /** The words of the "no change" choice (Choose B-roll: "Pick one for me"). */
+  keepLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [sample, setSample] = useState("");
@@ -175,7 +178,7 @@ export function MusicPicker({
           <li>
             <button type="button" onClick={() => choose("")} aria-pressed={chosen === ""} className={`flex w-full items-center gap-3 px-3 py-2 text-left ${chosen === "" ? "bg-primary/10 font-medium" : "hover:bg-muted"}`}>
               <span className="size-8 shrink-0" aria-hidden />
-              <span className="flex-1">Keep the same music</span>
+              <span className="flex-1">{keepLabel}</span>
               {chosen === "" ? <Check className="text-primary size-4" aria-hidden /> : null}
             </button>
           </li>

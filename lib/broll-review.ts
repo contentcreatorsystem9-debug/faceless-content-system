@@ -1,6 +1,7 @@
 import type { StockCard } from "@/lib/broll";
 import { alignWords } from "@/lib/captions";
 import type { EditJob } from "@/lib/edit-flow";
+import { gainForPercent } from "@/lib/music-levels";
 import { PlainError } from "@/lib/plain-error";
 import { editJobFor } from "@/lib/qa/edit-job";
 import { editManifestSchema } from "@/lib/qa/edit-manifest";
@@ -178,7 +179,12 @@ export type StartDeps = {
 };
 
 /** Step 3: "Make the edit". One click wins; if the task cannot start, the list waits again. */
-export async function startTemplateEdit(input: { videoId: string; picks: Record<string, string | null>; admin: string }, deps: StartDeps): Promise<void> {
+/** music: a track name from Storage assets/music/ ("" / none = picked for you, or the last one on a
+ *  "Choose B-roll again"); volume: the percent on the music slider (lib/music-levels.ts). */
+export async function startTemplateEdit(
+  input: { videoId: string; picks: Record<string, string | null>; admin: string; music?: string; volume?: number },
+  deps: StartDeps,
+): Promise<void> {
   const review = await deps.reviews.get(input.videoId);
   if (!review) throw new PlainError(BROLL_REVIEW_ERRORS.no_review);
   if (review.status !== "waiting") throw new PlainError(BROLL_REVIEW_ERRORS.taken);
@@ -188,7 +194,14 @@ export async function startTemplateEdit(input: { videoId: string; picks: Record<
   const choices = choicesFrom(review, input.picks);
   const plan = planFromChoices(review, choices);
   if (!(await deps.reviews.claim(input.videoId, choices, input.admin))) throw new PlainError(BROLL_REVIEW_ERRORS.taken);
-  const job: EditJob = { ...editJobFor(ctx), sceneRenderer: "remotion", templatePlan: plan, savedPlan: null };
+  const job: EditJob = {
+    ...editJobFor(ctx),
+    sceneRenderer: "remotion",
+    templatePlan: plan,
+    savedPlan: null,
+    ...(input.music ? { musicName: input.music } : {}),
+    ...(input.volume ? { musicGainDb: gainForPercent(input.volume) } : {}),
+  };
   try {
     await deps.pipeline.setPostStatus(ctx.video.post_id, "editing", null);
     await deps.start(job, `edit-${input.videoId}-broll`);

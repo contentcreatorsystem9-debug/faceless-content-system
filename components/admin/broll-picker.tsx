@@ -2,9 +2,11 @@
 
 import { Check, ImageIcon, Play, Search, Sparkles } from "lucide-react";
 import { useActionState, useState } from "react";
+import { MusicPicker, type Track } from "@/components/admin/music-picker";
 import { Button } from "@/components/ui/button";
 import type { StockCard } from "@/lib/broll";
 import type { ReviewScene } from "@/lib/broll-review";
+import { MUSIC_VOLUME } from "@/lib/music-levels";
 import type { ActionState } from "@/lib/plain-error";
 
 // Admin → Choose B-roll → one video: every part of the script with the clips and photos offered for
@@ -95,12 +97,21 @@ export function BrollPicker({
   chosen,
   search,
   make,
+  tracks = [],
+  voiceUrl = null,
+  music = null,
 }: {
   scenes: ReviewScene[];
   /** Part number → the offer id chosen last time (Choose B-roll again), else nothing. */
   chosen: Record<string, string | null>;
   search: SearchAction;
   make: (prev: ActionState, formData: FormData) => Promise<ActionState>;
+  /** Background music to choose from (Storage assets/music/); none = no music box. */
+  tracks?: Track[];
+  /** The raw render, for the "Play with this music" preview (picture muted + its own voice). */
+  voiceUrl?: string | null;
+  /** The music of the last edit (Choose B-roll again), else null: one is picked for you. */
+  music?: { name: string | null; percent: number } | null;
 }) {
   const [picks, setPicks] = useState<Record<string, string>>(() =>
     Object.fromEntries(scenes.filter((s) => s.role === "point").map((s) => [String(s.n), chosen[String(s.n)] && s.candidates.some((c) => c.id === chosen[String(s.n)]) ? chosen[String(s.n)]! : "none"])),
@@ -108,6 +119,9 @@ export function BrollPicker({
   const [state, formAction, pending] = useActionState(make, idle);
   const picked = Object.values(picks).filter((v) => v !== "none").length;
   const points = scenes.filter((s) => s.role === "point").length;
+  const [track, setTrack] = useState("");
+  const startPercent = music?.percent ?? MUSIC_VOLUME.normal;
+  const [percent, setPercent] = useState(startPercent);
 
   return (
     <div className="space-y-4 pb-24">
@@ -155,6 +169,30 @@ export function BrollPicker({
           </section>
         );
       })}
+
+      {tracks.length > 0 ? (
+        <section className="space-y-3 rounded-2xl border p-4">
+          <div>
+            <p className="text-sm font-medium">Background music</p>
+            <p className="text-muted-foreground text-xs">
+              {music?.name ? "Leave it to keep the music of the last edit, or choose another." : "Leave it and a track is picked for you, or choose one here."} You can still change it later in the QA queue.
+            </p>
+          </div>
+          <input type="hidden" form={FORM_ID} name="music" value={track && track !== music?.name ? track : ""} />
+          <input type="hidden" form={FORM_ID} name="music_volume" value={percent !== startPercent ? String(percent) : ""} />
+          <MusicPicker
+            tracks={tracks}
+            chosen={track}
+            percent={percent}
+            onChoose={setTrack}
+            onPercent={setPercent}
+            current={music?.name ?? null}
+            videoUrl={voiceUrl}
+            voiceUrl={voiceUrl}
+            keepLabel={music?.name ? "Keep the same music" : "Pick one for me"}
+          />
+        </section>
+      ) : null}
 
       <form id={FORM_ID} action={formAction} className="bg-background/95 sticky bottom-0 z-10 -mx-1 flex flex-col gap-2 border-t px-1 py-3 backdrop-blur sm:flex-row sm:items-center">
         <Button type="submit" disabled={pending || state.status === "ok"} className="sm:min-w-48">

@@ -1,5 +1,5 @@
 import { editProgressSchema, progressPath, type EditProgress } from "@/lib/edit-progress";
-import { videoProgress, withPercent, type Progress } from "@/lib/progress";
+import { brollWaitingProgress, videoProgress, withPercent, type Progress } from "@/lib/progress";
 import "server-only";
 import type { AvatarRow } from "@/lib/consent-store-types";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -297,9 +297,18 @@ export async function getEditProgress(brandId: string, videoId: string): Promise
   }
 }
 
+/** True when the video waits for a person in Choose B-roll (a broll_reviews row still "waiting"). */
+export async function waitsInChooseBroll(videoId: string): Promise<boolean> {
+  if (isLocalDemoMode()) return false;
+  const { data, error } = await createAdminClient().from("broll_reviews").select("video_id").eq("video_id", videoId).eq("status", "waiting").maybeSingle();
+  // The table may be missing on an old database: then nothing waits there.
+  return !error && Boolean(data);
+}
+
 /** A video's admin progress with its real percent (call after requireAdmin). */
 export async function adminVideoProgress(video: { id: string; brand_id: string; kind: string; status: string }): Promise<Progress | null> {
   if (video.kind === "likeness_test") return null;
+  if (video.status === "audio_qa" && (await waitsInChooseBroll(video.id))) return { ...brollWaitingProgress("admin"), link: { href: `/admin/broll/${video.id}`, label: "Open Choose B-roll" } };
   const edit = video.status === "editing" ? await getEditProgress(video.brand_id, video.id) : null;
   return withPercent(videoProgress(video.status, "admin"), video.status, edit);
 }

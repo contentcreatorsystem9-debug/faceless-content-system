@@ -23,6 +23,8 @@ export type Progress = {
   headline: string;
   /** A real percent when we have one; else the bar follows the steps. */
   percent?: number;
+  /** Admin only: where the person who is waited for acts (e.g. the Choose B-roll page). */
+  link?: { href: string; label: string };
 };
 
 /** Adds the percent (and the time left) of a running video to its progress. */
@@ -67,6 +69,17 @@ export function videoProgress(status: string, audience: Audience): Progress | nu
     default:
       return null;
   }
+}
+
+/**
+ * A template video that waits for a person in Choose B-roll (after its audio check): nothing is
+ * being made, so no spinner and no percent (7 Dec 2026, owner: "why does it still show 14%?").
+ */
+export function brollWaitingProgress(audience: Audience): Progress {
+  const steps = VIDEO_STEPS[audience];
+  return audience === "client"
+    ? { steps, current: 1, state: "waiting", headline: "Our team is picking the pictures for your video" }
+    : { steps, current: 1, state: "waiting", headline: "Waiting for you in Choose B-roll: pick the clips, then press Make the edit" };
 }
 
 export type ConsentSnapshot = {

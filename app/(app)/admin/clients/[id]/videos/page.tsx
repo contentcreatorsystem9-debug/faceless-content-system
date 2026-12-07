@@ -35,7 +35,7 @@ async function VideosList({ params }: Pick<PageProps<"/admin/clients/[id]/videos
 
   const busy = videos.flatMap((video) => {
     const progress = progressOf.get(video.id);
-    return progress?.state === "running" ? [{ id: video.id, title: video.post_title ?? "Video", progress, cancel: canCancelVideo(video) ? ("video" as const) : undefined }] : [];
+    return progress && (progress.state === "running" || progress.link) ? [{ id: video.id, title: video.post_title ?? "Video", progress, cancel: canCancelVideo(video) ? ("video" as const) : undefined }] : [];
   });
   return (
     <>

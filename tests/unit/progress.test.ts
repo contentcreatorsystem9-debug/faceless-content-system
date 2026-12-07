@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeMessage, consentProgress, consentSnapshot, videoProgress, type ConsentSnapshot } from "@/lib/progress";
+import { brollWaitingProgress, changeMessage, consentProgress, consentSnapshot, videoProgress, type ConsentSnapshot } from "@/lib/progress";
 
 // The progress bars, the auto refresh and the "done" pop-up all read these rules.
 
@@ -22,6 +22,16 @@ describe("video progress", () => {
       const p = videoProgress(status, "client")!;
       expect(`${p.headline} ${p.steps.join(" ")}`).not.toMatch(/gate|render|engine|qa|heygen|b-roll|error/i);
     }
+  });
+});
+
+describe("a video waiting in Choose B-roll", () => {
+  it("waits for a person: no percent, plain words for the client", () => {
+    const admin = brollWaitingProgress("admin");
+    expect(admin.state).toBe("waiting");
+    expect(admin.percent).toBeUndefined();
+    expect(admin.headline).toMatch(/Choose B-roll/);
+    expect(brollWaitingProgress("client").headline).not.toMatch(/B-roll|Gate/);
   });
 });
 

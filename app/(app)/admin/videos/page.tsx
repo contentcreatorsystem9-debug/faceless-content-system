@@ -28,7 +28,7 @@ async function VideoList() {
     ({ video, progress }) => (progress ? [{ video, progress }] : []),
   );
   const busy = all
-    .filter(({ progress }) => progress.state === "running")
+    .filter(({ progress }) => progress.state === "running" || Boolean(progress.link))
     .map(({ video, progress }) => ({ id: video.id, title: `${video.post_title ?? "Video"} · ${video.brand_name ?? "Unknown client"}`, progress, cancel: canCancelVideo(video) ? ("video" as const) : undefined }));
   const watched = all.map(({ video, progress }) => ({
     id: video.id,

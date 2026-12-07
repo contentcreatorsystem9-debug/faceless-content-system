@@ -7,6 +7,8 @@ import { logAdminError, plainAdminMessage } from "@/lib/admin-errors";
 import { requireAdmin } from "@/lib/auth";
 import { reopenBrollReview, searchAgain, startTemplateEdit } from "@/lib/broll-review";
 import { createBrollReviewStore } from "@/lib/broll-review-store";
+import { isTrackName } from "@/lib/music-store";
+import { parsePercent } from "@/lib/music-levels";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { createPipelineStore } from "@/lib/qa/pipeline-store";
 import { getCardSearch } from "@/lib/stock-cards";
@@ -37,6 +39,10 @@ export async function makeEditAction(id: string, _prev: ActionState, formData: F
   const admin = await requireAdmin();
   if (!videoId.safeParse(id).success) return { status: "error", message: "Video not found." };
   const picks: Record<string, string | null> = {};
+  const musicField = formData.get("music");
+  const music = typeof musicField === "string" && isTrackName(musicField) ? musicField : undefined;
+  const volumeField = formData.get("music_volume");
+  const volume = typeof volumeField === "string" ? parsePercent(volumeField) : undefined;
   for (const [key, value] of formData.entries()) {
     const part = /^part-(\d{1,2})$/.exec(key)?.[1];
     if (!part || typeof value !== "string") continue;
@@ -44,7 +50,7 @@ export async function makeEditAction(id: string, _prev: ActionState, formData: F
   }
   try {
     await startTemplateEdit(
-      { videoId: id, picks, admin: admin.email },
+      { videoId: id, picks, admin: admin.email, ...(music ? { music } : {}), ...(volume ? { volume } : {}) },
       {
         pipeline: createPipelineStore(),
         reviews: createBrollReviewStore(),

@@ -191,6 +191,24 @@ describe("the B-roll list", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it("Make the edit carries the chosen music and volume; none chosen = picked for you", async () => {
+    const reviews = memoryReviews();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
+    const start = vi.fn(async () => {});
+    await startTemplateEdit({ videoId: VIDEO, picks: {}, admin: "a@b.c", music: "calm-piano.mp3", volume: 75 }, { pipeline: pipeline(context()) as never, reviews, start });
+    const [job] = start.mock.calls[0] as unknown as [{ musicName?: string; musicGainDb?: number }];
+    expect(job.musicName).toBe("calm-piano.mp3");
+    expect(job.musicGainDb).toBe(-8);
+
+    const other = memoryReviews();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews: other, search: async () => [card("a")], director: director as never });
+    const start2 = vi.fn(async () => {});
+    await startTemplateEdit({ videoId: VIDEO, picks: {}, admin: "a@b.c" }, { pipeline: pipeline(context()) as never, reviews: other, start: start2 });
+    const [plain] = start2.mock.calls[0] as unknown as [{ musicName?: string; musicGainDb?: number }];
+    expect(plain.musicName).toBeUndefined();
+    expect(plain.musicGainDb).toBeUndefined();
+  });
+
   it("refuses a pick that is not on the list, and waits again when the edit cannot start", async () => {
     const reviews = memoryReviews();
     await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
