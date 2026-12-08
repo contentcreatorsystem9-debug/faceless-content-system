@@ -1,21 +1,26 @@
 "use client";
 import { CTASection } from "@/components/site/Footer";
-import { EveryNetwork, FeatureCards, FieldTabs, Hero, LearnsAndRuns, NeverDark, OneTake, Problems, SettingsCarousel } from "@/components/site/Sections";
+import { Hero, HomeFAQ, HowItWorks, Plans, SoundFamiliar, TrustAndSafety, TwinPicture, WhatYouGet, WhoIsItFor } from "@/components/site/Sections";
 
-
+// Order from "Landing Page Copy v2" (Dec 2026): Hero → Sound familiar? → How it works → What you
+// get → Who is it for? → Trust & safety → Plans → FAQ → final call to action.
 function Index() {
   return (
     <>
       <Hero />
-      <FeatureCards />
-      <OneTake />
-      <LearnsAndRuns />
-      <Problems />
-      <NeverDark />
-      <EveryNetwork />
-      <FieldTabs />
-      <SettingsCarousel />
-      <CTASection />
+      <TwinPicture />
+      <SoundFamiliar />
+      <HowItWorks />
+      <WhatYouGet />
+      <WhoIsItFor />
+      <TrustAndSafety />
+      <Plans />
+      <HomeFAQ />
+      <CTASection
+        title="Stop letting camera shyness, a busy schedule, or no studio stop you."
+        body="Record one short clip. Get videos of yourself every week."
+        note="Join the waitlist and hear first when we open."
+      />
     </>
   );
 }

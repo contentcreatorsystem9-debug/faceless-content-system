@@ -11,7 +11,7 @@ import { siteName, siteUrl } from "@/lib/site/page-meta";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-jakarta", display: "swap" });
 const archivo = Archivo_Black({ subsets: ["latin"], weight: "400", variable: "--font-archivo", display: "swap" });
 
-const description = "Record one clip. Twinly writes in your voice, films your AI twin, checks every video and keeps your weeks planned.";
+const description = "Camera shy, no time to record, or no studio? Record one short clip once. Your AI twin makes videos of you every week, and you approve every one.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

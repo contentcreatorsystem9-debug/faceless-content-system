@@ -99,9 +99,6 @@ export const features: Feature[] = [
   },
 ];
 
-/** The five cards on the home page. The quality page lives in the menu and the footer only. */
-export const homeFeatures = features.filter((f) => f.slug !== "quality-checks");
-
 export const featureBySlug = (slug: Feature["slug"]) => features.find((f) => f.slug === slug)!;
 
 export type Platform = { slug: string; name: string; tagline: string; format: string; tips: string[] };
@@ -122,4 +119,37 @@ export const fields: Field[] = [
   { slug: "founders", name: "Founders", headline: "Build the company and the audience at the same time.", body: "Investors, hires and customers see you show up.", scene: "rooftop", topics: [{ kind: "Build in public", title: "What we shipped this week and why" }, { kind: "Lesson", title: "The hire I'd make first, again" }, { kind: "Opinion", title: "Why we said no to a big customer" }] },
   { slug: "agencies", name: "Agencies", headline: "Run content for many clients from one place, without a film crew.", body: "Every client gets their own twin, plan and approvals.", scene: "studio", topics: [{ kind: "Onboarding", title: "How a new client goes live in one week" }, { kind: "Results", title: "What a month of reels did for a clinic" }, { kind: "Process", title: "How we check every video before the client sees it" }] },
   { slug: "real-estate-agents", name: "Real estate", headline: "Listing photos become property videos your twin presents.", body: "Sellers pick the agent they've already seen.", scene: "showhome", topics: [{ kind: "Listing", title: "Walk through this 3-bed with a garden view" }, { kind: "Market", title: "What sold on our street this month" }, { kind: "Buyer guide", title: "Five questions to ask at a viewing" }] },
+];
+
+/** "Who is it for?" on the home page (Landing Page Copy v2, Dec 2026). `to` = the field's own page, when it has one. */
+export type UseCase = { name: string; idea: string; to?: string; params?: Record<string, string>; /** idea is a description, not a video title (no quotes) */ plain?: boolean };
+const forField = (field: string) => ({ to: "/for/$field", params: { field } });
+export const useCases: UseCase[] = [
+  { name: "Real estate agents", idea: "Take a quick tour of this 3-bed home with a garden view.", to: "/real-estate-agents" },
+  { name: "Doctors and clinics", idea: "3 signs you should see a doctor about that cough.", ...forField("doctors") },
+  { name: "Dentists", idea: "How often should you really change your toothbrush?" },
+  { name: "Lawyers", idea: "What to do in the first 24 hours after a car accident.", ...forField("lawyers") },
+  { name: "Coaches and consultants", idea: "The one question I ask every new client.", ...forField("coaches") },
+  { name: "Financial advisors", idea: "3 money mistakes people make in their 30s." },
+  { name: "Insurance agents", idea: "Do you really need life insurance if you're single?" },
+  { name: "Gym and fitness trainers", idea: "A 10-minute workout you can do at home." },
+  { name: "Nutritionists and dietitians", idea: "Healthy snacks to keep in your office drawer." },
+  { name: "Restaurants and cafes", idea: "Meet the chef: the story behind our most-loved dish." },
+  { name: "Ecommerce founders", idea: "Why I started my brand, and what makes it different." },
+  { name: "Educators and tutors", idea: "The easiest way to remember this exam topic." },
+  { name: "Salons and beauty", idea: "3 hair care tips for dry winter weather." },
+  { name: "Accountants and tax advisors", idea: "5 things to prepare before tax season." },
+  { name: "Interior designers and architects", idea: "Small living room? Try these 3 space-saving ideas." },
+  { name: "Founders and business owners", idea: "The biggest lesson I learned building my company.", ...forField("founders") },
+  { name: "Agencies", idea: "Manage videos for many clients in one place, each with their own AI twin.", plain: true, ...forField("agencies") },
+];
+
+/**
+ * The plans (Creator, Pro, Agency; the limits match the app: lib/plans.ts). Prices are not
+ * decided yet, so none is shown. Do not add numbers until they are. Used by /pricing and the home page.
+ */
+export const plans = [
+  { name: "Creator", desc: "For one expert getting started.", items: ["8 twin videos a month", "Up to 45 seconds each", "1 twin", "1 free redo per video", "Scripts and captions in your voice", "Quality checks on every video"] },
+  { name: "Pro", desc: "For showing up every week.", items: ["16 twin videos a month", "Up to 60 seconds each", "1 twin", "1 free redo per video", "Content calendar for your next weeks", "Quality checks on every video"], featured: true },
+  { name: "Agency", desc: "For teams and agencies.", items: ["40 twin videos a month", "Up to 60 seconds each", "Up to 5 clients, each with their own twin", "1 free redo per video", "Everything in Pro", "Quality checks on every video"] },
 ];

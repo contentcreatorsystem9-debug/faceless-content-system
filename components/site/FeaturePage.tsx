@@ -62,11 +62,11 @@ export function StepTimeline({ steps, demo }: { steps: { title: string; body: st
   );
 }
 
-export function FAQ({ items }: { items: { q: string; a: string }[] }) {
+export function FAQ({ items, title = "Questions" }: { items: { q: string; a: string }[]; title?: string }) {
   return (
     <section className="px-4 py-16">
       <div className="mx-auto max-w-3xl">
-        <h2 className="text-4xl font-bold tracking-display">Questions</h2>
+        <h2 className="text-4xl font-bold tracking-display">{title}</h2>
         <div className="mt-6 divide-y rounded-3xl border bg-card shadow-card">
           {items.map((f) => (
             <details key={f.q} className="group p-5">

@@ -34,13 +34,13 @@ export function Footer() {
       </div>
       <div className="flex flex-col items-center gap-2 border-t px-6 py-6 text-center text-xs text-muted-foreground sm:flex-row sm:justify-between">
         <span>© 2026 Twinly. Videos on this site are made by an AI twin.</span>
-        <span className="flex gap-4"><Link to="/privacy" className="hover:text-foreground">Privacy</Link><Link to="/terms" className="hover:text-foreground">Terms</Link><Link to="/contact" className="hover:text-foreground">Contact</Link></span>
+        <span className="flex flex-wrap justify-center gap-4"><Link to="/safety" className="hover:text-foreground">Safety</Link><Link to="/about" className="hover:text-foreground">About</Link><Link to="/privacy" className="hover:text-foreground">Privacy</Link><Link to="/terms" className="hover:text-foreground">Terms</Link><Link to="/contact" className="hover:text-foreground">Contact</Link></span>
       </div>
     </footer>
   );
 }
 
-export function CTASection({ title = "Film once. Show up every week.", body = "Join the waitlist and hear first when we open." }: { title?: string; body?: string }) {
+export function CTASection({ title = "Film once. Show up every week.", body = "Join the waitlist and hear first when we open.", note }: { title?: string; body?: string; note?: string }) {
   return (
     <section className="px-4 py-24">
       <div className="relative mx-auto max-w-5xl overflow-hidden rounded-[2.5rem] border bg-card px-6 py-16 text-center shadow-card">
@@ -51,6 +51,7 @@ export function CTASection({ title = "Film once. Show up every week.", body = "J
           <Link to="/early-access" className="mt-8 inline-flex items-center gap-2 rounded-full bg-gradient-primary px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5">
             Get early access →
           </Link>
+          {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
         </div>
       </div>
     </section>

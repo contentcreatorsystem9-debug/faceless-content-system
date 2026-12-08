@@ -3,14 +3,8 @@ import { Link } from "@/components/site/AppLink";
 import { Check } from "lucide-react";
 import { FAQ } from "@/components/site/FeaturePage";
 import { Reveal } from "@/components/site/motion";
+import { plans } from "@/lib/site/site-data";
 
-// The plans are Creator, Pro and Agency (the limits match the app: lib/plans.ts in the main project).
-// Prices are not decided yet, so none is shown. Do not add numbers until they are.
-const plans = [
-  { name: "Creator", desc: "For one expert getting started.", items: ["8 twin videos a month", "Up to 45 seconds each", "1 twin", "1 free redo per video", "Scripts and captions in your voice", "Quality checks on every video"] },
-  { name: "Pro", desc: "For showing up every week.", items: ["16 twin videos a month", "Up to 60 seconds each", "1 twin", "1 free redo per video", "Content calendar for your next weeks", "Quality checks on every video"], featured: true },
-  { name: "Agency", desc: "For teams and agencies.", items: ["40 twin videos a month", "Up to 60 seconds each", "Up to 5 clients, each with their own twin", "1 free redo per video", "Everything in Pro", "Quality checks on every video"] },
-];
 
 export default function Pricing() {
   return (
