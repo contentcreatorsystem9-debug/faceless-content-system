@@ -5,7 +5,7 @@ import { reshootRecipients } from "@/lib/email-recipients";
 import type { HeygenClient } from "@/lib/heygen";
 import type { SpendStore } from "@/lib/heygen-spend";
 import { PlainError } from "@/lib/plain-error";
-import { LIKENESS } from "@/lib/qa/config";
+import { HEYGEN_ENGINE, LIKENESS } from "@/lib/qa/config";
 import { loadRecordingGuide } from "@/lib/recording-guide";
 import { readEnv } from "@/lib/config";
 import { likenessLine, NEEDS_SPEND_CONFIRM, renderVideo, type RenderStart } from "@/lib/render";
@@ -37,8 +37,12 @@ export const LIKENESS_PLAYBACK_SECONDS = 300;
 
 const NOT_DECIDING = "This twin is not waiting for a likeness decision.";
 
-/** The realistic engines (lib/qa/config.ts LIKENESS) this look supports, in our order. */
+/**
+ * The engines the likeness test renders: only Turbo when the look supports it (owner,
+ * 8 Dec 2026, HEYGEN_ENGINE); else the realistic engines (LIKENESS) it supports, in our order.
+ */
 export function likenessEngines(supported: string[]): string[] {
+  if (supported.includes(HEYGEN_ENGINE.renders)) return [HEYGEN_ENGINE.renders];
   const engines = LIKENESS.realistic_engines.filter((engine) => supported.includes(engine));
   // TEMPORARY (owner, 4 Dec 2026): one engine only while testing with a small wallet; normally all three.
   return readEnv("LIKENESS_ONE_ENGINE") === "true" ? engines.slice(0, 1) : engines;

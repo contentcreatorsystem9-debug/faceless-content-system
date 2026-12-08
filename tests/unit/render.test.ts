@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HEYGEN_RETRY_AFTER_MAX_S, createHeygenClient } from "@/lib/heygen";
 import { RENDER } from "@/lib/qa/config";
-import { LOST_RENDER, NOT_APPROVED_FOR_VIDEO, OTHER_SCRIPT_VIDEO, RENDER_UNKNOWN, createPostRender, heygenCallbackUrl, renderVideo } from "@/lib/render";
+import { LOST_RENDER, NOT_APPROVED_FOR_VIDEO, OTHER_SCRIPT_VIDEO, RENDER_UNKNOWN, createPostRender, heygenCallbackUrl, renderEngineFor, renderVideo } from "@/lib/render";
 import { postRenderResult } from "@/lib/video-store";
 import { BRAND_ID } from "@/tests/helpers/consent-memory";
 import { memorySpendStore } from "@/tests/helpers/spend-memory";
@@ -66,6 +66,19 @@ describe("createPostRender: only an approved script, with a chosen engine and a 
       counts_toward_plan: false,
     });
     expect(video.avatar_id).toBe(mem.consentMem.avatars[0].id);
+  });
+
+  it("owner, 8 Dec 2026: a twin that supports Turbo is rendered on Turbo, whatever the brand chose", async () => {
+    await mem.seedReadyTwin({ engine: "heygen-avatar-6", engines: ["heygen-avatar-6", "heygen-avatar-6-turbo"] });
+    mem.seedApprovedPost();
+    const video = await createPostRender(POST_ID, { videos: mem.store });
+    expect(video.engine).toBe("heygen-avatar-6-turbo");
+  });
+
+  it("renderEngineFor: Turbo when supported, else the brand's own engine, none without a likeness choice", () => {
+    expect(renderEngineFor("avatar_v", ["avatar_v", "heygen-avatar-6-turbo"])).toBe("heygen-avatar-6-turbo");
+    expect(renderEngineFor("avatar_v", ["avatar_iv", "avatar_v"])).toBe("avatar_v");
+    expect(renderEngineFor(null, ["heygen-avatar-6-turbo"])).toBeNull();
   });
 
   it("is idempotent: a second call returns the same video", async () => {
@@ -164,18 +177,18 @@ describe("postRenderResult (create_post_render answer from Supabase)", () => {
   });
 });
 
-describe("renderVideo: what HeyGen says (Roman Urdu → Urdu letters + ElevenLabs)", () => {
+describe("renderVideo: what HeyGen says (Roman Urdu → Hindi letters + ElevenLabs)", () => {
   it("sends the prepared script and voice engine; display/spoken text in the DB is unchanged", async () => {
     const video = await queuedPostVideo();
     const client = createHeygenClient({ apiKey: "dummy" });
     const create = vi.spyOn(client, "createVideo");
-    const speech = vi.fn(async () => ({ script: "میں زین ہوں۔", voice: { engine_type: "elevenlabs", model: "eleven_v3" } }));
+    const speech = vi.fn(async () => ({ script: "मैं ज़ैन हूँ।", voice: { engine_type: "elevenlabs", model: "eleven_v3" } }));
 
     await renderVideo(video.id, { videos: mem.store, heygen: client, spend: spend.store, speech });
 
     expect(speech).toHaveBeenCalledWith(expect.objectContaining({ id: video.id }), "Doctor Aaysha says brush twice a day. Floss once. See you next week.");
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ spokenText: "میں زین ہوں۔", voice: { engine_type: "elevenlabs", model: "eleven_v3" } }),
+      expect.objectContaining({ spokenText: "मैं ज़ैन हूँ।", voice: { engine_type: "elevenlabs", model: "eleven_v3" } }),
     );
   });
 
@@ -188,12 +201,12 @@ describe("renderVideo: what HeyGen says (Roman Urdu → Urdu letters + ElevenLab
     });
 
     await expect(renderVideo(video.id, { videos: mem.store, heygen: client, spend: spend.store, speech })).rejects.toThrow(
-      /could not be written in Urdu letters/,
+      /could not be written in Hindi letters/,
     );
     expect(create).not.toHaveBeenCalled();
     expect(spend.rows).toEqual([]);
     expect(mem.videos[0]).toMatchObject({ status: "queued", render_started_at: null, heygen_video_id: null });
-    expect(mem.videos[0].error).toMatch(/could not be written in Urdu letters/);
+    expect(mem.videos[0].error).toMatch(/could not be written in Hindi letters/);
   });
 
   it("likeness tests never use it (their line is English)", async () => {

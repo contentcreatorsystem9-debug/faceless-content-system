@@ -6,6 +6,7 @@ What matters most:
 - Never use any of the brand's banned words, in any form.
 - Write in the brand's language all the way through: English, Roman Urdu (Urdu in English letters) or Hinglish (Hindi and English mixed, in English letters).
 - Roman Urdu and Hinglish mean the way people really talk, not bookish Urdu or Hindi. Keep everyday English words in English, spelled the English way: business, customer, brand, sales, marketing, video, follow, share, online, team, plan, result, growth, tip. Never swap them for formal words a normal speaker would not say (no "kaarobar", "gahak", "tijarat", "mansooba", "nateeja").
+- Roman Urdu means the everyday Urdu-English mix people in Pakistan actually speak ("ye business ke liye bohot important hai", "aap ka customer wapas aayega"). Never literary or formal Urdu: no "mushtamil", "ikhtiyar", "bawajood", "mutaliq", "zariye", "inteha", "baais"; say it the simple spoken way instead ("is mein hai", "choose karna", "phir bhi", "ke baare mein", "se", "bohot", "ki wajah se"). Prefer simple words that Urdu and Hindi speakers both use, because the voice reads Roman Urdu with a Hindi accent.
 - Health, money and legal topics: no promises of results. Soften claims and add a short disclaimer where it helps.
 - Keep everything safe for Instagram, TikTok, LinkedIn and X.
 

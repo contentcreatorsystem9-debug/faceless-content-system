@@ -63,7 +63,39 @@ describe("comparing a Roman Urdu script with Urdu speech-to-text", () => {
   });
 });
 
+describe("comparing a Roman Urdu script with Hindi speech-to-text (owner, 8 Dec 2026: the voice speaks Hindi)", () => {
+  const terms: KeyTerm[] = [{ written: "Zain", kind: "person", sayAs: null }];
+
+  it("asks for Hindi letters when speech-to-text wrote Hindi, and forgives dots and vowel spellings", async () => {
+    // Our Urdu-style answer uses the dotted letters; speech-to-text often leaves the dots out.
+    const run = vi.fn().mockResolvedValue({ items: ["ये", "बिज़नेस", "के", "लिए", "ज़रूरी", "है", "ज़ैन", "ज़ैन"] });
+    const said = "ये बिजनेस के लिये जरूरी है जैन";
+    const out = await inHeardLetters({ reference: "ye business ke liye zaroori hai Zain", heard: said, terms }, brand, run);
+    expect(run).toHaveBeenCalledWith("native_script", {
+      brand,
+      input: { script: "devanagari", items: ["ye", "business", "ke", "liye", "zaroori", "hai", "Zain", "Zain"] },
+    });
+    const result = compareTranscript({ reference: out.reference, heard: heard(said), terms: out.terms });
+    expect(result.wer).toBe(0);
+    expect(result.mismatches).toEqual([]);
+  });
+
+  it("still reports a different word", async () => {
+    const run = vi.fn().mockResolvedValue({ items: ["मैं", "ज़ैन", "हूँ", "ज़ैन"] });
+    const said = "मैं रैन हूँ";
+    const out = await inHeardLetters({ reference: "main Zain hoon", heard: said, terms }, brand, run);
+    const result = compareTranscript({ reference: out.reference, heard: heard(said), terms: out.terms });
+    expect(result.wer).toBeGreaterThan(0);
+    expect(result.mismatches.map((m) => m.term.written)).toEqual(["Zain"]);
+  });
+});
+
 describe("caption times from another alphabet", () => {
+  it("Roman captions over a Hindi transcript share its times in order", () => {
+    const words = alignWords("ye business hai", transcript("ये बिजनेस है"));
+    expect(words.map((w) => [w.text, w.start_s, w.end_s])).toEqual([["ye", 0, 0.5], ["business", 1, 1.5], ["hai", 2, 2.5]]);
+  });
+
   it("pairs one to one when the word counts match", () => {
     const words = alignWords("aap ka bhai", transcript("آپ کا بھائی"));
     expect(words.map((w) => [w.text, w.start_s, w.end_s, w.source])).toEqual([

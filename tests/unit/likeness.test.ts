@@ -55,8 +55,14 @@ describe("likenessEngines", () => {
     expect(likenessEngines(["avatar_iv", "avatar_v"])).toEqual(["avatar_v", "avatar_iv"]);
   });
 
-  it("keeps only the realistic engines the look supports, in our order (no turbo, no avatar_iii)", () => {
+  it("owner, 8 Dec 2026: a look with Turbo is tested on Turbo only (one render)", () => {
     expect(likenessEngines(["avatar_iii", "avatar_iv", "heygen-avatar-6-turbo", "avatar_v", "heygen-avatar-6"])).toEqual([
+      "heygen-avatar-6-turbo",
+    ]);
+  });
+
+  it("a look without Turbo: the realistic engines it supports, in our order (no avatar_iii)", () => {
+    expect(likenessEngines(["avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6"])).toEqual([
       "heygen-avatar-6",
       "avatar_v",
       "avatar_iv",

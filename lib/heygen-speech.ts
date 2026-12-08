@@ -11,9 +11,13 @@ import { nativeScriptOf } from "@/lib/qa/script-letters";
 // the twin's voice is an instant clone, which may use any engine. A 5.5 s test of Sir's twin
 // in Urdu letters with ElevenLabs v3 cost the same per second as before.
 //
-// So, for a Roman Urdu brand: the SAME words are written in Urdu letters (only the letters
-// change; English words stay English and are written by sound, "business" → بزنس) and sent
-// with the ElevenLabs engine. Captions still come from display_text (Roman), never from this.
+// Then (owner, 8 Dec 2026): Roman Urdu is ALWAYS spoken as Hindi. The SAME words are written
+// in Hindi (Devanagari) letters, Urdu-style: transliterated, never translated (waqt → वक़्त,
+// never समय), Urdu sounds with the dotted letters ज़ फ़ ख़ ग़ क़, English words by sound
+// ("business" → बिज़नेस). The owner heard the Hindi voice and found it closer than the Urdu
+// one. The twin voices are tagged `hi`; ElevenLabs v3 is kept as the engine (it speaks Hindi,
+// and the 5 Dec test showed no extra charge for it). There is no per-client Urdu option.
+// Captions still come from display_text (Roman), never from this.
 // Other languages are sent exactly as before.
 
 export type HeygenVoice = { engine_type: string; model: string };
@@ -22,10 +26,10 @@ type SpeechPlan = { letters: "arabic" | "devanagari"; voice: HeygenVoice };
 
 /** Brand language → how HeyGen says it. A language missing here is sent as written. */
 export const HEYGEN_SPEECH: Readonly<Record<string, SpeechPlan>> = {
-  roman_urdu: { letters: "arabic", voice: { engine_type: "elevenlabs", model: "eleven_v3" } },
+  roman_urdu: { letters: "devanagari", voice: { engine_type: "elevenlabs", model: "eleven_v3" } },
 };
 
-/** Sentence marks in Urdu letters, so the voice still pauses where the script does. */
+/** Sentence marks in Urdu letters (kept for an Urdu-letter plan), so the voice still pauses where the script does. */
 const URDU_MARKS: Record<string, string> = { ".": "۔", "?": "؟", ",": "،", ";": "؛" };
 
 const TRAILING_MARKS = /^(.*?)([.,!?;:…"')\]]*)$/;
@@ -35,7 +39,7 @@ function marksFor(marks: string, letters: SpeechPlan["letters"]): string {
   return [...marks].map((mark) => URDU_MARKS[mark] ?? mark).join("");
 }
 
-export const SPEECH_LETTERS_FAILED = "The script could not be written in Urdu letters for the voice. Nothing was sent to HeyGen.";
+export const SPEECH_LETTERS_FAILED = "The script could not be written in Hindi letters for the voice. Nothing was sent to HeyGen.";
 
 /**
  * The text and voice engine for POST /v3/videos. Throws (nothing is sent) when the words

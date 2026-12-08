@@ -6,7 +6,7 @@ import { SPEECH_LETTERS_FAILED, type HeygenVoice } from "@/lib/heygen-speech";
 import { SpendGuardError, withHeygenSpend, type SpendStore } from "@/lib/heygen-spend";
 import { releasePlanSlot, reservePlanSlot } from "@/lib/plan-slots";
 import { PlainError } from "@/lib/plain-error";
-import { RENDER, WORDS_PER_SECOND } from "@/lib/qa/config";
+import { HEYGEN_ENGINE, RENDER, WORDS_PER_SECOND } from "@/lib/qa/config";
 import { countWords } from "@/lib/scripts";
 import type { RenderSample, VideoFiles, VideoRow, VideoStore } from "@/lib/video-store-types";
 
@@ -125,6 +125,16 @@ export function heygenCallbackUrl(env: Record<string, string | undefined> = proc
   }
 }
 
+/**
+ * The engine a new post video is made with: Turbo whenever the twin supports it (owner,
+ * 8 Dec 2026, HEYGEN_ENGINE), else the brand's own engine from the likeness test. Never a
+ * lower engine than the brand's: a look without Turbo keeps the brand's engine.
+ */
+export function renderEngineFor(brandEngine: string | null, supported: string[]): string | null {
+  if (!brandEngine) return null;
+  return supported.includes(HEYGEN_ENGINE.renders) ? HEYGEN_ENGINE.renders : brandEngine;
+}
+
 function engineProblem(engine: string | null, supported: string[]): string | null {
   if (!engine) return "No engine chosen for this client. Run the likeness test first.";
   if (!supported.includes(engine)) return `The twin does not support the chosen engine (${engine}). Run the likeness test again.`;
@@ -151,7 +161,8 @@ export async function createPostRender(postId: string, deps: { videos: VideoStor
   if (!avatar) throw new PlainError("This client has no ready twin yet. Finish the likeness test first.");
   const brand = await deps.videos.getBrand(post.brand_id);
   if (!brand) throw new PlainError("Client not found.");
-  const problem = engineProblem(brand.engine, avatar.supported_engines);
+  const engine = renderEngineFor(brand.engine, avatar.supported_engines);
+  const problem = engineProblem(engine, avatar.supported_engines);
   if (problem) throw new PlainError(problem);
 
   // p4-b1 (QA SF1): the checks above are only for plain messages. The database re-checks
@@ -162,7 +173,7 @@ export async function createPostRender(postId: string, deps: { videos: VideoStor
     scriptId: script.id,
     brandId: post.brand_id,
     avatarId: avatar.id,
-    engine: brand.engine!,
+    engine: engine!,
     spokenWords: countWords(script.spoken_text),
   });
   // p4-b3 (Q8): never hand back a video that says an older script's words.

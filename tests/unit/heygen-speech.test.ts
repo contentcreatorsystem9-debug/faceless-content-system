@@ -3,8 +3,9 @@ import type { ClaudeBrand } from "@/lib/claude";
 import { HEYGEN_SPEECH, SPEECH_LETTERS_FAILED, heygenSpeech } from "@/lib/heygen-speech";
 import type { RunTask } from "@/lib/qa/script-pipeline";
 
-// Owner, 5 Dec 2026: HeyGen read Roman Urdu like English. A Roman Urdu brand's words go to
-// HeyGen in Urdu letters (same words, English words written by sound) with the ElevenLabs voice.
+// Owner, 5 Dec 2026: HeyGen read Roman Urdu like English. Owner, 8 Dec 2026: a Roman Urdu
+// brand's words go to HeyGen in Hindi (Devanagari) letters, Urdu-style (same words, English
+// words written by sound, dotted letters for Urdu sounds) with the ElevenLabs voice.
 
 const brand = (language: string): ClaudeBrand => ({
   id: "b1",
@@ -22,34 +23,33 @@ const brand = (language: string): ClaudeBrand => ({
   words_per_second: 2.5,
 });
 
-const URDU: Record<string, string> = {
-  Assalam: "السلام",
-  alaikum: "علیکم",
-  main: "میں",
-  Zain: "زین",
-  hoon: "ہوں",
-  business: "بزنس",
-  tip: "ٹپ",
-  "kya?": "کیا",
-  kya: "کیا",
+const HINDI: Record<string, string> = {
+  Assalam: "अस्सलाम",
+  alaikum: "अलैकुम",
+  main: "मैं",
+  Zain: "ज़ैन",
+  hoon: "हूँ",
+  business: "बिज़नेस",
+  waqt: "वक़्त",
+  kya: "क्या",
 };
 
 function fakeRun(answer?: (items: string[]) => string[]) {
   return vi.fn(async (_task: string, ctx: { input: { script: string; items: string[] } }) => ({
-    items: answer ? answer(ctx.input.items) : ctx.input.items.map((w) => URDU[w] ?? w),
+    items: answer ? answer(ctx.input.items) : ctx.input.items.map((w) => HINDI[w] ?? w),
   })) as unknown as RunTask & ReturnType<typeof vi.fn>;
 }
 
 describe("heygenSpeech: what HeyGen is sent to say", () => {
-  it("Roman Urdu: the same words in Urdu letters, sentence marks kept (Urdu style), ElevenLabs v3", async () => {
+  it("Roman Urdu: the same words in Hindi letters, sentence marks kept (। for a full stop), ElevenLabs v3", async () => {
     const run = fakeRun();
-    const out = await heygenSpeech("Assalam alaikum, main Zain hoon. business tip kya?", brand("roman_urdu"), run);
-    expect(out.script).toBe("السلام علیکم، میں زین ہوں۔ بزنس ٹپ کیا؟");
+    const out = await heygenSpeech("Assalam alaikum, main Zain hoon. business waqt kya?", brand("roman_urdu"), run);
+    expect(out.script).toBe("अस्सलाम अलैकुम, मैं ज़ैन हूँ। बिज़नेस वक़्त क्या?");
     expect(out.voice).toEqual({ engine_type: "elevenlabs", model: "eleven_v3" });
     expect(run).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[0]![1].input).toEqual({
-      script: "arabic",
-      items: ["Assalam", "alaikum", "main", "Zain", "hoon", "business", "tip", "kya"],
+      script: "devanagari",
+      items: ["Assalam", "alaikum", "main", "Zain", "hoon", "business", "waqt", "kya"],
     });
   });
 
@@ -62,10 +62,10 @@ describe("heygenSpeech: what HeyGen is sent to say", () => {
     expect(Object.keys(HEYGEN_SPEECH)).toEqual(["roman_urdu"]);
   });
 
-  it("text already in Urdu letters is not converted again", async () => {
+  it("text already in Hindi letters is not converted again", async () => {
     const run = fakeRun();
-    const out = await heygenSpeech("میں زین ہوں۔", brand("roman_urdu"), run);
-    expect(out).toEqual({ script: "میں زین ہوں۔", voice: HEYGEN_SPEECH.roman_urdu!.voice });
+    const out = await heygenSpeech("मैं ज़ैन हूँ।", brand("roman_urdu"), run);
+    expect(out).toEqual({ script: "मैं ज़ैन हूँ।", voice: HEYGEN_SPEECH.roman_urdu!.voice });
     expect(run).not.toHaveBeenCalled();
   });
 

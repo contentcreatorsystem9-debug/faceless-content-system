@@ -20,7 +20,7 @@
 import { applyDictionary, type PronunciationEntry } from "@/lib/pronunciation/dictionary";
 import { normaliseForSpeech } from "@/lib/pronunciation/normalise";
 import { AUDIO_QA } from "@/lib/qa/config";
-import { foldArabicLetters, sameUrduWord } from "@/lib/qa/script-letters";
+import { foldArabicLetters, foldDevanagariLetters, sameUrduWord } from "@/lib/qa/script-letters";
 import type { QaIssue } from "@/lib/qa/script-checks";
 
 export type HeardWord = { text: string; start_s: number; end_s: number };
@@ -43,6 +43,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function speechTokens(text: string): string[] {
   return normaliseForSpeech(text)
     .normalize("NFKD")
+    .replace(/\p{Script=Devanagari}+/gu, (run) => foldDevanagariLetters(run))
     .replace(/\p{M}+/gu, "")
     .replace(/\p{Script=Arabic}+/gu, (run) => foldArabicLetters(run))
     .toLowerCase()

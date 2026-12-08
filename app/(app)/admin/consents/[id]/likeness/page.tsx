@@ -78,7 +78,7 @@ async function LikenessDetail({ params }: Pick<PageProps<"/admin/consents/[id]/l
 
       <Card>
         <CardHeader>
-          <CardTitle>1. Render the test line on each engine</CardTitle>
+          <CardTitle>1. Render the test line (Turbo only when the twin supports it)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p>

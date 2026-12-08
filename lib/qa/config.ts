@@ -389,6 +389,16 @@ export const LIKENESS = {
 } as const;
 
 /**
+ * Owner decision (8 Dec 2026): every render uses HeyGen Avatar 6 TURBO (about $0.05/s at
+ * 1080p, half of Avatar 6). When the twin's look supports it: the likeness test renders only
+ * this engine, and post videos use it whatever engine the brand chose before. A look without
+ * Turbo keeps the old behaviour (the realistic engines above, and the brand's own engine).
+ */
+export const HEYGEN_ENGINE = {
+  renders: "heygen-avatar-6-turbo",
+} as const;
+
+/**
  * Scenes videos (lib/scene-timing.ts, lib/scenes-render.ts; on with VIDEO_SCENES=remotion).
  * The whole picture is drawn by Remotion, then FFmpeg adds the sound, label and marks.
  */

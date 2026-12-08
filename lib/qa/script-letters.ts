@@ -42,3 +42,15 @@ export function foldArabicLetters(text: string): string {
     .replace(/\u06BA/g, "\u0646") // noon ghunna -> noon
     .replace(/\u0621|\u200C|\u200D|\u0640/g, ""); // lone hamza, joiners, tatweel
 }
+
+/**
+ * One spelling for Hindi words that are written two ways (owner, 8 Dec 2026: the voice speaks
+ * Hindi, so speech-to-text may answer in Devanagari): "liye" / "lie" (लिये / लिए), "gaye" / "gae",
+ * "nayi" / "nai". Run BEFORE the vowel signs are removed. The dotted letters (ज़ / ज) and the vowel
+ * signs need nothing here: speechTokens drops every mark after splitting letters apart (NFKD).
+ */
+export function foldDevanagariLetters(text: string): string {
+  return text
+    .replace(/(?<=[ऀ-ॿ])ये/g, "ए") // ये after a letter -> ए
+    .replace(/(?<=[ऀ-ॿ])यी/g, "ई"); // यी after a letter -> ई
+}
