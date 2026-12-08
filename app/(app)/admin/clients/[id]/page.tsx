@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { pillarSchema } from "@/lib/ai-schemas";
 import {
   AUTOPILOT_LEVELS,
   COUNTRIES,
@@ -42,27 +41,20 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
   const label = <T extends { value: string | number; label: string }>(list: readonly T[], value: unknown) =>
     list.find((item) => item.value === value)?.label ?? String(value ?? "—");
 
-  const parsedPillars = pillarSchema.array().safeParse(brand.pillars);
-  const pillars = parsedPillars.success ? parsedPillars.data : [];
   const hasProfile = brand.current_version > 0 && Boolean(brand.profile_md);
   const samples = splitSamples(brand.samples);
   const timezone = timezoneFor(brand.audience_countries);
   const posts = await listPosts(brand.id);
   const scriptCount = posts.reduce((count, post) => count + post.scripts.length, 0);
-  const inProduction = posts.filter((post) => post.videos?.some((video) => ["queued", "rendering", "editing", "technical_qa", "audio_qa", "visual_qa"].includes(video.status))).length;
+  const inProduction = posts.filter((post) => post.videos?.some((video) => ["queued", "rendering", "editing", "rendered", "audio_qa", "final_qa"].includes(video.status))).length;
   const approved = posts.filter((post) => ["approved", "delivered"].includes(post.status)).length;
   const needsReview = posts.filter((post) => post.status === "team_review").length;
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">{brand.name}</h2>
       <p className="text-sm">
         <Link href={`/admin/clients/${brand.id}/names`} className="underline">
           How to say names →
-        </Link>{" "}
-        ·{" "}
-        <Link href={`/admin/clients/${brand.id}/consent`} className="underline">
-          Consent clip and twin →
         </Link>
       </p>
 
@@ -125,22 +117,10 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
       </div>
 
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>Brand profile {hasProfile ? `· version ${brand.current_version}` : ""}</CardTitle>
-            <p className="text-muted-foreground mt-1 text-sm">
-              {hasProfile ? `${pillars.length} pillars: ${pillars.map((p) => p.name).join(", ")}.` : "No profile yet."} Edit it, add or remove pillars and send it on the Profile tab.
-            </p>
-          </div>
-          <QuickLink href={`/admin/clients/${brand.id}/profile`} label="Open profile" />
-        </CardHeader>
-      </Card>
-
-      <Card>
         <CardHeader>
           <CardTitle>Production snapshot</CardTitle>
           <p className="text-muted-foreground text-sm">
-            Times are local to {label(COUNTRIES, brand.audience_countries[0] ?? "PK")} ({timezone}). Detailed work is organized in the tabs above.
+            Times are local to {label(COUNTRIES, brand.audience_countries[0] ?? "PK")} ({timezone}).
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -149,12 +129,6 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
             <Stat label="Videos in production" value={inProduction} />
             <Stat label="Videos approved" value={approved} />
             <Stat label="Needs review" value={needsReview} />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <QuickLink href={`/admin/clients/${brand.id}/plans`} label="Manage content plan" />
-            <QuickLink href={`/admin/clients/${brand.id}/scripts`} label="Open scripts" />
-            <QuickLink href={`/admin/clients/${brand.id}/videos`} label="Open videos" />
-            <QuickLink href={`/admin/clients/${brand.id}/qa`} label="Review QA" />
           </div>
         </CardContent>
       </Card>
@@ -221,10 +195,6 @@ function Stat({ label, value }: { label: string; value: number }) {
       <p className="mt-1 text-xl font-semibold">{value}</p>
     </div>
   );
-}
-
-function QuickLink({ href, label }: { href: string; label: string }) {
-  return <Link href={href} className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">{label} →</Link>;
 }
 
 const STEP_TEXT: Record<ReturnType<typeof brandStep>, string> = {

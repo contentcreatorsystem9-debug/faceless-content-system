@@ -12,7 +12,7 @@ const NOT_FOUND = () => NextResponse.json({ error: "Video not found." }, { statu
 //   server-only final_path read).
 // - Audit fix 32: an admin (e.g. previewing a client's portal) may open any finished post video.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser("/dashboard/library");
+  const user = await requireUser("/dashboard/videos");
   const { id } = await params;
   if (!UUID.test(id)) return NOT_FOUND();
 

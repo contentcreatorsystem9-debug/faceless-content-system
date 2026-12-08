@@ -18,7 +18,7 @@ export default function AdminOverviewPage() {
 
 async function DashboardSummary() {
   const [clients, videos, requests] = await Promise.all([listBrands(), listAdminVideos(200), listOpenClientFeedback(30)]);
-  const processing = videos.filter((video) => ["queued", "rendering", "editing", "technical_qa", "audio_qa", "visual_qa"].includes(video.status)).length;
+  const processing = videos.filter((video) => ["queued", "rendering", "rendered", "editing", "audio_qa", "final_qa"].includes(video.status)).length;
   const review = videos.filter((video) => video.status === "team_review").length;
   const ready = videos.filter((video) => ["approved", "ready"].includes(video.status)).length;
 
@@ -61,37 +61,6 @@ async function DashboardSummary() {
               ))}
             </ul>
           )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Clients</CardTitle>
-          <CardDescription>Open a client workspace to manage plans, scripts, videos and QA.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {clients.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No clients yet.</p>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {clients.slice(0, 8).map((client) => (
-                <Link
-                  key={client.id}
-                  href={`/admin/clients/${client.id}`}
-                  className="hover:bg-muted/60 flex items-center justify-between rounded-lg border px-3 py-3 text-sm transition-colors"
-                >
-                  <span>
-                    <span className="block font-medium">{client.name}</span>
-                    <span className="text-muted-foreground text-xs">{client.niche ?? "No niche set"}</span>
-                  </span>
-                  <span className="text-muted-foreground">Open →</span>
-                </Link>
-              ))}
-            </div>
-          )}
-          <Link href="/admin/clients" className="mt-4 inline-block text-sm underline underline-offset-4">
-            View all clients
-          </Link>
         </CardContent>
       </Card>
     </div>

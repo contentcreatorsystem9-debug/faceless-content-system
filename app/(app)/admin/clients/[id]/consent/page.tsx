@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
 import { StartConsentForm } from "@/components/admin/consent-forms";
@@ -25,11 +24,6 @@ async function StartConsent({ params }: Pick<PageProps<"/admin/clients/[id]/cons
   if (!brand) notFound();
   return (
     <div className="space-y-4">
-      <p className="text-sm">
-        <Link href={`/admin/clients/${brand.id}`} className="text-muted-foreground hover:underline">
-          ← {brand.name}
-        </Link>
-      </p>
       <Card>
         <CardHeader>
           <CardTitle>Start a consent for {brand.name}</CardTitle>
