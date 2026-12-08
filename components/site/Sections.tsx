@@ -8,7 +8,7 @@ import { plans, useCases } from "@/lib/site/site-data";
 import { scenes, sceneById } from "@/lib/site/media";
 import { FAQ } from "./FeaturePage";
 import { Reveal, useMotion, useTicker } from "./motion";
-import { PhoneFrame, TwinVideo } from "./TwinVideo";
+import { PeopleReel, PhoneFrame, TwinVideo } from "./TwinVideo";
 
 // Home page, in the order of "Landing Page Copy v2" (Dec 2026, asked for by Zee): the visitor's
 // problem first (camera shyness, no time, no studio), then how it works, what you get, who it is
@@ -81,11 +81,11 @@ export function TwinPicture() {
   return (
     <section className="px-4 pb-24">
       <div className="relative mx-auto grid max-w-6xl grid-cols-2 items-center gap-4 md:grid-cols-[1fr_1fr_auto_1fr_1fr]">
-        <VideoColumn ids={["studio", "villa", "street"]} offset="hidden md:block" />
-        <VideoColumn ids={["showhome", "yacht", "gym"]} reverse offset="hidden md:block" />
+        <VideoColumn ids={["p-doctor", "villa", "p-chef"]} offset="hidden md:block" />
+        <VideoColumn ids={["studio", "p-realestate", "yacht"]} reverse offset="hidden md:block" />
         <div className="col-span-2 flex justify-center md:col-span-1"><RecordPhone /></div>
-        <VideoColumn ids={["rooftop", "gym", "clinic"]} />
-        <VideoColumn ids={["street", "living", "villa"]} reverse />
+        <VideoColumn ids={["p-fitness", "rooftop", "p-coach"]} />
+        <VideoColumn ids={["p-realestate", "street", "p-doctor"]} reverse />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-background to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-background to-transparent" />
         <button type="button" onClick={toggle} className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-card hover:text-foreground">
@@ -194,9 +194,7 @@ export function WhatYouGet() {
           </div>
         </div>
         <Reveal className="flex justify-center">
-          <PhoneFrame className="h-[520px] w-64">
-            <TwinVideo scene={sceneById("villa")} className="h-full w-full rounded-none" showLabel={false} soundToggle />
-          </PhoneFrame>
+          <PeopleReel phoneClassName="h-[520px] w-64" start={4} />
         </Reveal>
       </div>
     </section>

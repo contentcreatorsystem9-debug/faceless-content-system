@@ -4,10 +4,9 @@
 import { ArrowRight, CheckCircle2, Mic, ShieldCheck, ThumbsUp, Ticket, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { submitForm } from "@/lib/site/forms";
-import { sceneById } from "@/lib/site/media";
 import { Link } from "./AppLink";
 import { Reveal } from "./motion";
-import { PhoneFrame, TwinVideo } from "./TwinVideo";
+import { PeopleReel } from "./TwinVideo";
 
 export function WaitlistForm({ compact = false }: { compact?: boolean }) {
   const [email, setEmail] = useState("");
@@ -61,12 +60,7 @@ export function EAHero() {
           <span className="mt-6 inline-flex animate-fade-up items-center gap-2 rounded-full bg-primary-soft px-3.5 py-1.5 text-sm font-semibold text-primary [animation-delay:200ms]"><Ticket className="h-4 w-4" /> Join free. We email you when we open.</span>
           <WaitlistForm />
         </div>
-        <div className="flex flex-col items-center">
-          <PhoneFrame className="h-[600px] w-[300px] animate-float">
-            <TwinVideo scene={sceneById("studio")} className="h-full w-full rounded-none" showLabel={false} soundToggle priority />
-          </PhoneFrame>
-          <p className="mt-4 text-sm text-muted-foreground">Maya's videos are made by her AI twin, from one short clip.</p>
-        </div>
+        <PeopleReel phoneClassName="h-[600px] w-[300px] animate-float" priority />
       </div>
     </section>
   );

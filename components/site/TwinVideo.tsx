@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
-import type { Scene } from "@/lib/site/media";
+import { people, type Scene } from "@/lib/site/media";
 import { useMotion, useTicker } from "./motion";
 
 type Props = {
@@ -12,10 +12,12 @@ type Props = {
   showCaption?: boolean;
   soundToggle?: boolean;
   priority?: boolean;
+  /** Called when the clip ends; the clip then plays once instead of looping. */
+  onEnded?: () => void;
 };
 
 /** Vertical "AI twin video" tile: plays the clip when visible, otherwise a slow zoom on the still. */
-export function TwinVideo({ scene, className = "", showLabel = true, showBadge = true, showCaption = true, soundToggle = false, priority = false }: Props) {
+export function TwinVideo({ scene, className = "", showLabel = true, showBadge = true, showCaption = true, soundToggle = false, priority = false, onEnded }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [visible, setVisible] = useState(priority);
@@ -47,7 +49,8 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
           src={scene.video}
           poster={scene.poster}
           muted={muted}
-          loop
+          loop={!onEnded}
+          onEnded={onEnded}
           playsInline
           preload="metadata"
           className="absolute inset-0 h-full w-full object-cover"
@@ -97,6 +100,27 @@ export function PhoneFrame({ children, className = "" }: { children: React.React
       <div className="absolute left-1/2 top-2 z-20 h-5 w-24 -translate-x-1/2 rounded-full bg-ink" />
       <div className="absolute left-5 top-2 z-20 text-[10px] font-semibold text-primary-foreground">9:41</div>
       <div className="relative h-full w-full overflow-hidden rounded-[2.1rem] bg-card">{children}</div>
+    </div>
+  );
+}
+
+/** A phone that plays the sample people one after another (each clip to its end), with dots to pick one. */
+export function PeopleReel({ phoneClassName = "", start = 0, priority = false }: { phoneClassName?: string; start?: number; priority?: boolean }) {
+  const [i, setI] = useState(start % people.length);
+  const s = people[i]!;
+  return (
+    <div className="flex flex-col items-center">
+      <PhoneFrame className={phoneClassName}>
+        <div key={s.id} className="h-full w-full animate-fade-up">
+          <TwinVideo scene={s} className="h-full w-full rounded-none" showLabel={false} soundToggle priority={priority} onEnded={() => setI((x) => (x + 1) % people.length)} />
+        </div>
+      </PhoneFrame>
+      <div className="mt-4 flex gap-1.5">
+        {people.map((p, k) => (
+          <button key={p.id} type="button" aria-label={`Play the ${p.label.toLowerCase()} sample`} aria-pressed={k === i} onClick={() => setI(k)} className={`h-2 rounded-full transition-all ${k === i ? "w-6 bg-primary" : "w-2 bg-border hover:bg-muted-foreground"}`} />
+        ))}
+      </div>
+      <p className="mt-3 max-w-xs text-center text-sm text-muted-foreground">Sample: {s.long}. Made by an AI twin, from one short clip.</p>
     </div>
   );
 }
