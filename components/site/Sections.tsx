@@ -3,7 +3,7 @@
 /* eslint-disable react/no-unescaped-entities */
 import { Link } from "./AppLink";
 import { ArrowRight, BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Pause, Play, ShieldCheck, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { plans, useCases } from "@/lib/site/site-data";
 import { scenes, sceneById } from "@/lib/site/media";
 import { FAQ } from "./FeaturePage";
@@ -39,6 +39,20 @@ export function Hero() {
 
 const SCRIPT = "Hey, it's me, recording the clip that builds my digital twin. This is exactly how I look, sound and talk when I'm sharing something I genuinely care about.";
 
+/** The person recording their clip: a muted loop that stops with "Pause motion". */
+function RecordingVideo() {
+  const ref = useRef<HTMLVideoElement>(null);
+  const { paused } = useMotion();
+  const s = sceneById("studio");
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    if (paused) v.pause();
+    else void v.play().catch(() => {});
+  }, [paused]);
+  return <video ref={ref} src={s.video} poster={s.poster} muted loop playsInline autoPlay preload="metadata" aria-label="Recording a clip" className="h-full w-full object-cover" />;
+}
+
 function RecordPhone() {
   const tick = useTicker(1000);
   const sec = (tick % 90) + 1;
@@ -51,7 +65,7 @@ function RecordPhone() {
         <div className="mt-2 text-base font-semibold">Record your twin clip</div>
         <p className="mt-1 text-[10px] text-muted-foreground">Read the short script while looking at the camera. Good light, and speak like you're talking to a friend.</p>
         <div className="relative mt-3 h-[300px] w-full overflow-hidden rounded-2xl">
-          <img src={sceneById("living").poster} alt="Recording a clip" className="h-full w-full object-cover" loading="lazy" />
+          <RecordingVideo />
           <div className="absolute inset-0 bg-ink/40" />
           <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-ink/70 px-2 py-0.5 text-[10px] text-primary-foreground"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-destructive" />{sec}s / 90s</span>
           <p className="absolute inset-x-3 bottom-4 text-left text-[11px] font-medium leading-snug text-primary-foreground/50">
@@ -194,7 +208,7 @@ export function WhatYouGet() {
           </div>
         </div>
         <Reveal className="flex justify-center">
-          <PeopleReel phoneClassName="h-[520px] w-64" start={4} />
+          <PeopleReel phoneClassName="h-[520px] w-64" ids={["p-realestate", "p-fitness", "p-chef", "p-doctor"]} />
         </Reveal>
       </div>
     </section>

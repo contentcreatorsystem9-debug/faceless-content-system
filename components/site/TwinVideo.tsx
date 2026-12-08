@@ -105,18 +105,19 @@ export function PhoneFrame({ children, className = "" }: { children: React.React
 }
 
 /** A phone that plays the sample people one after another (each clip to its end), with dots to pick one. */
-export function PeopleReel({ phoneClassName = "", start = 0, priority = false }: { phoneClassName?: string; start?: number; priority?: boolean }) {
-  const [i, setI] = useState(start % people.length);
-  const s = people[i]!;
+export function PeopleReel({ phoneClassName = "", start = 0, priority = false, ids }: { phoneClassName?: string; start?: number; priority?: boolean; ids?: string[] }) {
+  const list = ids ? people.filter((p) => ids.includes(p.id)) : people;
+  const [i, setI] = useState(start % list.length);
+  const s = list[i]!;
   return (
     <div className="flex flex-col items-center">
       <PhoneFrame className={phoneClassName}>
         <div key={s.id} className="h-full w-full animate-fade-up">
-          <TwinVideo scene={s} className="h-full w-full rounded-none" showLabel={false} soundToggle priority={priority} onEnded={() => setI((x) => (x + 1) % people.length)} />
+          <TwinVideo scene={s} className="h-full w-full rounded-none" showLabel={false} soundToggle priority={priority} onEnded={() => setI((x) => (x + 1) % list.length)} />
         </div>
       </PhoneFrame>
       <div className="mt-4 flex gap-1.5">
-        {people.map((p, k) => (
+        {list.map((p, k) => (
           <button key={p.id} type="button" aria-label={`Play the ${p.label.toLowerCase()} sample`} aria-pressed={k === i} onClick={() => setI(k)} className={`h-2 rounded-full transition-all ${k === i ? "w-6 bg-primary" : "w-2 bg-border hover:bg-muted-foreground"}`} />
         ))}
       </div>
