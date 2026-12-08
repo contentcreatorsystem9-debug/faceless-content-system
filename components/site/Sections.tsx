@@ -3,8 +3,8 @@
 /* eslint-disable react/no-unescaped-entities */
 import { Link } from "./AppLink";
 import { ArrowRight, BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Pause, Play, ShieldCheck, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
-import { fields, plans, useCases } from "@/lib/site/site-data";
+import { useRef } from "react";
+import { plans, useCases } from "@/lib/site/site-data";
 import { scenes, sceneById } from "@/lib/site/media";
 import { FAQ } from "./FeaturePage";
 import { Reveal, useMotion, useTicker } from "./motion";
@@ -290,49 +290,7 @@ export function HomeFAQ() {
   );
 }
 
-// Used by the early-access and feature pages (unchanged from before the Dec 2026 home page copy).
-export function FieldTabs() {
-  const [idx, setIdx] = useState(0);
-  const f = fields[idx]!;
-  const s = sceneById(f.scene);
-  return (
-    <section className="px-4 py-24">
-      <Reveal className="mx-auto max-w-3xl text-center">
-        <h2 className="text-5xl font-bold tracking-display md:text-6xl">Built for people whose face is their funnel.</h2>
-        <p className="mt-4 text-lg text-muted-foreground">Pick your field and Twinly writes for it. Each field has a page of its own.</p>
-      </Reveal>
-      <div className="mx-auto mt-12 grid max-w-6xl gap-10 lg:grid-cols-[320px_1fr]">
-        <div className="space-y-1">
-          {fields.map((x, i) => (
-            <button key={x.slug} type="button" onClick={() => setIdx(i)} className={`w-full rounded-2xl px-5 py-3 text-left transition-all ${i === idx ? "bg-card shadow-card" : "text-muted-foreground hover:text-foreground"}`}>
-              <div className="font-semibold">{x.name}</div>
-              {i === idx && <div className="mt-2 animate-fade-up"><p className="font-bold text-foreground">{x.headline}</p><p className="mt-1 text-sm text-muted-foreground">{x.body}</p><div className="mt-3 h-1 w-1/2 rounded-full bg-gradient-primary" /></div>}
-            </button>
-          ))}
-        </div>
-        <div key={f.slug} className="grid animate-fade-up items-center gap-8 md:grid-cols-2">
-          <div className="space-y-4">
-            {f.topics.map((t, i) => (
-              <div key={t.title} className={`rounded-2xl p-4 ${i === 0 ? "bg-card shadow-card" : ""}`}>
-                <div className="text-sm font-semibold text-primary">{t.kind}</div>
-                <div className={`mt-1 ${i === 0 ? "font-bold" : "text-muted-foreground"}`}>{t.title}</div>
-              </div>
-            ))}
-            <Link to={f.slug === "real-estate-agents" ? "/real-estate-agents" : ("/for/$field" as never)} params={{ field: f.slug } as never} className="inline-flex items-center gap-1 px-4 text-sm font-semibold text-primary">See the {f.name.toLowerCase()} page <ArrowRight className="h-4 w-4" /></Link>
-          </div>
-          <div className="relative mx-auto h-[440px] w-full max-w-sm">
-            <div className="absolute left-0 top-10 h-[360px] w-44 -rotate-6 overflow-hidden rounded-[2rem] border-[5px] border-ink opacity-90"><img src={sceneById("studio").poster} alt="" loading="lazy" className="h-full w-full object-cover" /></div>
-            <div className="absolute right-0 top-10 h-[360px] w-44 rotate-6 overflow-hidden rounded-[2rem] border-[5px] border-ink opacity-90"><img src={sceneById("living").poster} alt="" loading="lazy" className="h-full w-full object-cover" /></div>
-            <PhoneFrame className="absolute left-1/2 top-0 z-10 h-[420px] w-52 -translate-x-1/2">
-              <TwinVideo scene={s} className="h-full w-full rounded-none" showLabel={false} soundToggle />
-            </PhoneFrame>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
+// Used by the AI clone feature page.
 export function SettingsCarousel() {
   const ref = useRef<HTMLDivElement>(null);
   const scroll = (d: number) => ref.current?.scrollBy({ left: d * 240, behavior: "smooth" });
