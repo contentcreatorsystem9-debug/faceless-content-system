@@ -161,10 +161,17 @@
   }
 }
 
+/* The dots sit on their own fixed layer, so scrolling never repaints the page (background-attachment: fixed did). */
 @utility bg-dots {
-  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
-  background-size: 24px 24px;
-  background-attachment: fixed;
+  &::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
 }
 @utility bg-glow {
   background:

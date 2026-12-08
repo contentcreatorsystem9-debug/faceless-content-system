@@ -23,13 +23,13 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
   const [visible, setVisible] = useState(priority);
   const [muted, setMuted] = useState(true);
   const { paused } = useMotion();
-  const tick = useTicker(900);
+  const tick = useTicker(900, visible && showCaption);
   const word = tick % 2;
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting), { rootMargin: "200px" });
+    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting), { rootMargin: "50px" });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -65,7 +65,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
       )}
       <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-transparent via-transparent to-ink/40" />
       {showLabel && (
-        <span className="absolute left-3 top-3 rounded-full bg-card/90 px-2.5 py-1 text-[11px] font-semibold text-card-foreground backdrop-blur">
+        <span className="absolute left-3 top-3 rounded-full bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-card-foreground">
           {scene.label}
         </span>
       )}
@@ -76,7 +76,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
         </div>
       )}
       {showBadge && (
-        <span className="absolute bottom-3 left-3 rounded-full bg-ink/70 px-2.5 py-1 text-[11px] font-semibold text-primary-foreground backdrop-blur dark:bg-background/70 dark:text-foreground">
+        <span className="absolute bottom-3 left-3 rounded-full bg-ink/80 px-2.5 py-1 text-[11px] font-semibold text-primary-foreground dark:bg-background/80 dark:text-foreground">
           AI twin video
         </span>
       )}
@@ -84,7 +84,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
         <button
           type="button"
           onClick={() => setMuted((m) => !m)}
-          className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-ink/70 px-3 py-1.5 text-xs font-semibold text-primary-foreground backdrop-blur"
+          className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-ink/80 px-3 py-1.5 text-xs font-semibold text-primary-foreground"
         >
           {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
           {muted ? "Sound off" : "Sound on"}

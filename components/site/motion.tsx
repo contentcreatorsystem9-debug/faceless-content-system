@@ -43,14 +43,14 @@ export function Reveal({ children, className = "", delay = 0, as: Tag = "div" }:
   );
 }
 
-/** Returns a counter that ticks every `ms` while motion runs. */
-export function useTicker(ms: number) {
+/** Returns a counter that ticks every `ms` while motion runs (and `enabled`, e.g. only while on screen). */
+export function useTicker(ms: number, enabled = true) {
   const { paused } = useMotion();
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (paused) return;
+    if (paused || !enabled) return;
     const id = setInterval(() => setTick((t) => t + 1), ms);
     return () => clearInterval(id);
-  }, [paused, ms]);
+  }, [paused, ms, enabled]);
   return tick;
 }
