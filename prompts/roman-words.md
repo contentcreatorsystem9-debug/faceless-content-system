@@ -9,5 +9,6 @@ Rules:
 - Never translate: an Urdu word stays that word, only its letters change.
 - English words (even when written in Urdu or Hindi letters) get their normal English spelling: "follow", "video", "business".
 - Names are spelled as names are usually written, with a capital letter.
-- Numbers stay as digits when they were digits.
+- Numbers stay as digits when they were digits. A number SAID in words stays words, one for one: "دو ہزار" is two words, "do" "hazaar", never one "2000".
+- Before answering, count: the n-th word you return is the n-th word you were given.
 - Keep punctuation that is attached to a word. Use "." and "?" instead of "۔" and "؟".
