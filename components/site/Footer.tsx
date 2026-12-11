@@ -9,7 +9,7 @@ export function Footer() {
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-14 md:grid-cols-5">
         <div className="md:col-span-2">
           <Link to="/" className="flex items-center gap-2 text-lg font-bold text-foreground"><LogoMark /> Twinly</Link>
-          <p className="mt-3 max-w-xs text-sm text-muted-foreground">Film once. Show up every week. Your personal brand, run by your AI twin.</p>
+          <p className="mt-3 max-w-xs text-sm text-muted-foreground">Film once. Show up every day. Your personal brand, run by your AI twin.</p>
         </div>
         <div>
           <div className="text-sm font-semibold">Product</div>
@@ -40,7 +40,7 @@ export function Footer() {
   );
 }
 
-export function CTASection({ title = "Film once. Show up every week.", body = "Join the waitlist and hear first when we open.", note }: { title?: string; body?: string; note?: string }) {
+export function CTASection({ title = "Film once. Show up every day.", body = "Join the waitlist and hear first when we open.", note }: { title?: string; body?: string; note?: string }) {
   return (
     <section className="px-4 py-24">
       <div className="relative mx-auto max-w-5xl overflow-hidden rounded-[2.5rem] border bg-card px-6 py-16 text-center shadow-card">

@@ -85,7 +85,7 @@ export const terms: LegalDoc = {
     {
       heading: "What Twinly is",
       paragraphs: [
-        "Twinly helps you show up on social media without filming every week. You give us one recording; we make an AI twin of you, write scripts in your voice, make short videos and check them before you see them.",
+        "Twinly helps you show up on social media without filming every day. You give us one recording; we make an AI twin of you, write scripts in your voice, make short videos and check them before you see them.",
         "Some features, such as publishing to your networks and the weekly review, are not available yet. We say so on the site, and we may change or remove features as we build.",
       ],
     },

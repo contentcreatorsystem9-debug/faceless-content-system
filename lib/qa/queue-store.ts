@@ -1,4 +1,5 @@
 import "server-only";
+import { faceSettingsOf, type FaceSettings } from "@/lib/template-edit";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { HumanReviewRow, HumanReviewStore, ReviewOutcome } from "@/lib/qa/human-review";
@@ -87,6 +88,8 @@ export type QueueItem = {
   voiceUrl?: string | null;
   /** The music in the video now: the track's file name (null = not from the Storage set) and slider percent. */
   music?: { name: string | null; percent: number } | null;
+  /** A template video: where its face sits and the team's nudge (the re-edit box's face section). */
+  face?: FaceSettings | null;
 };
 
 /** How long a queue player link works. */
@@ -161,6 +164,7 @@ export async function listQueue(): Promise<QueueItem[]> {
         playsRaw: !video.final_path && Boolean(video.raw_path),
         scenes: plan ? sceneRows(plan) : null,
         template: manifest.success && manifest.data.template_plan ? true : false,
+        face: manifest.success && manifest.data.template_plan ? faceSettingsOf(manifest.data.template_plan) : null,
         music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,
       };
     }),

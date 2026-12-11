@@ -18,7 +18,7 @@ function EarlyAccess() {
       <WhoIsItFor />
       <TrustAndSafety />
       <div id="faq" className="scroll-mt-24"><FAQ title="Questions? Answers." items={WAITLIST_FAQ} /></div>
-      <JoinBand title="Record one short clip. Get videos of yourself every week." />
+      <JoinBand title="Record one short clip. Get videos of yourself every day." />
     </>
   );
 }

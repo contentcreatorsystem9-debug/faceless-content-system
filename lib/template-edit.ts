@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TimedWord } from "@/lib/broll";
 import { normalizeToken } from "@/lib/captions";
 import type { Beat } from "@/lib/style-kits";
-import { ICON_NAMES, TEMPLATE_IDS, type IconName, type TemplatePart } from "@/lib/templates";
+import { FACE_ADJUST, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
 //
@@ -49,13 +49,51 @@ export const templatePartSchema = z.object({
 export type TemplatePartDraft = z.infer<typeof templatePartSchema>;
 
 /** What the editor draws: the template and each part with its chosen clip or photo (null = a design). */
+export const faceFitSchema = z.object({
+  x: z.number().min(0).max(TEMPLATE_W),
+  y: z.number().min(0).max(TEMPLATE_H),
+  size: z.number().min(20).max(TEMPLATE_H),
+});
+export const faceAdjustSchema = z.object({
+  x: z.number().int().min(-FACE_ADJUST.max).max(FACE_ADJUST.max),
+  y: z.number().int().min(-FACE_ADJUST.max).max(FACE_ADJUST.max),
+  zoom: z.number().min(FACE_ADJUST.zoom_min).max(FACE_ADJUST.zoom_max),
+});
+
 export const templatePlanSchema = z.object({
   template: z.enum(TEMPLATE_IDS),
   parts: z.array(templatePartSchema.extend({ media: stockCardSchema.nullable() })).min(1).max(40),
   /** When the word "follow" is said (the Follow button is pressed then). */
   follow_at_s: z.number().min(0).optional(),
+  /** Where the face is on the face picture (lib/face-find.ts); null = looked, none found. Kept for re-edits. */
+  face_fit: faceFitSchema.nullable().optional(),
+  /** The team's nudge from the re-edit box (owner, 11 Dec 2026). */
+  face_adjust: faceAdjustSchema.nullable().optional(),
+  /** "No circle in this video": the template's other split shapes only. */
+  no_circle: z.boolean().optional(),
 });
 export type TemplatePlan = z.infer<typeof templatePlanSchema>;
+
+/** What the re-edit box shows about the face of a template video (QA queue, Upload & Edit). */
+/** `measured` = the face finder has looked (videos drawn before 11 Dec 2026 have not: it looks on their next redraw). */
+export type FaceSettings = {
+  template: TemplatePlan["template"];
+  measured: boolean;
+  fit: FaceFit | null;
+  adjust: FaceAdjust | null;
+  noCircle: boolean;
+};
+
+/** The face settings saved in a template plan. Pure. */
+export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
+  return {
+    template: plan.template,
+    measured: plan.face_fit !== undefined,
+    fit: plan.face_fit ?? null,
+    adjust: plan.face_adjust ?? null,
+    noCircle: plan.no_circle ?? false,
+  };
+}
 
 /** Words that point to each icon (English and Roman Urdu / Hindi). The first match wins. */
 const ICON_WORDS: [IconName, string[]][] = [

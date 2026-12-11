@@ -4,6 +4,7 @@ import { Check, Play } from "lucide-react";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/plain-error";
+import { useWarmTemplatePreviews } from "@/hooks/use-warm-template-previews";
 import { TEMPLATE_ABOUT, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
 // The 9 video looks as cards (client → Your brand, admin → client page). Tap a card to see it
@@ -27,6 +28,7 @@ export function TemplatePicker({
   buttonLabel?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, idle);
+  useWarmTemplatePreviews();
   const [pick, setPick] = useState<TemplateId | "none" | null>(saved ?? (allowNone ? "none" : null));
   const changed = pick !== (saved ?? (allowNone ? "none" : null));
 

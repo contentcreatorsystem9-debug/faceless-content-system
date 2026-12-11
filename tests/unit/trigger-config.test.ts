@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import config from "@/trigger.config";
 
@@ -48,7 +48,18 @@ describe("trigger.config.ts", () => {
   });
 
   it("Remotion: its packages and React stay external (native binaries, own bundler)", () => {
-    expect(config.build?.external).toEqual(["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"]);
+    expect(config.build?.external).toEqual(expect.arrayContaining(["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"]));
+  });
+
+  it("the face finder (11 Dec 2026): installed by name at the same versions, kept external, its model shipped", () => {
+    const source = readFileSync(path.join(process.cwd(), "trigger.config.ts"), "utf8");
+    const pkg = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+    for (const name of ["@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm"]) {
+      expect(source).toContain(`"${name}@${String(pkg.dependencies[name]).replace(/^\^/, "")}"`);
+      expect(config.build?.external).toContain(name);
+    }
+    expect(source).toContain(`"./assets/models/**"`);
+    expect(existsSync(path.join(process.cwd(), "assets/models/face/tiny_face_detector_model.bin"))).toBe(true);
   });
 
   it("Remotion: the packages only its own process loads are installed by name", () => {

@@ -1,6 +1,6 @@
 // QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
 import { describe, expect, it, vi } from "vitest";
-import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY } from "@/lib/qa/revision";
 import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
 import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
 import { humanReviewReasons } from "@/lib/qa/visual-checks";
@@ -214,5 +214,31 @@ describe("template videos (7 Dec 2026): only the music changes here", () => {
       startRevision({ videoId, changes: [{ scene: 1, action: "speaker_only" }] as never, comment: "", summary: "", admin: "a@b.c" }, { store: store(templated()), start: vi.fn() }),
     ).rejects.toThrow(TEMPLATE_MUSIC_ONLY);
     await expect(proposeRevision({ videoId, comment: "", picked: [], music: "x.mp3" }, { store: store(context("team_review", { ...manifest, scene_plan: null })), run: vi.fn() })).rejects.toThrow(NO_PLAN);
+  });
+
+  it("re-draws the picture with the team's face nudge and no circle, same clips, no AI (11 Dec 2026)", async () => {
+    const start = vi.fn(async () => {});
+    const face = { adjust: { x: 40, y: -80, zoom: 1.2 }, noCircle: true };
+    await startRevision({ videoId, changes: [], comment: "", summary: "Face position", admin: "a@b.c", face }, { store: store(templated()), start });
+    const job = (start.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(job).toMatchObject({ templatePlan: { template: "clean_minimal", face_adjust: face.adjust, no_circle: true }, musicName: "a.mp3" });
+    // The picture changes, so never the sound-only remix.
+    expect(job.audioOnly).toBeUndefined();
+    await expect(
+      startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", face }, { store: store(context("team_review", { ...manifest })), start: vi.fn() }),
+    ).rejects.toThrow(FACE_TEMPLATE_ONLY);
+  });
+
+  it("reads the face section of the form (nothing moved = no nudge saved)", () => {
+    const form = (fields: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ video_id: videoId, changes: "[]", ...fields })) f.set(k, v);
+      return f;
+    };
+    expect(startFromForm(form({ face_change: "1", face_x: "40", face_y: "0", face_zoom: "1.3", no_circle: "0" }))?.face).toEqual({ adjust: { x: 40, y: 0, zoom: 1.3 }, noCircle: false });
+    expect(startFromForm(form({ face_change: "1", face_x: "0", face_y: "0", face_zoom: "1", no_circle: "1" }))?.face).toEqual({ adjust: null, noCircle: true });
+    // Out of range or no face section: nothing to do.
+    expect(startFromForm(form({ face_change: "1", face_x: "5000", face_y: "0", face_zoom: "1" }))).toBeNull();
+    expect(startFromForm(form({}))).toBeNull();
   });
 });

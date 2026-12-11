@@ -1,4 +1,5 @@
 import type { RunTask } from "@/lib/qa/script-pipeline";
+import type { FaceChange } from "@/lib/qa/revision-form";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { editJobFor } from "@/lib/qa/edit-job";
 import type { GateContext, PipelineStore } from "@/lib/qa/pipeline-types";
@@ -91,24 +92,50 @@ export async function proposeRevision(
   return { changes, summary: read.summary, cannot, ...(input.music ? { music: input.music } : {}), ...(input.volume ? { volume: input.volume } : {}) };
 }
 
+export const FACE_TEMPLATE_ONLY = "The face position can be changed only on a template video.";
+
 /** Starts the re-edit. `start` triggers the edit task; if that fails the video goes back to the queue. */
 export async function startRevision(
-  input: { videoId: string; changes: SceneChange[]; comment: string; summary: string; admin: string; music?: string; volume?: number },
-  deps: { store: RevisionStore; start: (job: EditJob, key: string) => Promise<void>; now?: () => Date },
+  input: {
+    videoId: string;
+    changes: SceneChange[];
+    comment: string;
+    summary: string;
+    admin: string;
+    music?: string;
+    volume?: number;
+    face?: FaceChange;
+  },
+  deps: {
+    store: RevisionStore;
+    start: (job: EditJob, key: string) => Promise<void>;
+    now?: () => Date;
+  },
 ): Promise<{ revision: number }> {
-  if (input.changes.length === 0 && !input.music && !input.volume) throw new PlainError("There is nothing to change.");
+  if (input.changes.length === 0 && !input.music && !input.volume && !input.face) throw new PlainError("There is nothing to change.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
   if (!plan && input.changes.length > 0) throw new PlainError(TEMPLATE_MUSIC_ONLY);
   // A template video keeps its template plan (editJobFor); only the music changes.
   const changed = plan ? applyChanges(plan, input.changes) : { plan: null, avoid: [] as string[] };
   const revision = (manifest.revision ?? 0) + 1;
   const base = editJobFor(ctx);
+  // The face section (owner, 11 Dec 2026): only a template video has face shapes to place.
+  if (input.face && !base.templatePlan) throw new PlainError(FACE_TEMPLATE_ONLY);
+  const templatePlan =
+    input.face && base.templatePlan
+      ? {
+          ...base.templatePlan,
+          face_adjust: input.face.adjust,
+          no_circle: input.face.noCircle,
+        }
+      : base.templatePlan;
   const job: EditJob = {
     ...base,
     sceneRenderer: "remotion",
     ...(input.music ? { musicName: input.music } : {}),
     ...(input.volume ? { musicGainDb: gainForPercent(input.volume) } : {}),
     ...(changed.plan ? { savedPlan: changed.plan } : {}),
+    ...(templatePlan ? { templatePlan } : {}),
     revision,
     revisions: [
       ...(manifest.revisions ?? []),
@@ -116,7 +143,7 @@ export async function startRevision(
     ].slice(-10),
     avoidBrollClips: [...new Set([...(base.avoidBrollClips ?? []), ...changed.avoid])].slice(-20),
     // Only the music or its volume: keep the picture, mix the sound again (about a minute).
-    ...(input.changes.length === 0 && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
+    ...(input.changes.length === 0 && !input.face && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
   };
 
   // Only one click wins: the video leaves the queue before the task is started.

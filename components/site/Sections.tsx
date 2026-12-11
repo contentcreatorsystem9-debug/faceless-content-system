@@ -23,7 +23,7 @@ export function Hero() {
           Camera shy? No time to record? No studio?<br />Get your videos every day anyway.
         </h1>
         <p className="mx-auto mt-6 max-w-2xl animate-fade-up text-lg text-muted-foreground [animation-delay:120ms] md:text-xl">
-          Record one short clip, just once. We make an AI twin of you that looks and sounds like you. It makes your videos every day, in your own voice. You watch and approve every video before it goes out.
+          Record one short clip, just once. We make an AI twin of you that looks and sounds like you. It makes your videos every day, in your own voice, and we do all the editing for you. You watch and approve every video before it goes out.
         </p>
         <div className="mt-8 flex animate-fade-up flex-col items-center gap-3 [animation-delay:240ms]">
           <Link to="/early-access" className="group inline-flex items-center gap-2 rounded-full bg-gradient-primary px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5">
@@ -164,7 +164,7 @@ export function HowItWorks() {
   const steps = [
     { t: "Record a short sample, once", b: "Use your phone or laptop and talk for about a minute. That's all the filming we need." },
     { t: "We make your AI twin", b: "From your clip, we create an AI twin that looks and sounds like you. It is made only with your permission." },
-    { t: "We write and make your videos", b: "We learn how you talk and what you know. Then we plan your topics, write your scripts, and your AI twin records them. We add captions, extra visuals and music." },
+    { t: "We write, make and edit your videos", b: "We learn how you talk and what you know. Then we plan your topics, write your scripts, and your AI twin records them. We do all the editing too: captions, extra visuals and music." },
     { t: "You approve and post", b: "You watch every video. Approve it, or ask for a change. Then post it on your social media." },
   ];
   return (
@@ -188,7 +188,7 @@ export function WhatYouGet() {
     ["Your own AI twin.", "It looks and sounds like you, made from your one short clip."],
     ["Scripts in your voice.", "Written from your knowledge, your topics and the way you talk."],
     ["A content plan.", "Your next weeks of video topics are planned for you."],
-    ["Finished short videos.", "With captions, extra visuals and music, ready to post."],
+    ["Fully edited videos.", "We do all the editing: captions, extra visuals and music, ready to post."],
     ["A caption for each platform.", "For LinkedIn, Instagram, Facebook, X, TikTok and YouTube Shorts."],
     ["Quality checks.", "Every video is checked by our system and by a person before you see it."],
     ["Full control.", "Nothing is posted without your approval."],

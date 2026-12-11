@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 import { bundleRemotion } from "@/lib/remotion-bundle";
+import { EDIT } from "@/lib/qa/config";
 import { buildSfxArgs, type SfxCue } from "@/lib/sfx";
 import { planTemplateScenes, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId, type TemplatePart } from "@/lib/templates";
 import type { TemplateReelProps, TemplateWord } from "@/remotion/templates/TemplateReel";
@@ -19,6 +20,9 @@ const OUT = process.env.TEMPLATE_OUT_DIR || path.resolve(ROOT, "..", "logs", "te
 const MEDIA = process.env.TEMPLATE_MEDIA_DIR || path.join(OUT, "media");
 const RAW = process.env.TEMPLATE_FACE || path.resolve(ROOT, "..", "logs", "demo-reel", "raw.mp4");
 const DURATION_S = 15;
+/** The closing brand card after the words (EDIT.end_card_s; the speaker is still on the first frame, before he speaks). */
+const CARD_S = EDIT.end_card_s;
+const TOTAL_S = DURATION_S + CARD_S;
 
 /** Sir's opening, in Roman Urdu, timed from the speech-to-text of raw.mp4. */
 const WORDS: TemplateWord[] = (
@@ -92,7 +96,8 @@ test("9 template previews", async () => {
       const tpl = VIDEO_TEMPLATES[id];
       const props: TemplateReelProps = {
         template: id,
-        duration_s: DURATION_S,
+        duration_s: TOTAL_S,
+        end_card: { start_s: DURATION_S, still_s: 0 },
         face: { src: "media/face.mp4", duration_s: 16 },
         media,
         words: WORDS,
@@ -124,15 +129,15 @@ test("9 template previews", async () => {
 
       // Voice (first 15 s, faded at the end) + sound effects.
       const sfx = path.join(work, `${id}-sfx.wav`);
-      execFileSync("ffmpeg", buildSfxArgs({ cues: cuesFor(id, props), durationS: DURATION_S, output: sfx }));
+      execFileSync("ffmpeg", buildSfxArgs({ cues: cuesFor(id, props), durationS: TOTAL_S, output: sfx }));
       const out = path.join(OUT, `${String(n).padStart(2, "0")}-${id}.mp4`);
       ffmpeg([
         "-i", silent, "-i", RAW, "-i", sfx,
-        "-filter_complex", `[1:a]atrim=0:${DURATION_S},asetpts=N/SR/TB,afade=t=out:st=${DURATION_S - 0.45}:d=0.45,aformat=sample_rates=48000:channel_layouts=stereo[v];[2:a]volume=0.8[s];[v][s]amix=inputs=2:duration=first:normalize=0[a]`,
-        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", String(DURATION_S), out,
+        "-filter_complex", `[1:a]atrim=0:${DURATION_S},asetpts=N/SR/TB,afade=t=out:st=${DURATION_S - 0.45}:d=0.45,apad=pad_dur=${CARD_S},aformat=sample_rates=48000:channel_layouts=stereo[v];[2:a]volume=0.8[s];[v][s]amix=inputs=2:duration=first:normalize=0[a]`,
+        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", String(TOTAL_S), out,
       ]);
       // Contact sheet: one picture per scene.
-      const times = props.scenes.map((s) => Math.min(DURATION_S - 0.2, s.start_s + (s.end_s - s.start_s) * 0.7));
+      const times = [...props.scenes.map((s) => Math.min(DURATION_S - 0.2, s.start_s + (s.end_s - s.start_s) * 0.7)), TOTAL_S - 0.2];
       const sheet = path.join(OUT, `${String(n).padStart(2, "0")}-${id}-sheet.jpg`);
       ffmpeg([
         ...times.flatMap((t) => ["-ss", t.toFixed(2), "-i", out]),
@@ -145,5 +150,5 @@ test("9 template previews", async () => {
     await rm(serveUrl, { recursive: true, force: true }).catch(() => undefined);
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
-  await writeFile(path.join(OUT, "README.txt"), "9 template previews (15 s). Voice and face: Sir's demo clip. B-roll: Pexels / Pixabay (credits in media/credits.json).\n");
+  await writeFile(path.join(OUT, "README.txt"), "9 template previews (15 s + the 2 s end card). Voice and face: Sir's demo clip. B-roll: Pexels / Pixabay (credits in media/credits.json).\n");
 }, 60 * 60_000);

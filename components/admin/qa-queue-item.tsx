@@ -128,6 +128,7 @@ export function QueueItemView({
             voiceUrl={item.voiceUrl}
             initialComment={clientWords(item.clientChanges)}
             musicOnly={!item.scenes}
+            face={item.face ?? null}
           />
         ) : null}
 

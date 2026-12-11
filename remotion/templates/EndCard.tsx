@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { AbsoluteFill, Freeze, interpolate, OffthreadVideo, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { headTransform, TEMPLATE_FPS as FPS, TEMPLATE_H as H, TEMPLATE_W as W, type FontName, type TemplateId, type VideoTemplate } from "../../lib/templates";
+import { headTransform, type FacePlacement, TEMPLATE_FPS as FPS, TEMPLATE_H as H, TEMPLATE_W as W, type FontName, type TemplateId, type VideoTemplate } from "../../lib/templates";
 
 // The closing brand card of a template video (owner, 11 Dec 2026): after the last word the speaker's
 // STILL picture (a moment where they are not talking, lib/templates.ts stillMomentS) fills the screen,
@@ -14,6 +14,8 @@ export type EndCardProps = {
   face: { src: string; duration_s: number } | null;
   /** The moment of the face video to show (seconds). */
   stillS: number;
+  /** Where the face really is (lib/face-find.ts) + the team's nudge. */
+  place?: FacePlacement;
   name: string;
   role: string;
   handle: string;
@@ -188,7 +190,7 @@ function FollowPill({ look, tpl, frame }: { look: Look; tpl: VideoTemplate; fram
   );
 }
 
-export function EndCard({ tpl, face, stillS, name, role, handle }: EndCardProps) {
+export function EndCard({ tpl, face, place, stillS, name, role, handle }: EndCardProps) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const look = LOOKS[tpl.id];
@@ -199,7 +201,8 @@ export function EndCard({ tpl, face, stillS, name, role, handle }: EndCardProps)
   const tint = look.light ? `rgba(${hexRgb(c.bg)},${0.8 * settle})` : `rgba(0,0,0,${0.55 * settle})`;
   const glow = look.light ? null : `radial-gradient(circle at ${CX}px ${CY}px, ${c.accent}${alpha(0.28 * settle)} 0px, transparent 520px)`;
   const pop = spring({ frame: frame - 5, fps, config: { damping: 13, stiffness: 150 } });
-  const head = headTransform({ x: R, y: R + FACE_DROP, scale: FACE_SCALE });
+  // The measured face (and the team's nudge) fills the circle like the designed one.
+  const head = headTransform({ x: R, y: R + FACE_DROP, scale: FACE_SCALE }, place, { x0: 0, y0: 0, x1: 2 * R, y1: 2 * R });
   const rise = (start: number) => {
     const t = easeOut(clamp01(frame, start, start + 10));
     return { opacity: t, transform: `translateY(${(1 - t) * 40}px)` };

@@ -16,6 +16,35 @@ export const TEMPLATE_FPS = 30;
 /** Where the speaker's head is on the full 1080x1920 face picture (HeyGen twins sit like this). */
 export const HEAD = { x: 540, y: 720 } as const;
 
+/**
+ * Where a face really is on the 1080x1920 face picture (the video covering the screen): its centre
+ * and its height in pixels, measured on a few frames by lib/face-find.ts (owner, 11 Dec 2026: "the
+ * circle is small and the face does not come in whole").
+ */
+export type FaceFit = { x: number; y: number; size: number };
+/** The team's own nudge from the re-edit box: face moved by x / y pixels (right / down) and zoomed. */
+export type FaceAdjust = { x: number; y: number; zoom: number };
+export type FacePlacement = {
+  fit?: FaceFit | null;
+  adjust?: FaceAdjust | null;
+};
+
+/**
+ * The face the templates were designed on: Sir's demo, measured with lib/face-find.ts on 7 frames
+ * (11 Dec 2026, median). A video whose face sits like this looks exactly as before.
+ */
+export const FACE_REF: FaceFit = { x: 527, y: 750, size: 356 };
+/** How far a measured face may change the picture's size (a wrong reading cannot blow it up). */
+const FIT_ZOOM = { min: 0.5, max: 2.5 } as const;
+/** The re-edit box's limits (lib/template-edit.ts faceAdjustSchema uses the same numbers). */
+export const FACE_ADJUST = {
+  step: 40,
+  max: 400,
+  zoom_step: 0.1,
+  zoom_min: 0.6,
+  zoom_max: 1.8,
+} as const;
+
 // No "side by side" (picture left, face right): the owner does not want that split (6 Dec 2026).
 export const SPLIT_SHAPES = [
   "diagonal", // corner to corner: a steep slanted line, picture above, face below
@@ -285,15 +314,17 @@ export type TemplateScene = {
  * becomes a split, the shapes taking turns in the template's order (never the same shape twice
  * running). A part with no clip stays on the face. Pure.
  */
-export function planTemplateScenes(template: VideoTemplate, parts: TemplatePart[]): TemplateScene[] {
+export function planTemplateScenes(template: VideoTemplate, parts: TemplatePart[], options: { noCircle?: boolean } = {}): TemplateScene[] {
   let turn = 0;
   let last: SplitShape | null = null;
+  // "No circle in this video" (re-edit box): the template's other shapes take turns.
+  const shapes = options.noCircle ? template.splits.filter((x) => x !== "corner_circle") : template.splits;
   return parts.map((part) => {
     const base = { start_s: part.start_s, end_s: part.end_s, icon: part.icon, keyword: part.keyword, giant: part.giant };
     const clips = part.broll ?? {};
     if (part.role !== "point" || !(clips.wide || clips.tall || clips.extra)) return { kind: "face", ...base };
-    let shape = template.splits[turn % template.splits.length]!;
-    if (shape === last) shape = template.splits[++turn % template.splits.length]!;
+    let shape = shapes[turn % shapes.length]!;
+    if (shape === last) shape = shapes[++turn % shapes.length]!;
     turn++;
     last = shape;
     const geometry = SPLIT_GEOMETRY[shape];
@@ -327,8 +358,62 @@ export function stillMomentS(silences: readonly { start_s: number; end_s: number
   return Math.round(Math.min(last, best.from + 0.4 * (best.to - best.from)) * 1000) / 1000;
 }
 
-export function headTransform(head: { x: number; y: number; scale: number }): { left: number; top: number; scale: number } {
-  return { left: head.x - HEAD.x * head.scale, top: head.y - HEAD.y * head.scale, scale: head.scale };
+export function headTransform(
+  head: { x: number; y: number; scale: number },
+  face?: FacePlacement | null,
+  /** The box the picture must fill (the region's outline); default: the screen for a screen-size region. */
+  cover?: Box | null,
+): { left: number; top: number; scale: number } {
+  const fit = face?.fit ?? null;
+  const adjust = face?.adjust ?? null;
+  if (!fit && !adjust) return { left: head.x - HEAD.x * head.scale, top: head.y - HEAD.y * head.scale, scale: head.scale };
+  // The measured face takes the place of the designed one (Sir's): its centre lands where his
+  // centre lands in the design, at his size; then the team's nudge (screen pixels, zoom).
+  const f = fit ?? FACE_REF;
+  const fitZoom = fit ? Math.min(FIT_ZOOM.max, Math.max(FIT_ZOOM.min, FACE_REF.size / Math.max(1, fit.size))) : 1;
+  // The picture always fills its region: never smaller than the region, never moved so far that
+  // an edge of the picture shows inside it (a close-up face is made smaller only that far).
+  const box = cover ?? (head.scale >= 1 ? { x0: 0, y0: 0, x1: TEMPLATE_W, y1: TEMPLATE_H } : null);
+  const wanted = head.scale * fitZoom * (adjust?.zoom ?? 1);
+  const scale = box ? Math.max(wanted, (box.x1 - box.x0) / TEMPLATE_W, (box.y1 - box.y0) / TEMPLATE_H) : wanted;
+  const landX = head.x + (FACE_REF.x - HEAD.x) * head.scale;
+  const landY = head.y + (FACE_REF.y - HEAD.y) * head.scale;
+  let left = landX - f.x * scale + (adjust?.x ?? 0);
+  let top = landY - f.y * scale + (adjust?.y ?? 0);
+  if (box) {
+    left = Math.min(box.x0, Math.max(box.x1 - TEMPLATE_W * scale, left));
+    top = Math.min(box.y0, Math.max(box.y1 - TEMPLATE_H * scale, top));
+  }
+  return { left, top, scale };
+}
+
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+
+/** The bounding box of a region's outline (CSS polygon / inset / circle / none). Pure. */
+export function clipBox(clip: string): Box {
+  if (clip === "none") return { x0: 0, y0: 0, x1: TEMPLATE_W, y1: TEMPLATE_H };
+  const nums = [...clip.matchAll(/-?\d+(\.\d+)?/g)].map((m) => Number(m[0]));
+  if (clip.startsWith("polygon")) {
+    const xs = nums.filter((_, i) => i % 2 === 0);
+    const ys = nums.filter((_, i) => i % 2 === 1);
+    return {
+      x0: Math.max(0, Math.min(...xs)),
+      y0: Math.max(0, Math.min(...ys)),
+      x1: Math.min(TEMPLATE_W, Math.max(...xs)),
+      y1: Math.min(TEMPLATE_H, Math.max(...ys)),
+    };
+  }
+  if (clip.startsWith("inset")) {
+    const [top = 0, right = 0, bottom = 0, left = 0] = nums;
+    return {
+      x0: left,
+      y0: top,
+      x1: TEMPLATE_W - right,
+      y1: TEMPLATE_H - bottom,
+    };
+  }
+  const [r = 0, cx = 0, cy = 0] = nums;
+  return { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r };
 }
 
 /** One plain English line per template for the picker (client + admin). */

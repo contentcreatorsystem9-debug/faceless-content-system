@@ -1,4 +1,5 @@
 import { AbortTaskRunError, logger, schemaTask } from "@trigger.dev/sdk";
+import { findFace } from "../lib/face-find";
 import { editJobSchema, runEditJob, runFfmpeg } from "../lib/edit-flow";
 import { createEditFiles, createEditProgressWriter, createEditStore } from "../lib/edit-store";
 import { runClaudeTask } from "../lib/claude";
@@ -76,6 +77,8 @@ export const editVideoTask = schemaTask({
         // p4-b1: the claim token. A retry of this run keeps the same run id, so it may re-claim;
         // any other run is refused while this claim is fresh.
         runToken: ctx.run.id,
+        // Where the face is, for the template's face shapes (free, on this machine).
+        findFace: (file, seconds, workDir) => findFace(file, seconds, { ffmpeg: runFfmpeg, workDir }),
         // Percent for the admin pages. rawPath is raw/<brand>/<video>.mp4.
         progress: createEditProgressWriter(payload.rawPath.split("/")[1]!, payload.videoId),
         // Chooses the scenes and stock footage from the final script (lib/scene-director.ts).

@@ -18,7 +18,7 @@ function Index() {
       <HomeFAQ />
       <CTASection
         title="Stop letting camera shyness, a busy schedule, or no studio stop you."
-        body="Record one short clip. Get videos of yourself every week."
+        body="Record one short clip. Get videos of yourself every day."
         note="Join the waitlist and hear first when we open."
       />
     </>

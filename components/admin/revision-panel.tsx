@@ -2,6 +2,7 @@
 
 import { Check, Play } from "lucide-react";
 import { useActionState, useState } from "react";
+import { FacePosition } from "@/components/admin/face-position";
 import { MusicPicker, type Track } from "@/components/admin/music-picker";
 import { announce } from "@/components/progress/announcer";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { percentForGain } from "@/lib/music-levels";
 import type { QueueItem } from "@/lib/qa/queue-store";
 import { IDLE_REVISION, type RevisionState } from "@/lib/qa/revision-form";
 import type { SceneRow } from "@/lib/qa/revision";
+import type { FaceSettings } from "@/lib/template-edit";
 import { ACTION_LABELS, CHANGE_ACTIONS, type ChangeAction } from "@/lib/scene-revision";
 
 // QA queue → "Change and re-edit": the scene list (jump to each one in the player), a choice per
@@ -43,6 +45,7 @@ export function RevisionPanel({
   uploaded = false,
   initialComment = "",
   musicOnly = false,
+  face = null,
 }: {
   videoId: string;
   scenes: SceneRow[];
@@ -59,6 +62,8 @@ export function RevisionPanel({
   initialComment?: string;
   /** A template video: only the music box (its clips change through Pick new B-roll). */
   musicOnly?: boolean;
+  /** A template video: where its face sits, for the "Face in the picture" section. */
+  face?: FaceSettings | null;
 }) {
   const [previewState, previewAction, reading] = useActionState(preview, IDLE_REVISION);
   const [startState, startAction, starting] = useActionState(start, IDLE_REVISION);
@@ -85,7 +90,7 @@ export function RevisionPanel({
         <h3 className="text-sm font-medium">Change and re-edit</h3>
         <p className="text-muted-foreground text-xs">
           {musicOnly
-            ? "This video is on a template: change its clips with “Pick new B-roll” above. Here you can change the music. No HeyGen cost."
+            ? "This video is on a template: change its clips with “Pick new B-roll” above. Here you can change the face position and the music. No HeyGen cost."
             : uploaded
               ? "Only the scenes you name change."
               : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}
@@ -123,6 +128,7 @@ export function RevisionPanel({
           )}
         </form>
       ) : null}
+      {face ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
       {musicOnly ? null : (
       <form action={previewAction} className="space-y-3" aria-busy={reading}>
         <input type="hidden" name="video_id" value={videoId} />

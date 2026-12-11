@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RETENTION, UPLOAD_EDIT } from "@/lib/qa/config";
 import { transcriptSchema } from "@/lib/stt";
+import { TEMPLATE_IDS } from "@/lib/templates";
 
 // Upload & Edit (owner, 3 Dec 2026): the team uploads a recording of a person talking and downloads
 // it edited. It is the team's own tool: no client, no plan slot, no QA gates, no database rows. One
@@ -32,6 +33,11 @@ export const uploadMetaSchema = z.object({
   /** The edit run that holds this upload, and since when. */
   run: z.string().nullable().default(null),
   claimed_at: z.string().nullable().default(null),
+  /** The look the team chose (owner, 11 Dec 2026): one of the 9 templates, or null = the old style. */
+  template: z.enum(TEMPLATE_IDS).nullable().default(null),
+  /** Name and role on a template's name tag and end card (both optional). */
+  person_name: z.string().trim().max(80).nullable().default(null),
+  person_role: z.string().trim().max(60).nullable().default(null),
 });
 
 export type UploadMeta = z.infer<typeof uploadMetaSchema>;

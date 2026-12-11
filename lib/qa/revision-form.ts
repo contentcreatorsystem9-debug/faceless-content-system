@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { parsePercent } from "@/lib/music-levels";
+import { faceAdjustSchema } from "@/lib/template-edit";
+import type { FaceAdjust } from "@/lib/templates";
 import type { Proposal } from "@/lib/qa/revision";
 import { CHANGE_ACTIONS, sceneChangeSchema, type SceneChange } from "@/lib/scene-revision";
 
@@ -53,10 +55,34 @@ export function previewFromForm(form: FormData): { videoId: string; comment: str
   };
 }
 
-/** "Re-edit now" (the confirmed change list) and "Apply to video" (music only, an empty list). */
-export function startFromForm(
-  form: FormData,
-): { videoId: string; comment: string; summary: string; changes: SceneChange[]; music?: string; volume?: number } | null {
+/** The face section of the re-edit box (template videos): the nudge and "no circle". */
+export type FaceChange = { adjust: FaceAdjust | null; noCircle: boolean };
+
+function faceOf(form: FormData): FaceChange | undefined {
+  if (form.get("face_change") !== "1") return undefined;
+  const adjust = faceAdjustSchema.safeParse({
+    x: Number(form.get("face_x")),
+    y: Number(form.get("face_y")),
+    zoom: Number(form.get("face_zoom")),
+  });
+  if (!adjust.success) return undefined;
+  const plain = adjust.data.x === 0 && adjust.data.y === 0 && adjust.data.zoom === 1;
+  return {
+    adjust: plain ? null : adjust.data,
+    noCircle: form.get("no_circle") === "1",
+  };
+}
+
+/** "Re-edit now" (the confirmed change list), "Apply to video" (music only) and the face section. */
+export function startFromForm(form: FormData): {
+  videoId: string;
+  comment: string;
+  summary: string;
+  changes: SceneChange[];
+  music?: string;
+  volume?: number;
+  face?: FaceChange;
+} | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   let raw: unknown;
   try {
@@ -67,7 +93,8 @@ export function startFromForm(
   const changes = z.array(sceneChangeSchema).max(120).safeParse(raw);
   const music = musicOf(form);
   const volume = volumeOf(form);
-  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume)) return null;
+  const face = faceOf(form);
+  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face)) return null;
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? ""),
@@ -75,5 +102,6 @@ export function startFromForm(
     changes: changes.data,
     ...(music ? { music } : {}),
     ...(volume ? { volume } : {}),
+    ...(face ? { face } : {}),
   };
 }

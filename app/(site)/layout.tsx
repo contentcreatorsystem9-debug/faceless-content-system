@@ -11,16 +11,16 @@ import { siteName, siteUrl } from "@/lib/site/page-meta";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-jakarta", display: "swap" });
 const archivo = Archivo_Black({ subsets: ["latin"], weight: "400", variable: "--font-archivo", display: "swap" });
 
-const description = "Camera shy, no time to record, or no studio? Record one short clip once. Your AI twin makes videos of you every week, and you approve every one.";
+const description = "Camera shy, no time to record, or no studio? Record one short clip once. Your AI twin makes videos of you every day, and you approve every one.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: { default: "Twinly — Film once. Show up every week.", template: `%s — ${siteName}` },
+  title: { default: "Twinly — Film once. Show up every day.", template: `%s — ${siteName}` },
   description,
   applicationName: siteName,
   icons: { icon: "/favicon.svg" },
-  openGraph: { type: "website", siteName, title: "Twinly — Film once. Show up every week.", description, url: "/" },
-  twitter: { card: "summary_large_image", title: "Twinly — Film once. Show up every week.", description },
+  openGraph: { type: "website", siteName, title: "Twinly — Film once. Show up every day.", description, url: "/" },
+  twitter: { card: "summary_large_image", title: "Twinly — Film once. Show up every day.", description },
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff" };

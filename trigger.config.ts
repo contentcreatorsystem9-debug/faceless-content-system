@@ -39,14 +39,39 @@ export default defineConfig({
     extensions: [
       ffmpeg(),
       additionalFiles({
-        files: ["./assets/fonts/**", "./remotion/**", "./lib/graphics-layer.ts", "./lib/captions.ts", "./lib/plain-error.ts", "./lib/style-kits.ts", "./lib/templates.ts", "./lib/qa/script-letters.ts", "./tsconfig.json"],
+        files: [
+          "./assets/fonts/**",
+          "./assets/models/**",
+          "./remotion/**",
+          "./lib/graphics-layer.ts",
+          "./lib/captions.ts",
+          "./lib/plain-error.ts",
+          "./lib/style-kits.ts",
+          "./lib/templates.ts",
+          "./lib/qa/script-letters.ts",
+          "./tsconfig.json",
+        ],
       }),
       // Installed by name: the Remotion bundle runs in its own process from a text script
       // (lib/remotion-bundle.ts), so the build cannot see that these are needed.
-      additionalPackages({ packages: ["@remotion/bundler@4.0.544", "remotion@4.0.544", "react@19.3.0", "react-dom@19.3.0", "zod@4.6.7"] }),
+      // The face finder (lib/face-find.ts, 11 Dec 2026) is plain JavaScript (TensorFlow.js on the
+      // CPU); installed, not bundled, so its own files stay where it looks for them. Its model is in
+      // assets/models/face (additionalFiles above).
+      additionalPackages({
+        packages: [
+          "@remotion/bundler@4.0.544",
+          "remotion@4.0.544",
+          "react@19.3.0",
+          "react-dom@19.3.0",
+          "zod@4.6.7",
+          "@vladmandic/face-api@1.7.15",
+          "@tensorflow/tfjs@4.22.0",
+          "@tensorflow/tfjs-backend-wasm@4.22.0",
+        ],
+      }),
       puppeteer(),
     ],
-    external: ["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom"],
+    external: ["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom", "@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm"],
     // Our lib/ files start with `import "server-only"`, which throws unless the
     // "react-server" condition is on (server-only/package.json maps it to an
     // empty file). BuildConfig.conditions: "Add custom conditions to the esbuild

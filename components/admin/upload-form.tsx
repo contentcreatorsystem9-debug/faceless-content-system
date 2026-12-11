@@ -4,6 +4,7 @@ import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { createUploadAction, startUploadAction } from "@/app/(app)/admin/upload/actions";
+import { PersonFields, TemplateChoice, type LookChoice } from "@/components/admin/template-choice";
 import { Button } from "@/components/ui/button";
 
 // A title and a video file. The file goes straight to storage (not through our server), with its
@@ -32,6 +33,9 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [look, setLook] = useState<LookChoice>("none");
+  const [personName, setPersonName] = useState("");
+  const [personRole, setPersonRole] = useState("");
   const [percent, setPercent] = useState<number | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -42,7 +46,7 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
     setMessage(null);
     setPercent(0);
     try {
-      const ticket = await createUploadAction({ title, fileName: file.name, size: file.size });
+      const ticket = await createUploadAction({ title, fileName: file.name, size: file.size, template: look, personName, personRole });
       if (!ticket.ok) return setMessage({ ok: false, text: ticket.message });
       await send(ticket.url, file, setPercent);
       const started = await startUploadAction(ticket.id);
@@ -75,6 +79,8 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
         <span className="font-medium">Video file</span>
         <input ref={input} type="file" accept="video/*,.mkv" disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" />
       </label>
+      <TemplateChoice value={look} onChange={setLook} disabled={busy} />
+      {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={busy} /> : null}
       <Button type="button" onClick={submit} disabled={busy} className="w-full sm:w-auto">
         <Upload aria-hidden /> {busy ? `Uploading… ${percent}%` : "Upload and edit"}
       </Button>

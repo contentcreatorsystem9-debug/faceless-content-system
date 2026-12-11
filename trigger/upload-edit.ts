@@ -9,6 +9,7 @@ import { z } from "zod";
 import { logAdminError } from "../lib/admin-errors";
 import { runClaudeTask } from "../lib/claude";
 import { readEnv } from "../lib/config";
+import { findFace } from "../lib/face-find";
 import { editJobSchema, probeDurationS, runEditJob, runFfmpeg, type EditJob } from "../lib/edit-flow";
 import { createEditFiles, createEditProgressWriter } from "../lib/edit-store";
 import { PlainError } from "../lib/plain-error";
@@ -19,6 +20,8 @@ import { getSttProvider } from "../lib/stt";
 import { convertArgs, isCancelled, UPLOAD_BRAND, uploadRawPath, type UploadMeta } from "../lib/uploads/meta";
 import { displayTextOf, romanTranscript, stretchingDirector, UPLOAD_CONTEXT, uploadJob } from "../lib/uploads/script";
 import { getUpload, saveUpload, sourceDownloadLink, uploadEditStore } from "../lib/uploads/store";
+import { templateJob, uploadTemplatePlan, withPerson } from "../lib/uploads/template";
+import { getCardSearch, loadCardPreview } from "../lib/stock-cards";
 
 // Upload & Edit: the uploaded recording → a 1080x1920 copy → the words heard (in Roman letters) →
 // the same editor client videos use. A change from the page (music, scenes, words) comes with its
@@ -84,6 +87,7 @@ export const uploadEditTask = schemaTask({
       const now = await getUpload(id);
       if (now && !isCancelled(now)) await saveUpload({ ...now, status: now.final_path ? "ready" : "failed", error: message, run: null, claimed_at: null });
     };
+    const director = stretchingDirector(createDirector(async () => UPLOAD_CONTEXT, ask));
     try {
       let work: EditJob | undefined = job;
       if (!work) {
@@ -92,14 +96,35 @@ export const uploadEditTask = schemaTask({
         await saveUpload(meta);
         if (!meta.raw_path || !meta.transcript || !meta.display_text) meta = await prepare(meta);
         work = uploadJob(meta, readEnv("CAPTION_RENDERER") === "remotion" ? "remotion" : "ass");
+        // The team chose a template (11 Dec 2026): the AI splits the words into parts and picks the
+        // clips, then the template draws the video (like a client's template video).
+        const template = meta.template;
+        if (template) {
+          // Still "preparing" (the edit claims the upload itself when it starts).
+          const plan = await uploadTemplatePlan(meta, template, {
+            director,
+            search: getCardSearch(),
+            loadPreview: loadCardPreview,
+          });
+          logger.log("Template plan ready", {
+            id,
+            template,
+            parts: plan.parts.length,
+            clips: plan.parts.filter((p) => p.media).length,
+          });
+          work = templateJob(work, plan);
+        }
       }
+      work = withPerson(work, meta);
       const outcome = await runEditJob(work, {
         store: uploadEditStore(),
         files: createEditFiles(undefined, STORAGE),
         ffmpeg: runFfmpeg,
         runToken: ctx.run.id,
+        // Where the face is, for the template's face shapes (free, on this machine).
+        findFace: (file, seconds, workDir) => findFace(file, seconds, { ffmpeg: runFfmpeg, workDir }),
         progress: createEditProgressWriter(UPLOAD_BRAND, id),
-        director: stretchingDirector(createDirector(async () => UPLOAD_CONTEXT, ask)),
+        director,
       });
       logger.log("Upload edit finished", { id, status: outcome.status });
       return outcome;

@@ -15,6 +15,9 @@ import {
 } from "remotion";
 import {
   headTransform,
+  type FacePlacement,
+  type Box,
+  clipBox,
   SPLIT_GEOMETRY,
   TEMPLATE_FPS as FPS,
   TEMPLATE_H as H,
@@ -57,6 +60,8 @@ export type TemplateReelProps = {
    * duration_s, with the speaker's still picture taken at still_s (a moment between words).
    */
   end_card?: { start_s: number; still_s: number };
+  /** Where the face really is + the team's nudge (lib/face-find.ts, re-edit box); absent = as designed. */
+  face_place?: FacePlacement;
 };
 
 const f = (s: number) => Math.round(s * FPS);
@@ -84,8 +89,21 @@ function useFonts(files: { family: string; file: string }[]): void {
 // ---------------------------------------------------------------------------
 
 /** The speaker, its head placed at `head`; the clip runs on the reel's clock whatever scene shows it. */
-function FacePic({ face, startFrame, head }: { face: TemplateReelProps["face"]; startFrame: number; head: { x: number; y: number; scale: number } }) {
-  const t = headTransform(head);
+function FacePic({
+  face,
+  startFrame,
+  head,
+  place,
+  cover,
+}: {
+  face: TemplateReelProps["face"];
+  startFrame: number;
+  head: { x: number; y: number; scale: number };
+  place?: FacePlacement;
+  /** The region's outline box: the picture always fills it. */
+  cover?: Box;
+}) {
+  const t = headTransform(head, place, cover);
   return (
     <div style={{ position: "absolute", left: t.left, top: t.top, width: W, height: H, transform: `scale(${t.scale})`, transformOrigin: "0 0" }}>
       {face ? (
@@ -164,7 +182,7 @@ function SplitScene({ scene, props, tpl, startFrame }: { scene: TemplateScene; p
       {geometry.regions.map((region, i) => (
         <div key={i} style={{ position: "absolute", inset: 0, clipPath: region.clip === "none" ? undefined : region.clip }}>
           {region.show === "face" ? (
-            <FacePic face={props.face} startFrame={startFrame} head={region.head} />
+            <FacePic face={props.face} startFrame={startFrame} head={region.head} place={props.face_place} cover={clipBox(region.clip)} />
           ) : (
             <div style={{ position: "absolute", inset: 0, transform: `translateX(${region.show === "broll2" ? -slide : slide}px)` }}>
               <Broll clip={props.media[(region.show === "broll2" ? scene.broll2 : scene.broll) ?? ""]} box={region.box} />
@@ -643,7 +661,7 @@ export function TemplateReel(props: TemplateReelProps) {
       })}
       {card ? (
         <Sequence from={f(card.start_s)} layout="none">
-          <EndCard tpl={tpl} face={props.face} stillS={card.still_s} name={props.name} role={props.role} handle={props.handle} />
+          <EndCard tpl={tpl} face={props.face} place={props.face_place} stillS={card.still_s} name={props.name} role={props.role} handle={props.handle} />
         </Sequence>
       ) : null}
       <Frame tpl={tpl} props={props} />

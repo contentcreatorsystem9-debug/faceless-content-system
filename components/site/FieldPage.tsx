@@ -30,7 +30,7 @@ export function FieldPage({ field }: { field: Field }) {
         steps={[
           { title: "Record one clip", body: "About a minute on your phone or laptop. That's all the filming." },
           { title: `Written for ${field.name.toLowerCase()}`, body: "Topics, tone and rules for your field are built in." },
-          { title: "Posted every week", body: "Autopilot fills your calendar and publishes with your approval." },
+          { title: "Posted every day", body: "Autopilot fills your calendar and publishes with your approval." },
         ]}
         demo={<div className="scale-150"><PlansDemo /></div>}
       />

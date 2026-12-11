@@ -2,7 +2,8 @@
 
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
-import { deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/(app)/admin/upload/actions";
+import { changeUploadLookAction, deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/(app)/admin/upload/actions";
+import { PersonFields, TemplateChoice, type LookChoice } from "@/components/admin/template-choice";
 import { announce } from "@/components/progress/announcer";
 import { RevisionPanel, type Track } from "@/components/admin/revision-panel";
 import { StableVideo } from "@/components/admin/stable-video";
@@ -10,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ActionState } from "@/lib/plain-error";
 import type { SceneRow } from "@/lib/qa/revision";
+import type { FaceSettings } from "@/lib/template-edit";
+import { VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
 // One uploaded video, laid out like a QA queue card: player, download, music, scenes and comment,
 // the heard words, and delete. No approve / reject: it is the team's own video.
@@ -28,7 +31,10 @@ export type UploadCardData = {
   downloadUrl: string | null;
   voiceUrl: string | null;
   scenes: SceneRow[] | null;
+  onTemplate: boolean;
+  look: { template: TemplateId | null; personName: string; personRole: string };
   music: { name: string | null; percent: number } | null;
+  face: FaceSettings | null;
 };
 
 const IDLE: ActionState = { status: "idle", message: "" };
@@ -51,6 +57,10 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
     return result;
   }, IDLE);
   const [sure, setSure] = useState(false);
+  const [lookState, changeLook, changing] = useActionState(changeUploadLookAction, IDLE);
+  const [look, setLook] = useState<LookChoice>(item.look.template ?? "none");
+  const [personName, setPersonName] = useState(item.look.personName);
+  const [personRole, setPersonRole] = useState(item.look.personRole);
   const ready = item.status === "ready";
 
   return (
@@ -59,7 +69,7 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
         <header className="space-y-1">
           <h2 className="font-medium break-words">{item.title}</h2>
           <p className="text-muted-foreground text-sm">
-            {item.headline} · {item.daysLeft === 0 ? "deletes itself today" : `deletes itself in ${item.daysLeft} day${item.daysLeft === 1 ? "" : "s"}`}
+            {item.headline} · {item.look.template ? VIDEO_TEMPLATES[item.look.template].name : "Old style"} · {item.daysLeft === 0 ? "deletes itself today" : `deletes itself in ${item.daysLeft} day${item.daysLeft === 1 ? "" : "s"}`}
           </p>
           {item.error ? <p className="text-destructive text-sm break-words">{item.error}</p> : null}
         </header>
@@ -84,19 +94,37 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
           </form>
         ) : null}
 
-        {ready && item.scenes ? (
+        {ready && (item.scenes || item.onTemplate) ? (
           <RevisionPanel
             key={item.finalPath ?? item.id}
             videoId={item.id}
-            scenes={item.scenes}
+            scenes={item.scenes ?? []}
+            musicOnly={!item.scenes}
             preview={previewUploadRevisionAction}
             start={startUploadRevisionAction}
             tracks={tracks}
             music={item.music}
             videoUrl={item.playUrl}
             voiceUrl={item.voiceUrl}
+            face={item.face}
             uploaded
           />
+        ) : null}
+
+        {(ready || item.status === "failed") && !item.busy && item.words ? (
+          <details className="rounded-xl border p-3">
+            <summary className="cursor-pointer text-sm font-medium">Change the look</summary>
+            <form action={changeLook} className="mt-3 space-y-3">
+              <input type="hidden" name="id" value={item.id} />
+              <TemplateChoice value={look} onChange={setLook} disabled={changing} />
+              {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={changing} /> : null}
+              <p className="text-muted-foreground text-xs">The video is made again in this look, with new clips and music. The words heard stay the same.</p>
+              <Button type="submit" variant="outline" disabled={changing}>
+                {changing ? "Starting…" : "Make it in this look"}
+              </Button>
+              <Said state={lookState} />
+            </form>
+          </details>
         ) : null}
 
         {ready && item.words ? (

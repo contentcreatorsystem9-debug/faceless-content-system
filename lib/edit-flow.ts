@@ -32,7 +32,7 @@ import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import type { CardDownload } from "@/lib/stock-cards";
 import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
-import { planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES } from "@/lib/templates";
+import { planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -207,6 +207,8 @@ export type EditDeps = {
   director?: Director;
   /** How far the edit is (percent, step name). Optional; it never affects the edit. */
   progress?: (percent: number, stage: string) => void;
+  /** Where the face is in the raw video (lib/face-find.ts), for the template's face shapes; null = not found. */
+  findFace?: (file: string, durationS: number, workDir: string) => Promise<FaceFit | null>;
   /** Renders the scenes video (the whole picture) to input.outFile. Default: lib/scenes-render.ts (loaded only when asked for). */
   scenes?: (input: {
     props: StyleTemplateProps;
@@ -748,7 +750,13 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         }
       }
       const words = alignWords(job.displayText, transcript!);
-      const scenes = planTemplateScenes(VIDEO_TEMPLATES[plan.template], templatePartsFor(plan, labels));
+      // Where the face really is, measured once per video and kept in the plan for re-edits (owner,
+      // 11 Dec 2026: the circle must show the whole face). Not found = the designed place.
+      if (plan.face_fit === undefined && deps.findFace) {
+        plan.face_fit = await deps.findFace(rawFile, durationS, workDir).catch(() => null);
+        console.info(`[edit] face video=${video.id} ${plan.face_fit ? `x=${plan.face_fit.x} y=${plan.face_fit.y} size=${plan.face_fit.size}` : "not found"}`);
+      }
+      const scenes = planTemplateScenes(VIDEO_TEMPLATES[plan.template], templatePartsFor(plan, labels), { noCircle: plan.no_circle });
       const last = plan.parts.at(-1)!;
       const follow = last.role === "cta" ? followAt(words, last.start_s) : undefined;
       // The closing brand card (owner, 11 Dec 2026): EDIT.end_card_s after the voice, the speaker's
@@ -781,6 +789,14 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         ...(follow !== undefined ? { follow_at_s: follow } : {}),
         ...(plan.template === "breaking_news" ? { ticker: job.hook.slice(0, 140) } : {}),
         ...(cardS > 0 ? { end_card: { start_s: voiceS, still_s: await stillMoment() } } : {}),
+        ...(plan.face_fit || plan.face_adjust
+          ? {
+              face_place: {
+                fit: plan.face_fit ?? null,
+                adjust: plan.face_adjust ?? null,
+              },
+            }
+          : {}),
       };
       const outFile = path.join(workDir, "template.mp4");
       const render =
