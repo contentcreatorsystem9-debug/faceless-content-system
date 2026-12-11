@@ -40,7 +40,7 @@ export function WaitlistForm({ compact = false }: { compact?: boolean }) {
         <input id={compact ? "email2" : "email"} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="h-13 flex-1 rounded-2xl border bg-card px-4 py-3 outline-hidden focus:ring-3 focus:ring-ring/30" />
         <input type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 opacity-0" />
         <button type="submit" disabled={state === "sending"} className="group inline-flex h-13 items-center justify-center gap-2 rounded-full bg-gradient-primary px-7 py-3 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5 disabled:opacity-70">
-          {state === "sending" ? "Joining…" : <>Join the waitlist <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" /></>}
+          {state === "sending" ? "Joining…" : <>Join the free waitlist <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" /></>}
         </button>
       </div>
       {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p> : null}

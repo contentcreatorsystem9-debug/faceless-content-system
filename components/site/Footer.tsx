@@ -49,7 +49,7 @@ export function CTASection({ title = "Film once. Show up every day.", body = "Jo
           <h2 className="mx-auto max-w-2xl text-4xl font-bold tracking-display md:text-6xl">{title}</h2>
           <p className="mx-auto mt-4 max-w-lg text-muted-foreground">{body}</p>
           <Link to="/early-access" className="mt-8 inline-flex items-center gap-2 rounded-full bg-gradient-primary px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5">
-            Get early access →
+            Join the free waitlist →
           </Link>
           {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
         </div>

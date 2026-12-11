@@ -1,6 +1,6 @@
 "use client";
 import { CTASection } from "@/components/site/Footer";
-import { Hero, HomeFAQ, HowItWorks, Plans, SoundFamiliar, TrustAndSafety, TwinPicture, WhatYouGet, WhoIsItFor } from "@/components/site/Sections";
+import { FinishedVideos, Hero, HomeFAQ, HowItWorks, Plans, SoundFamiliar, TrustAndSafety, TwinPicture, WhatYouGet, WhoIsItFor } from "@/components/site/Sections";
 
 // Order from "Landing Page Copy v2" (Dec 2026): Hero → Sound familiar? → How it works → What you
 // get → Who is it for? → Trust & safety → Plans → FAQ → final call to action.
@@ -11,6 +11,7 @@ function Index() {
       <TwinPicture />
       <SoundFamiliar />
       <HowItWorks />
+      <FinishedVideos />
       <WhatYouGet />
       <WhoIsItFor />
       <TrustAndSafety />

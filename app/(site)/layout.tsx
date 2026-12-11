@@ -11,16 +11,16 @@ import { siteName, siteUrl } from "@/lib/site/page-meta";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-jakarta", display: "swap" });
 const archivo = Archivo_Black({ subsets: ["latin"], weight: "400", variable: "--font-archivo", display: "swap" });
 
-const description = "Camera shy, no time to record, or no studio? Record one short clip once. Your AI twin makes videos of you every day, and you approve every one.";
+const description = "A done-for-you video service for doctors, real estate agents, coaches and other experts. Record one short clip once; our team makes and edits your videos every day, and you approve every one.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: { default: "Twinly — Film once. Show up every day.", template: `%s — ${siteName}` },
+  title: { default: "Twinly — Get your videos every day anyway", template: `%s — ${siteName}` },
   description,
   applicationName: siteName,
   icons: { icon: "/favicon.svg" },
-  openGraph: { type: "website", siteName, title: "Twinly — Film once. Show up every day.", description, url: "/" },
-  twitter: { card: "summary_large_image", title: "Twinly — Film once. Show up every day.", description },
+  openGraph: { type: "website", siteName, title: "Twinly — Camera shy? Get your videos every day anyway.", description, url: "/" },
+  twitter: { card: "summary_large_image", title: "Twinly — Camera shy? Get your videos every day anyway.", description },
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff" };

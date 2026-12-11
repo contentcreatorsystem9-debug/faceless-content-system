@@ -21,9 +21,9 @@ export default function Pricing() {
               {p.featured && <span className="absolute -top-3 left-8 rounded-full bg-gradient-primary px-3 py-1 text-xs font-semibold text-primary-foreground">Most popular</span>}
               <h2 className="text-2xl font-bold">{p.name}</h2>
               <p className="text-sm text-muted-foreground">{p.desc}</p>
-              <div className="mt-6"><span className="text-3xl font-extrabold tracking-display">Price soon</span></div>
+              <div className="mt-6"><span className="text-2xl font-extrabold tracking-display">Price announced at launch</span></div>
               <ul className="mt-6 space-y-3">{p.items.map((x) => <li key={x} className="flex items-center gap-2 text-sm"><Check className="h-4 w-4 shrink-0 text-primary" />{x}</li>)}</ul>
-              <Link to="/early-access#join" className={`mt-8 block rounded-full py-3 text-center font-semibold transition-transform hover:-translate-y-0.5 ${p.featured ? "bg-gradient-primary text-primary-foreground shadow-glow" : "border bg-background"}`}>Join the waitlist</Link>
+              <Link to="/early-access#join" className={`mt-8 block rounded-full py-3 text-center font-semibold transition-transform hover:-translate-y-0.5 ${p.featured ? "bg-gradient-primary text-primary-foreground shadow-glow" : "border bg-background"}`}>Join the free waitlist</Link>
             </Reveal>
           ))}
         </div>

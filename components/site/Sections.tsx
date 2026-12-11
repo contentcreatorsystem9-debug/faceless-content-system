@@ -2,13 +2,14 @@
 /* The landing copy intentionally contains natural apostrophes and quotation marks. */
 /* eslint-disable react/no-unescaped-entities */
 import { Link } from "./AppLink";
-import { ArrowRight, BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Pause, Play, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowRight, BadgeCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Pause, Play, ShieldCheck, Smartphone, ThumbsUp, Trash2, UserRound } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { plans, useCases } from "@/lib/site/site-data";
-import { scenes, sceneById } from "@/lib/site/media";
+import { editedSamples, scenes, sceneById } from "@/lib/site/media";
 import { FAQ } from "./FeaturePage";
 import { Reveal, useMotion, useTicker } from "./motion";
 import { PeopleReel, PhoneFrame, TwinVideo } from "./TwinVideo";
+import { WaitlistForm } from "./EarlyAccessSections";
 
 // Home page, in the order of "Landing Page Copy v2" (Dec 2026, asked for by Zee): the visitor's
 // problem first (camera shyness, no time, no studio), then how it works, what you get, who it is
@@ -16,20 +17,19 @@ import { PeopleReel, PhoneFrame, TwinVideo } from "./TwinVideo";
 
 export function Hero() {
   return (
-    <section className="relative overflow-hidden px-4 pb-10 pt-14 text-center md:pt-20">
+    <section id="join" className="relative scroll-mt-24 overflow-hidden px-4 pb-10 pt-14 text-center md:pt-20">
       <div className="pointer-events-none absolute inset-0 bg-glow" />
       <div className="relative mx-auto max-w-6xl">
         <h1 className="animate-fade-up text-[2.6rem] font-extrabold leading-[0.95] tracking-display text-foreground sm:text-5xl md:text-7xl lg:text-[5.5rem]">
           Camera shy? No time to record? No studio?<br />Get your videos every day anyway.
         </h1>
         <p className="mx-auto mt-6 max-w-2xl animate-fade-up text-lg text-muted-foreground [animation-delay:120ms] md:text-xl">
-          Record one short clip, just once. We make an AI twin of you that looks and sounds like you. It makes your videos every day, in your own voice, and we do all the editing for you. You watch and approve every video before it goes out.
+          A done-for-you video service for doctors, real estate agents, coaches, lawyers and other experts. Record one short clip, just once. We make an AI twin that looks and sounds like you, and our team writes, makes and edits your videos every day. You only approve them.
         </p>
         <div className="mt-8 flex animate-fade-up flex-col items-center gap-3 [animation-delay:240ms]">
-          <Link to="/early-access" className="group inline-flex items-center gap-2 rounded-full bg-gradient-primary px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5">
-            Get early access <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-          </Link>
-          <p className="text-sm text-muted-foreground">Join the waitlist. We email you when we open.</p>
+          <div className="w-full max-w-xl">
+            <WaitlistForm />
+          </div>
           <p className="text-sm font-medium text-foreground/80">Film once · Your AI twin does the rest · You approve every video</p>
         </div>
       </div>
@@ -83,7 +83,7 @@ function VideoColumn({ ids, reverse = false, offset = "" }: { ids: string[]; rev
   return (
     <div className={`h-[620px] overflow-hidden ${offset}`}>
       <div className={`flex flex-col gap-4 animate-marquee-y ${reverse ? "[animation-direction:reverse]" : ""}`}>
-        {list.map((id, i) => <TwinVideo key={i} scene={sceneById(id)} className="aspect-[9/14] w-full" />)}
+        {list.map((id, i) => <TwinVideo key={i} scene={sceneById(id)} className="aspect-[9/14] w-full" showCaption={false} />)}
       </div>
     </div>
   );
@@ -106,7 +106,7 @@ export function TwinPicture() {
           {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />} {paused ? "Play motion" : "Pause motion"}
         </button>
       </div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">You record once, in the middle. Every video around it was made by an AI twin.</p>
+      <p className="mx-auto mt-6 max-w-2xl text-center text-sm text-muted-foreground">In the middle, someone records their one short clip. Around it are sample videos made by AI twins. Each person gets their own twin, made only from their own clip.</p>
     </section>
   );
 }
@@ -162,23 +162,50 @@ export function SoundFamiliar() {
 
 export function HowItWorks() {
   const steps = [
-    { t: "Record a short sample, once", b: "Use your phone or laptop and talk for about a minute. That's all the filming we need." },
-    { t: "We make your AI twin", b: "From your clip, we create an AI twin that looks and sounds like you. It is made only with your permission." },
-    { t: "We write, make and edit your videos", b: "We learn how you talk and what you know. Then we plan your topics, write your scripts, and your AI twin records them. We do all the editing too: captions, extra visuals and music." },
-    { t: "You approve and post", b: "You watch every video. Approve it, or ask for a change. Then post it on your social media." },
+    { t: "Record a short sample, once", b: "Use your phone or laptop and talk for about a minute. That's all the filming we need.", icon: Smartphone },
+    { t: "We make your AI twin", b: "From your clip, we create an AI twin that looks and sounds like you. It is made only with your permission.", icon: UserRound },
+    { t: "Our team does all the work", b: "Done for you. We learn how you talk and what you know, plan your topics and write your scripts. Your AI twin records them, and we do all the editing: captions, clips, music and checks.", icon: Clapperboard },
+    { t: "You approve and post", b: "You watch every video. Approve it, or ask for a change. Then post it on your social media.", icon: ThumbsUp },
   ];
   return (
     <section id="how-it-works" className="scroll-mt-24 px-4 py-24">
-      <SectionTitle title="How it works" intro="Four simple steps. You film once, and then you only approve." />
+      <SectionTitle title="How it works" intro="You film once. Our team does the rest: your topics, scripts, videos and all the editing. You only approve." />
       <div className="mx-auto mt-12 grid max-w-6xl gap-4 md:grid-cols-2 lg:grid-cols-4">
         {steps.map((s, i) => (
           <Reveal key={s.t} delay={i * 100} className="flex flex-col rounded-3xl border bg-card p-6 shadow-card">
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-primary text-lg font-bold text-primary-foreground shadow-glow">{i + 1}</span>
+            <div className="flex items-center justify-between">
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-primary text-lg font-bold text-primary-foreground shadow-glow">{i + 1}</span>
+              <span className="grid h-14 w-14 place-items-center rounded-2xl bg-primary-soft text-primary"><s.icon className="h-7 w-7" /></span>
+            </div>
             <h3 className="mt-4 text-xl font-bold">{s.t}</h3>
             <p className="mt-1 text-sm text-muted-foreground">{s.b}</p>
           </Reveal>
         ))}
       </div>
+      <Reveal className="mt-10 text-center">
+        <a href="#join" className="group inline-flex items-center gap-2 rounded-full bg-gradient-primary px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5">
+          Join the free waitlist <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+        </a>
+      </Reveal>
+    </section>
+  );
+}
+
+/** Finished videos made by our editing engine, each on a different template (owner, 11 Dec 2026). */
+export function FinishedVideos() {
+  return (
+    <section id="samples" className="scroll-mt-24 px-4 py-24">
+      <SectionTitle title="Finished videos, ready to post" intro="Our editing engine adds the captions, the clips, the music and a closing card with your name. Every video can have its own look." />
+      <div className="mx-auto mt-12 flex max-w-7xl snap-x snap-mandatory gap-5 overflow-x-auto px-2 pb-4 xl:justify-center xl:overflow-visible">
+        {editedSamples.map((s, i) => (
+          <Reveal key={s.id} delay={i * 90} className="flex shrink-0 snap-center flex-col items-center">
+            <TwinVideo scene={s} className="aspect-[9/16] w-[220px] ring-1 ring-border" showLabel={false} showBadge={false} showCaption={false} shade={false} soundToggle />
+            <p className="mt-3 text-sm font-semibold">{s.label}</p>
+            <p className="text-xs text-muted-foreground">{s.look} look · {s.language}</p>
+          </Reveal>
+        ))}
+      </div>
+      <p className="mt-6 text-center text-sm text-muted-foreground">Samples with AI-made people, not real clients. Turn the sound on to hear them.</p>
     </section>
   );
 }
@@ -273,9 +300,9 @@ export function Plans() {
             {p.featured && <span className="absolute -top-3 left-8 rounded-full bg-gradient-primary px-3 py-1 text-xs font-semibold text-primary-foreground">Most popular</span>}
             <h3 className="text-2xl font-bold">{p.name}</h3>
             <p className="text-sm text-muted-foreground">{p.desc}</p>
-            <div className="mt-6"><span className="text-3xl font-extrabold tracking-display">Price soon</span></div>
+            <div className="mt-6"><span className="text-2xl font-extrabold tracking-display">Price announced at launch</span></div>
             <ul className="mt-6 space-y-3">{p.items.map((x) => <li key={x} className="flex items-center gap-2 text-sm"><Check className="h-4 w-4 shrink-0 text-primary" />{x}</li>)}</ul>
-            <Link to="/early-access#join" className={`mt-8 block rounded-full py-3 text-center font-semibold transition-transform hover:-translate-y-0.5 ${p.featured ? "bg-gradient-primary text-primary-foreground shadow-glow" : "border bg-background"}`}>Join the waitlist</Link>
+            <Link to="/early-access#join" className={`mt-8 block rounded-full py-3 text-center font-semibold transition-transform hover:-translate-y-0.5 ${p.featured ? "bg-gradient-primary text-primary-foreground shadow-glow" : "border bg-background"}`}>Join the free waitlist</Link>
           </Reveal>
         ))}
       </div>

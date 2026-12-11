@@ -12,12 +12,14 @@ type Props = {
   showCaption?: boolean;
   soundToggle?: boolean;
   priority?: boolean;
+  /** The dark fade at the bottom (off for finished videos: their own captions sit there). */
+  shade?: boolean;
   /** Called when the clip ends; the clip then plays once instead of looping. */
   onEnded?: () => void;
 };
 
 /** Vertical "AI twin video" tile: plays the clip when visible, otherwise a slow zoom on the still. */
-export function TwinVideo({ scene, className = "", showLabel = true, showBadge = true, showCaption = true, soundToggle = false, priority = false, onEnded }: Props) {
+export function TwinVideo({ scene, className = "", showLabel = true, showBadge = true, showCaption = false, soundToggle = false, priority = false, shade = true, onEnded }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [visible, setVisible] = useState(priority);
@@ -63,7 +65,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
           className={`absolute inset-0 h-full w-full object-cover ${scene.video ? "" : "animate-kenburns"}`}
         />
       )}
-      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-transparent via-transparent to-ink/40" />
+      {shade && <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-transparent via-transparent to-ink/40" />}
       {showLabel && (
         <span className="absolute left-3 top-3 rounded-full bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-card-foreground">
           {scene.label}
@@ -87,7 +89,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
           className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-ink/80 px-3 py-1.5 text-xs font-semibold text-primary-foreground"
         >
           {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          {muted ? "Sound off" : "Sound on"}
+          {muted ? "Tap for sound" : "Sound on"}
         </button>
       )}
     </div>
@@ -113,7 +115,7 @@ export function PeopleReel({ phoneClassName = "", start = 0, priority = false, i
     <div className="flex flex-col items-center">
       <PhoneFrame className={phoneClassName}>
         <div key={s.id} className="h-full w-full animate-fade-up">
-          <TwinVideo scene={s} className="h-full w-full rounded-none" showLabel={false} soundToggle priority={priority} onEnded={() => setI((x) => (x + 1) % list.length)} />
+          <TwinVideo scene={s} className="h-full w-full rounded-none" showLabel={false} showCaption={false} soundToggle priority={priority} onEnded={() => setI((x) => (x + 1) % list.length)} />
         </div>
       </PhoneFrame>
       <div className="mt-4 flex gap-1.5">

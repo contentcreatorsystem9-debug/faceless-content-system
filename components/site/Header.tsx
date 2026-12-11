@@ -46,7 +46,7 @@ export function Header() {
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           <a href={appLoginUrl} className="hidden rounded-full px-3 py-2 text-[15px] font-medium text-muted-foreground hover:text-foreground sm:inline-flex">Log in</a>
-          <Link to="/early-access" className="hidden rounded-full bg-gradient-primary px-5 py-2.5 text-[15px] font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5 sm:inline-flex">Get early access</Link>
+          <Link to="/early-access" className="hidden rounded-full bg-gradient-primary px-5 py-2.5 text-[15px] font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5 sm:inline-flex">Join the free waitlist</Link>
           <button type="button" onClick={() => setOpen((o) => !o)} aria-label="Menu" aria-expanded={open} className="rounded-full p-2 lg:hidden">{open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}</button>
         </div>
       </div>
@@ -56,7 +56,7 @@ export function Header() {
             <a key={l.to} href={l.to} onClick={() => setOpen(false)} className="block rounded-2xl px-2.5 py-2.5 font-semibold hover:bg-accent/70">{l.label}</a>
           ))}
           <a href={appLoginUrl} className="block rounded-2xl px-2.5 py-2.5 font-semibold hover:bg-accent/70">Log in</a>
-          <Link to="/early-access" onClick={() => setOpen(false)} className="mt-2 block rounded-full bg-gradient-primary px-5 py-2.5 text-center font-semibold text-primary-foreground shadow-glow">Get early access</Link>
+          <Link to="/early-access" onClick={() => setOpen(false)} className="mt-2 block rounded-full bg-gradient-primary px-5 py-2.5 text-center font-semibold text-primary-foreground shadow-glow">Join the free waitlist</Link>
         </div>
       )}
     </header>

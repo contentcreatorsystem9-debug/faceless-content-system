@@ -44,4 +44,15 @@ export const people: Scene[] = [
   { id: "p-coach", label: "Business coach", long: "a business coach in his office", poster: "/images/person-coach.jpg", video: "/videos/person-coach.mp4", caption: ["film", "once"] },
 ];
 
+// Finished videos (11 Dec 2026): the five sample people above-style clips (AI-made, not clients),
+// edited by our own engine on five of the nine templates: captions, stock clips, music, end card.
+export type EditedSample = Scene & { look: string; language: string };
+export const editedSamples: EditedSample[] = [
+  { id: "e-realestate", label: "Real estate agent", long: "a real estate agent", look: "Luxury Gold", language: "English", poster: "/images/edited-realestate.jpg", video: "/videos/edited-realestate.mp4", caption: ["", ""] },
+  { id: "e-lawyer", label: "Lawyer", long: "a lawyer", look: "Corporate Pro", language: "English", poster: "/images/edited-lawyer.jpg", video: "/videos/edited-lawyer.mp4", caption: ["", ""] },
+  { id: "e-trainer", label: "Fitness trainer", long: "a fitness trainer", look: "Bold Pop", language: "Roman Urdu", poster: "/images/edited-trainer.jpg", video: "/videos/edited-trainer.mp4", caption: ["", ""] },
+  { id: "e-doctor", label: "Doctor", long: "a doctor", look: "Clean Minimal", language: "Roman Urdu", poster: "/images/edited-doctor.jpg", video: "/videos/edited-doctor.mp4", caption: ["", ""] },
+  { id: "e-finance", label: "Financial advisor", long: "a financial advisor", look: "Neon Documentary", language: "English", poster: "/images/edited-finance.jpg", video: "/videos/edited-finance.mp4", caption: ["", ""] },
+];
+
 export const sceneById = (id: string): Scene => scenes.find((s) => s.id === id) ?? people.find((s) => s.id === id) ?? scenes[0]!;
