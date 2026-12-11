@@ -55,10 +55,10 @@ export const rawSamples: Scene[] = [
 ];
 
 // Finished videos (11 Dec 2026): the five sample people above-style clips (AI-made, not clients),
-// (plus the business coach: Sir's Airbnb clip, the ready-made Podcast Clip template preview) edited by our own engine, each on its own template: captions, stock clips, music, end card.
+// (plus the business coach: Sir's Airbnb video, our 2 Dec edit, voice faded out after "sambhal li" so it ends on a full sentence, end card kept) edited by our own engine, each on its own template: captions, stock clips, music, end card.
 export type EditedSample = Scene & { look: string; language: string };
 export const editedSamples: EditedSample[] = [
-  { id: "e-coach", label: "Business coach", long: "a business coach (one of our own team) telling the Airbnb story", look: "Podcast Clip", language: "Roman Urdu", poster: "/images/edited-coach.jpg", video: "/videos/edited-coach.mp4", caption: ["", ""] },
+  { id: "e-coach", label: "Business coach", long: "a business coach (one of our own team) telling the Airbnb story", look: "Classic", language: "Roman Urdu", poster: "/images/edited-coach.jpg", video: "/videos/edited-coach.mp4", caption: ["", ""] },
   { id: "e-realestate", label: "Real estate agent", long: "a real estate agent", look: "Luxury Gold", language: "English", poster: "/images/edited-realestate.jpg", video: "/videos/edited-realestate.mp4", caption: ["", ""] },
   { id: "e-lawyer", label: "Lawyer", long: "a lawyer", look: "Split Story", language: "English", poster: "/images/edited-lawyer.jpg", video: "/videos/edited-lawyer.mp4", caption: ["", ""] },
   { id: "e-trainer", label: "Fitness trainer", long: "a fitness trainer", look: "Bold Pop", language: "Roman Urdu", poster: "/images/edited-trainer.jpg", video: "/videos/edited-trainer.mp4", caption: ["", ""] },

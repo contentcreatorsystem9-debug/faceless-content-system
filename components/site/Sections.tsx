@@ -78,11 +78,20 @@ function RecordPhone() {
   );
 }
 
-function VideoColumn({ ids, reverse = false, offset = "" }: { ids: string[]; reverse?: boolean; offset?: string }) {
+/** The wall's 16 clips, each in ONE column only: every clip shows once before any repeats. */
+const WALL = [
+  ["p-doctor", "r-finance", "villa", "p-chef"],
+  ["studio", "r-lawyer", "p-realestate", "clinic"],
+  ["p-fitness", "r-trainer", "rooftop", "p-coach"],
+  ["r-realestate", "street", "r-doctor", "yacht"],
+] as const;
+
+function VideoColumn({ ids, reverse = false, offset = "" }: { ids: readonly string[]; reverse?: boolean; offset?: string }) {
   const list = [...ids, ...ids];
   return (
     <div className={`h-[620px] overflow-hidden ${offset}`}>
-      <div className={`flex flex-col gap-4 animate-marquee-y ${reverse ? "[animation-direction:reverse]" : ""}`}>
+      {/* Same speed whatever the length: 7.5 s per clip. */}
+      <div style={{ animationDuration: `${ids.length * 7.5}s` }} className={`flex flex-col gap-4 animate-marquee-y ${reverse ? "[animation-direction:reverse]" : ""}`}>
         {list.map((id, i) => <TwinVideo key={i} scene={sceneById(id)} className="aspect-[9/14] w-full" showCaption={false} />)}
       </div>
     </div>
@@ -95,11 +104,14 @@ export function TwinPicture() {
   return (
     <section className="px-4 pb-24">
       <div className="relative mx-auto grid max-w-6xl grid-cols-2 items-center gap-4 md:grid-cols-[1fr_1fr_auto_1fr_1fr]">
-        <VideoColumn ids={["p-doctor", "r-finance", "villa", "p-chef"]} offset="hidden md:block" />
-        <VideoColumn ids={["studio", "r-lawyer", "p-realestate", "yacht"]} reverse offset="hidden md:block" />
+        <VideoColumn ids={WALL[0]} offset="hidden md:block" />
+        <VideoColumn ids={WALL[1]} reverse offset="hidden md:block" />
         <div className="col-span-2 flex justify-center md:col-span-1"><RecordPhone /></div>
-        <VideoColumn ids={["p-fitness", "r-trainer", "rooftop", "p-coach"]} />
-        <VideoColumn ids={["r-realestate", "street", "r-doctor", "p-doctor"]} reverse />
+        <VideoColumn ids={WALL[2]} offset="hidden md:block" />
+        <VideoColumn ids={WALL[3]} reverse offset="hidden md:block" />
+        {/* Phones show two columns, so each carries 8 clips: all 16 pass before a repeat. */}
+        <VideoColumn ids={[...WALL[2], ...WALL[0]]} offset="md:hidden" />
+        <VideoColumn ids={[...WALL[3], ...WALL[1]]} reverse offset="md:hidden" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-background to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-background to-transparent" />
         <button type="button" onClick={toggle} className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-card hover:text-foreground">
