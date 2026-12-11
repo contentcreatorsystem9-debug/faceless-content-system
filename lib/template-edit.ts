@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { TimedWord } from "@/lib/broll";
 import { normalizeToken } from "@/lib/captions";
 import type { Beat } from "@/lib/style-kits";
-import { FACE_ADJUST, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
+import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
 //
@@ -71,6 +71,8 @@ export const templatePlanSchema = z.object({
   face_adjust: faceAdjustSchema.nullable().optional(),
   /** "No circle in this video": the template's other split shapes only. */
   no_circle: z.boolean().optional(),
+  /** The brand's own colour (#RRGGBB) when the video was planned; absent = the template's colours. Kept for re-edits. */
+  colour: z.string().regex(HEX_COLOUR).nullable().optional(),
 });
 export type TemplatePlan = z.infer<typeof templatePlanSchema>;
 

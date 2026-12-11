@@ -107,7 +107,7 @@ function memoryReviews(): BrollReviewStore & { rows: Map<string, BrollReviewRow>
 
 const transcript = { language: "ur", duration_s: 9, words: W.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })) };
 const DISPLAY = W.map((w) => w.text).join(" ");
-function context(over: { status?: string; template?: string | null; manifest?: unknown } = {}) {
+function context(over: { status?: string; template?: string | null; manifest?: unknown; colour?: string | null } = {}) {
   return {
     video: {
       id: VIDEO, brand_id: BRAND, post_id: "p", status: over.status ?? "audio_qa", raw_path: `raw/${BRAND}/${VIDEO}.mp4`,
@@ -115,7 +115,7 @@ function context(over: { status?: string; template?: string | null; manifest?: u
     },
     script: { id: "s", display_text: DISPLAY, hook: "Airbnb ki kahani", cta: "follow karo", broll_keywords: [], edit_plan: { broll_moments: [], emphasis_words: ["mattress"], beats: [] } },
     post: { id: "p", status: "rendering", format: "story" },
-    brand: { name: "Zain", niche: "coach", video_template: over.template === undefined ? "bold_pop" : over.template },
+    brand: { name: "Zain", niche: "coach", video_template: over.template === undefined ? "bold_pop" : over.template, video_colour: over.colour ?? null },
   };
 }
 const pipeline = (ctx: ReturnType<typeof context>) => ({
@@ -217,6 +217,20 @@ describe("the B-roll list", () => {
     // A second click (another tab) changes nothing.
     await expect(startTemplateEdit({ videoId: VIDEO, picks: {}, admin: "x@y.z" }, { pipeline: p as never, reviews, start })).rejects.toThrow(BROLL_REVIEW_ERRORS.taken);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("the edit uses the brand's colour as it is when the edit starts (changed since = the new one; none = the template's)", async () => {
+    const run = async (colour: string | null) => {
+      const reviews = memoryReviews();
+      await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
+      const start = vi.fn(async () => {});
+      // The client changed the colour after the B-roll search: the edit reads the brand again.
+      await startTemplateEdit({ videoId: VIDEO, picks: {}, admin: "auto" }, { pipeline: pipeline(context({ colour })) as never, reviews, start });
+      return (start.mock.calls[0] as unknown as [{ templatePlan: { colour?: string } }])[0].templatePlan;
+    };
+    expect((await run("#ff3d8b")).colour).toBe("#FF3D8B");
+    expect(await run(null)).not.toHaveProperty("colour");
+    expect(await run("pink")).not.toHaveProperty("colour");
   });
 
   it("the edit carries a kept music and volume; none = picked for you", async () => {

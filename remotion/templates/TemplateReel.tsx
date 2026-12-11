@@ -23,6 +23,7 @@ import {
   TEMPLATE_H as H,
   TEMPLATE_W as W,
   VIDEO_TEMPLATES,
+  withColour,
   type FontName,
   type TemplateId,
   type TemplateScene,
@@ -41,6 +42,8 @@ export type TemplateWord = { text: string; start_s: number; end_s: number };
 
 export type TemplateReelProps = {
   template: TemplateId;
+  /** The brand's own colour (#RRGGBB) in place of the template's accent; absent = as designed. */
+  colour?: string;
   duration_s: number;
   /** The speaker (a HeyGen render); null = a drawn stand-in. */
   face: { src: string; duration_s: number } | null;
@@ -269,7 +272,7 @@ function Keyword({ text, tpl, x, y }: { text: string; tpl: VideoTemplate; x: num
       );
     }
     case "sticker":
-      return <div style={{ ...base, fontFamily: "Anton", textTransform: "uppercase", color: "#111", background: c.accent, border: "7px solid #111", boxShadow: "10px 10px 0 #111", padding: "6px 30px", transform: `${base.transform} rotate(-4deg)` }}>{text}</div>;
+      return <div style={{ ...base, fontFamily: "Anton", textTransform: "uppercase", color: c.onAccent ?? "#111", background: c.accent, border: "7px solid #111", boxShadow: "10px 10px 0 #111", padding: "6px 30px", transform: `${base.transform} rotate(-4deg)` }}>{text}</div>;
     case "underline":
       return (
         <div style={{ ...base, fontFamily: "Poppins SemiBold", color: "#FFFFFF", textShadow: "0 3px 14px rgba(0,0,0,0.6)", fontSize: size * 0.8 }}>
@@ -291,7 +294,7 @@ function Keyword({ text, tpl, x, y }: { text: string; tpl: VideoTemplate; x: num
       return (
         <div style={{ ...base, display: "flex", fontFamily: "Poppins ExtraBold", fontSize: size * 0.72, textTransform: "uppercase", boxShadow: "0 10px 30px rgba(0,0,0,0.5)" }}>
           <span style={{ background: "#FFF", color: c.accent, padding: "10px 18px" }}>●</span>
-          <span style={{ background: c.accent, color: "#FFF", padding: "10px 26px" }}>{text}</span>
+          <span style={{ background: c.accent, color: c.onAccent ?? "#FFF", padding: "10px 26px" }}>{text}</span>
         </div>
       );
     case "marker":
@@ -302,7 +305,7 @@ function Keyword({ text, tpl, x, y }: { text: string; tpl: VideoTemplate; x: num
         </div>
       );
     default:
-      return <div style={{ ...base, fontFamily: "Poppins ExtraBold", fontSize: size * 0.75, color: "#111", background: c.accent, padding: "8px 30px", borderRadius: 60 }}>{text}</div>;
+      return <div style={{ ...base, fontFamily: "Poppins ExtraBold", fontSize: size * 0.75, color: c.onAccent ?? "#111", background: c.accent, padding: "8px 30px", borderRadius: 60 }}>{text}</div>;
   }
 }
 
@@ -323,7 +326,7 @@ function Giant({ text, tpl, x, y }: { text: string; tpl: VideoTemplate; x: numbe
     case "luxury_gold":
       return <div style={{ ...base, fontFamily: fontOf("Serif"), fontSize: size, letterSpacing: 14, background: `linear-gradient(180deg,#F7E7A1,${c.accent} 55%,${c.accent2})`, WebkitBackgroundClip: "text", color: "transparent", filter: "drop-shadow(0 4px 16px rgba(0,0,0,0.8))" }}>{text}</div>;
     case "breaking_news":
-      return <div style={{ ...base, fontFamily: "Poppins ExtraBold", fontSize: size * 0.72, color: "#FFF", background: c.accent, padding: "6px 30px", boxShadow: "0 12px 30px rgba(0,0,0,0.5)" }}>{text}</div>;
+      return <div style={{ ...base, fontFamily: "Poppins ExtraBold", fontSize: size * 0.72, color: c.onAccent ?? "#FFF", background: c.accent, padding: "6px 30px", boxShadow: "0 12px 30px rgba(0,0,0,0.5)" }}>{text}</div>;
     case "notebook":
       return <div style={{ ...base, fontFamily: "Poppins ExtraBold", fontSize: size * 0.8, color: "#1d1d1d", background: "rgba(255,253,244,0.95)", padding: "4px 26px", transform: `${base.transform} rotate(-3deg)`, boxShadow: `0 0 0 6px ${c.accent}` }}>{text}</div>;
     case "corporate_pro":
@@ -449,7 +452,7 @@ function Frame({ tpl, props }: { tpl: VideoTemplate; props: TemplateReelProps })
     case "pop":
       return (
         <AbsoluteFill style={{ boxShadow: `inset 0 0 0 18px #111, inset 0 0 0 26px ${c.accent}` }}>
-          <div style={{ position: "absolute", left: 50, top: 70, fontFamily: "Anton", fontSize: 44, color: "#111", background: c.accent, border: "6px solid #111", padding: "2px 22px", transform: "rotate(-4deg)", boxShadow: "8px 8px 0 #111" }}>{props.handle}</div>
+          <div style={{ position: "absolute", left: 50, top: 70, fontFamily: "Anton", fontSize: 44, color: c.onAccent ?? "#111", background: c.accent, border: "6px solid #111", padding: "2px 22px", transform: "rotate(-4deg)", boxShadow: "8px 8px 0 #111" }}>{props.handle}</div>
         </AbsoluteFill>
       );
     case "corporate":
@@ -457,7 +460,7 @@ function Frame({ tpl, props }: { tpl: VideoTemplate; props: TemplateReelProps })
         <AbsoluteFill>
           <div style={{ position: "absolute", left: 0, top: 0, width: W, height: 150, background: "linear-gradient(180deg, rgba(10,26,51,0.92), rgba(10,26,51,0))" }} />
           <div style={{ position: "absolute", left: 50, top: 50, display: "flex", alignItems: "center", gap: 18 }}>
-            <div style={{ width: 66, height: 66, borderRadius: 14, background: c.accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Poppins ExtraBold", fontSize: 40, color: "#0A1A33" }}>{props.name.slice(0, 1)}</div>
+            <div style={{ width: 66, height: 66, borderRadius: 14, background: c.accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Poppins ExtraBold", fontSize: 40, color: c.onAccent ?? "#0A1A33" }}>{props.name.slice(0, 1)}</div>
             <div style={{ fontFamily: "Poppins Bold", fontSize: 34, color: "#FFF", letterSpacing: 3 }}>{props.name.toUpperCase()} · {props.role.toUpperCase()}</div>
           </div>
         </AbsoluteFill>
@@ -477,12 +480,12 @@ function Frame({ tpl, props }: { tpl: VideoTemplate; props: TemplateReelProps })
       const blink = Math.floor(frame / 15) % 2 === 0;
       return (
         <AbsoluteFill>
-          <div style={{ position: "absolute", left: 50, top: 70, display: "flex", alignItems: "center", gap: 12, background: c.accent, padding: "8px 22px", fontFamily: "Poppins ExtraBold", fontSize: 34, color: "#FFF" }}>
+          <div style={{ position: "absolute", left: 50, top: 70, display: "flex", alignItems: "center", gap: 12, background: c.accent, padding: "8px 22px", fontFamily: "Poppins ExtraBold", fontSize: 34, color: c.onAccent ?? "#FFF" }}>
             <div style={{ width: 18, height: 18, borderRadius: 9, background: "#FFF", opacity: blink ? 1 : 0.3 }} /> LIVE
           </div>
           <div style={{ position: "absolute", left: 0, top: H - 120, width: W, height: 120, background: "#FFF", overflow: "hidden" }}>
             <div style={{ position: "absolute", left: 300 + x, top: 30, whiteSpace: "nowrap", fontFamily: "Poppins Bold", fontSize: 44, color: "#111" }}>{text}</div>
-            <div style={{ position: "absolute", left: 0, top: 0, height: 120, width: 280, background: c.accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Poppins ExtraBold", fontSize: 40, color: "#FFF" }}>BREAKING</div>
+            <div style={{ position: "absolute", left: 0, top: 0, height: 120, width: 280, background: c.accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Poppins ExtraBold", fontSize: 40, color: c.onAccent ?? "#FFF" }}>BREAKING</div>
           </div>
         </AbsoluteFill>
       );
@@ -490,7 +493,7 @@ function Frame({ tpl, props }: { tpl: VideoTemplate; props: TemplateReelProps })
     case "paper":
       return (
         <AbsoluteFill style={{ boxShadow: `inset 0 0 0 30px ${c.bg}, inset 0 0 0 34px #d8cdb2` }}>
-          <div style={{ position: "absolute", left: 60, top: 70, fontFamily: "Poppins ExtraBold", fontSize: 38, color: "#1d1d1d", background: c.accent, padding: "6px 24px", transform: "rotate(-3deg)", boxShadow: "0 6px 14px rgba(0,0,0,0.2)" }}>Notes ✎</div>
+          <div style={{ position: "absolute", left: 60, top: 70, fontFamily: "Poppins ExtraBold", fontSize: 38, color: c.onAccent ?? "#1d1d1d", background: c.accent, padding: "6px 24px", transform: "rotate(-3deg)", boxShadow: "0 6px 14px rgba(0,0,0,0.2)" }}>Notes ✎</div>
         </AbsoluteFill>
       );
     case "waveform": {
@@ -564,7 +567,7 @@ function Captions({ props, tpl, y }: { props: TemplateReelProps; tpl: VideoTempl
       case "neon_glow":
         return { color: on ? c.accent : "#FFF", textShadow: on ? `0 0 6px ${c.accent}88, 0 4px 12px rgba(0,0,0,0.95)` : `0 0 8px ${c.accent2}88, 0 4px 10px rgba(0,0,0,0.9)` };
       case "sticker":
-        return on ? { color: "#111", background: c.accent, padding: "0 14px", transform: "rotate(-3deg)", display: "inline-block", WebkitTextStroke: "0px", border: "6px solid #111" } : {};
+        return on ? { color: c.onAccent ?? "#111", background: c.accent, padding: "0 14px", transform: "rotate(-3deg)", display: "inline-block", WebkitTextStroke: "0px", border: "6px solid #111" } : {};
       case "clean":
         return { borderBottom: `6px solid ${on ? c.accent : "transparent"}` };
       case "box":
@@ -572,7 +575,7 @@ function Captions({ props, tpl, y }: { props: TemplateReelProps; tpl: VideoTempl
       case "gold_serif":
         return { color: on ? c.accent : "#FFF" };
       case "news":
-        return on ? { background: c.accent, color: "#FFF", padding: "0 10px" } : {};
+        return on ? { background: c.accent, color: c.onAccent ?? "#FFF", padding: "0 10px" } : {};
       case "marker":
         return on ? { background: `linear-gradient(180deg, transparent 45%, ${c.accent} 45%, ${c.accent} 92%, transparent 92%)` } : {};
       case "bubble":
@@ -623,7 +626,7 @@ export function TemplateReel(props: TemplateReelProps) {
     { family: "Poppins SemiBold", file: "Poppins-SemiBold.ttf" },
   ]);
   const frame = useCurrentFrame();
-  const tpl = VIDEO_TEMPLATES[props.template];
+  const tpl = withColour(VIDEO_TEMPLATES[props.template], props.colour);
   const t = frame / FPS;
   const current = props.scenes.find((s) => t >= s.start_s && t < s.end_s) ?? props.scenes.at(-1)!;
   const captionY = current.kind === "split" ? SPLIT_GEOMETRY[current.shape!].captionY : 1620;

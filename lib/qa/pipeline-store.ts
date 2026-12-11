@@ -53,7 +53,8 @@ const VIDEO_COLUMNS =
   "id, brand_id, post_id, script_id, avatar_id, kind, status, attempt, raw_path, final_path, duration_s, transcript, ai_label, watermark, counts_toward_plan, edit_manifest, qa_fix_note, edit_run_id";
 const BRAND_COLUMNS_BEFORE_TEMPLATES =
   "id, owner_id, name, niche, audience, offers, tone, sound_answers, samples, banned_words, language, profile_md, pillars, words_per_second, is_managed, autopilot_level, style_kit";
-const BRAND_COLUMNS = `${BRAND_COLUMNS_BEFORE_TEMPLATES}, video_template`;
+const BRAND_COLUMNS_BEFORE_COLOUR = `${BRAND_COLUMNS_BEFORE_TEMPLATES}, video_template`;
+const BRAND_COLUMNS = `${BRAND_COLUMNS_BEFORE_COLOUR}, video_colour`;
 /** Postgres "undefined column": a database where migration 20261207010000 has not been run yet. */
 const UNDEFINED_COLUMN = "42703";
 
@@ -72,9 +73,12 @@ export function createPipelineStore(): PipelineStore {
           .maybeSingle(),
         db.from("posts").select("id, status, format").eq("id", video.post_id).maybeSingle(),
         (async () => {
-          const answer = await db.from("brands").select(BRAND_COLUMNS).eq("id", video.brand_id).maybeSingle();
-          // Before migration 20261207010000 runs: the same row without a template (no the B-roll pick step).
-          if (answer.error?.code !== UNDEFINED_COLUMN) return answer;
+          // Newest columns first; a database where a migration has not run yet answers "undefined
+          // column": then the same row without the brand colour (20261211010000), then without a template.
+          const full = await db.from("brands").select(BRAND_COLUMNS).eq("id", video.brand_id).maybeSingle();
+          if (full.error?.code !== UNDEFINED_COLUMN) return full;
+          const noColour = await db.from("brands").select(BRAND_COLUMNS_BEFORE_COLOUR).eq("id", video.brand_id).maybeSingle();
+          if (noColour.error?.code !== UNDEFINED_COLUMN) return noColour;
           return db.from("brands").select(BRAND_COLUMNS_BEFORE_TEMPLATES).eq("id", video.brand_id).maybeSingle();
         })(),
       ]);

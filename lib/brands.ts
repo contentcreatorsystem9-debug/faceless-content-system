@@ -32,6 +32,8 @@ export type BrandRow = {
   style_kit?: string | null;
   /** lib/templates.ts id, null = old style (migration 20261207010000; older rows may not have it). */
   video_template?: string | null;
+  /** #RRGGBB in place of the template's accent (migration 20261211010000; absent before it). */
+  video_colour?: string | null;
   /** Client onboarding (migration 20261201020000; older rows/demo may not have them). */
   client_form_requested_at?: string | null;
   client_form_submitted_at?: string | null;

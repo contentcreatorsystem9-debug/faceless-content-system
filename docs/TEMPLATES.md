@@ -69,3 +69,18 @@ Code:
   fonts-liberation). `lib/templates.ts` is in the Trigger `additionalFiles` (test-checked).
 - Open: client logo and colours, the website showcase. `public/templates/` previews show the demo
   speaker's face and are public once deployed.
+
+## Brand colour (11 Dec 2026)
+
+- Owner: the admin (client page → Video template), the client (Your brand → Your video look) and Upload & Edit can pick a
+  colour for the template: "Template colours" (as designed), one of 10 swatches (`COLOUR_PRESETS` in `lib/templates.ts`),
+  or any colour typed as a hex code (`#1F6FEB`, `1f6feb` and `#abc` are accepted and saved as `#RRGGBB`).
+- Saved on `brands.video_colour` (migration `20261211010000`, check constraint `^#[0-9A-Fa-f]{6}$`, customers may read it,
+  writes only through server code). Uploads keep it in their JSON record (`colour`).
+- Drawn by `withColour(template, colour)`: the colour replaces the template's `accent` (seams, icons, the spoken word,
+  keyword boxes, Follow button, end-card ring); text on it turns dark or light (`onAccent`) so it stays readable.
+  `bg`, `accent2` and the rest of the look are unchanged.
+- When it is read: a client video reads the brand's template when the B-roll search starts and the brand's colour when its
+  edit starts (`startTemplateEdit`), so a change by the client or the team is used from the next video on. The colour is
+  saved in the plan (`template_plan.colour`), so re-edits of a video keep its colour; "Pick new B-roll" reads the brand again.
+- Before the migration the colour box is hidden (client and admin) and edits use the template's colours.

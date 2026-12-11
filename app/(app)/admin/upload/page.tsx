@@ -78,7 +78,7 @@ async function cardOf(meta: UploadMeta, progress: Progress): Promise<UploadCardD
     // A template video: only its music can be changed here; its look through "Change the look".
     onTemplate: Boolean(manifest.success && manifest.data.template_plan),
     face: manifest.success && manifest.data.template_plan ? faceSettingsOf(manifest.data.template_plan) : null,
-    look: { template: meta.template, personName: meta.person_name ?? "", personRole: meta.person_role ?? "" },
+    look: { template: meta.template, personName: meta.person_name ?? "", personRole: meta.person_role ?? "", colour: meta.colour },
     music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,
   };
 }

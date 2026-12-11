@@ -2,6 +2,7 @@
 
 import { Check, Play } from "lucide-react";
 import { useActionState, useState } from "react";
+import { ColourChoice } from "@/components/colour-choice";
 import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/plain-error";
 import { useWarmTemplatePreviews } from "@/hooks/use-warm-template-previews";
@@ -18,6 +19,8 @@ export function TemplatePicker({
   allowNone = false,
   disabled = false,
   buttonLabel = "Use this look",
+  savedColour = null,
+  colourAvailable = true,
 }: {
   action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
   /** The saved look (null = none yet / the old style). */
@@ -26,11 +29,16 @@ export function TemplatePicker({
   allowNone?: boolean;
   disabled?: boolean;
   buttonLabel?: string;
+  /** The saved brand colour (#RRGGBB); null = the template's own colours. */
+  savedColour?: string | null;
+  /** False before the colour's database update: the colour choice is hidden. */
+  colourAvailable?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, idle);
   useWarmTemplatePreviews();
   const [pick, setPick] = useState<TemplateId | "none" | null>(saved ?? (allowNone ? "none" : null));
-  const changed = pick !== (saved ?? (allowNone ? "none" : null));
+  const [colour, setColour] = useState(savedColour ?? "");
+  const changed = pick !== (saved ?? (allowNone ? "none" : null)) || (colourAvailable && colour !== (savedColour ?? ""));
 
   return (
     <form action={formAction} className="space-y-4">
@@ -84,6 +92,7 @@ export function TemplatePicker({
           );
         })}
       </div>
+      {colourAvailable && pick !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={disabled} /> : null}
       <div className="bg-background/95 sticky bottom-0 z-10 flex flex-col gap-2 border-t py-3 backdrop-blur sm:flex-row sm:items-center">
         <Button type="submit" disabled={disabled || pending || !pick || !changed} className="sm:min-w-44">
           {pending ? "Saving…" : buttonLabel}
@@ -93,7 +102,7 @@ export function TemplatePicker({
             {state.message}
           </p>
         ) : (
-          <p className="text-muted-foreground text-xs">Tap a look to see it move. A change is used for new videos only.</p>
+          <p className="text-muted-foreground text-xs">Tap a look to see it move. Change the look or the colour any time: your next videos use it.</p>
         )}
       </div>
     </form>

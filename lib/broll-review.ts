@@ -13,7 +13,7 @@ import type { CardSearch } from "@/lib/stock-cards";
 import { transcriptSchema } from "@/lib/stt";
 import { kitNameForBrand } from "@/lib/style-kits";
 import { draftParts, templatePlanSchema, type TemplatePartDraft, type TemplatePlan } from "@/lib/template-edit";
-import { isTemplateId, type TemplateId } from "@/lib/templates";
+import { isTemplateId, normaliseHex, type TemplateId } from "@/lib/templates";
 
 // Template B-roll (owner, 7 Dec 2026; automatic since 11 Dec 2026: "no person picks the B-roll").
 // For a client with a template, after the audio check passes (task broll-search):
@@ -233,7 +233,9 @@ export async function startTemplateEdit(
   if (!ctx || !(WAITING_STATUSES as readonly string[]).includes(ctx.video.status)) throw new PlainError(BROLL_REVIEW_ERRORS.gone);
   if (!ctx.video.raw_path) throw new PlainError("This video has no render file to edit.");
   const choices = choicesFrom(review, input.picks);
-  const plan = planFromChoices(review, choices);
+  // The brand's colour as it is NOW (the client or the team may have changed it since the last video).
+  const colour = normaliseHex(ctx.brand?.video_colour);
+  const plan = { ...planFromChoices(review, choices), ...(colour ? { colour } : {}) };
   if (!(await deps.reviews.claim(input.videoId, choices, input.admin))) throw new PlainError(BROLL_REVIEW_ERRORS.taken);
   const job: EditJob = {
     ...editJobFor(ctx),

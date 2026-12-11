@@ -9,7 +9,7 @@ import { timeBeats } from "@/lib/scene-timing";
 import type { CardSearch } from "@/lib/stock-cards";
 import { kitNameForBrand } from "@/lib/style-kits";
 import { draftParts, type TemplatePlan } from "@/lib/template-edit";
-import type { TemplateId } from "@/lib/templates";
+import { normaliseHex, type TemplateId } from "@/lib/templates";
 import type { UploadMeta } from "@/lib/uploads/meta";
 import { ctaOf, hookOf } from "@/lib/uploads/script";
 
@@ -70,13 +70,19 @@ export function templateJob(base: EditJob, plan: TemplatePlan): EditJob {
 }
 
 /**
- * The name and role the team gave, on a template video's name tag and end card. Applied to every
- * edit of the upload (first edit, music change, word fixes), since re-edits are built from the saved
- * manifest, which has no name.
+ * The name and role the team gave, on a template video's name tag and end card, and the colour they
+ * chose. Applied to every edit of the upload (first edit, music change, word fixes), since re-edits
+ * are built from the saved manifest, which has no name.
  */
-export function withPerson(job: EditJob, meta: Pick<UploadMeta, "person_name" | "person_role">): EditJob {
+export function withPerson(job: EditJob, meta: Pick<UploadMeta, "person_name" | "person_role"> & { colour?: string | null }): EditJob {
+  if (!job.templatePlan) return job;
+  const colour = normaliseHex(meta.colour);
+  const { colour: _old, ...plan } = job.templatePlan;
+  void _old;
+  let out: EditJob = { ...job, templatePlan: colour ? { ...plan, colour } : plan };
   const name = meta.person_name?.trim();
-  if (!job.templatePlan || !name) return job;
+  if (!name) return out;
   const role = meta.person_role?.trim() ?? "";
-  return { ...job, scenesBrand: { name: name.slice(0, 80), tag: (role || "Video").slice(0, 40), role_label: role.slice(0, 60) } };
+  out = { ...out, scenesBrand: { name: name.slice(0, 80), tag: (role || "Video").slice(0, 40), role_label: role.slice(0, 60) } };
+  return out;
 }

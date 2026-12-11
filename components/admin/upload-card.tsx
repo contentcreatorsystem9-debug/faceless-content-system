@@ -4,6 +4,7 @@ import { Download, RotateCcw, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import { changeUploadLookAction, deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/(app)/admin/upload/actions";
 import { PersonFields, TemplateChoice, type LookChoice } from "@/components/admin/template-choice";
+import { ColourChoice } from "@/components/colour-choice";
 import { announce } from "@/components/progress/announcer";
 import { RevisionPanel, type Track } from "@/components/admin/revision-panel";
 import { StableVideo } from "@/components/admin/stable-video";
@@ -32,7 +33,7 @@ export type UploadCardData = {
   voiceUrl: string | null;
   scenes: SceneRow[] | null;
   onTemplate: boolean;
-  look: { template: TemplateId | null; personName: string; personRole: string };
+  look: { template: TemplateId | null; personName: string; personRole: string; colour: string | null };
   music: { name: string | null; percent: number } | null;
   face: FaceSettings | null;
 };
@@ -61,6 +62,7 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
   const [look, setLook] = useState<LookChoice>(item.look.template ?? "none");
   const [personName, setPersonName] = useState(item.look.personName);
   const [personRole, setPersonRole] = useState(item.look.personRole);
+  const [colour, setColour] = useState(item.look.colour ?? "");
   const ready = item.status === "ready";
 
   return (
@@ -118,6 +120,7 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
               <input type="hidden" name="id" value={item.id} />
               <TemplateChoice value={look} onChange={setLook} disabled={changing} />
               {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={changing} /> : null}
+              {look !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={changing} /> : null}
               <p className="text-muted-foreground text-xs">The video is made again in this look, with new clips and music. The words heard stay the same.</p>
               <Button type="submit" variant="outline" disabled={changing}>
                 {changing ? "Starting…" : "Make it in this look"}

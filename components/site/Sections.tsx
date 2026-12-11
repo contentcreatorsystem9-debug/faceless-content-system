@@ -95,11 +95,11 @@ export function TwinPicture() {
   return (
     <section className="px-4 pb-24">
       <div className="relative mx-auto grid max-w-6xl grid-cols-2 items-center gap-4 md:grid-cols-[1fr_1fr_auto_1fr_1fr]">
-        <VideoColumn ids={["p-doctor", "villa", "p-chef"]} offset="hidden md:block" />
-        <VideoColumn ids={["studio", "p-realestate", "yacht"]} reverse offset="hidden md:block" />
+        <VideoColumn ids={["p-doctor", "r-finance", "villa", "p-chef"]} offset="hidden md:block" />
+        <VideoColumn ids={["studio", "r-lawyer", "p-realestate", "yacht"]} reverse offset="hidden md:block" />
         <div className="col-span-2 flex justify-center md:col-span-1"><RecordPhone /></div>
-        <VideoColumn ids={["p-fitness", "rooftop", "p-coach"]} />
-        <VideoColumn ids={["p-realestate", "street", "p-doctor"]} reverse />
+        <VideoColumn ids={["p-fitness", "r-trainer", "rooftop", "p-coach"]} />
+        <VideoColumn ids={["r-realestate", "street", "r-doctor", "p-doctor"]} reverse />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-background to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-background to-transparent" />
         <button type="button" onClick={toggle} className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-card hover:text-foreground">
@@ -199,13 +199,13 @@ export function FinishedVideos() {
       <div className="mx-auto mt-12 flex max-w-7xl snap-x snap-mandatory gap-5 overflow-x-auto px-2 pb-4 xl:justify-center xl:overflow-visible">
         {editedSamples.map((s, i) => (
           <Reveal key={s.id} delay={i * 90} className="flex shrink-0 snap-center flex-col items-center">
-            <TwinVideo scene={s} className="aspect-[9/16] w-[220px] ring-1 ring-border" showLabel={false} showBadge={false} showCaption={false} shade={false} soundToggle />
+            <TwinVideo scene={s} className="aspect-[9/16] w-[220px] ring-1 xl:w-[180px] ring-border" showLabel={false} showBadge={false} showCaption={false} shade={false} soundToggle />
             <p className="mt-3 text-sm font-semibold">{s.label}</p>
             <p className="text-xs text-muted-foreground">{s.look} look · {s.language}</p>
           </Reveal>
         ))}
       </div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">Samples with AI-made people, not real clients. Turn the sound on to hear them.</p>
+      <p className="mt-6 text-center text-sm text-muted-foreground">Samples: AI-made people and one of our own team, not real clients. Turn the sound on to hear them.</p>
     </section>
   );
 }

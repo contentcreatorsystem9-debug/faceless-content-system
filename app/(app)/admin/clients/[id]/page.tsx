@@ -20,7 +20,7 @@ import { StyleKitForm } from "@/components/admin/style-kit-form";
 import { isStyleKitName, kitForBrand, kitNameForBrand, VIDEO_LAYOUTS } from "@/lib/style-kits";
 import { saveStyleKitAction, saveVideoTemplateAction } from "./style-actions";
 import { TemplatePicker } from "@/components/template-picker";
-import { isTemplateId } from "@/lib/templates";
+import { isHexColour, isTemplateId } from "@/lib/templates";
 import { ClientStepsButtons } from "@/components/admin/client-steps";
 import { brandStep } from "@/lib/customer-onboarding";
 import { emailClientReadyAction, sendProfileToClientAction } from "./client-steps-actions";
@@ -96,8 +96,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
         <CardHeader>
           <CardTitle>Video template</CardTitle>
           <p className="text-muted-foreground text-sm">
-            The look new videos are made in. With a template, the AI picks the stock clips for each video, then the edit runs. The client can
-            also choose this on their Your brand page.
+            The look and colour new videos are made in. With a template, the AI picks the stock clips for each video, then the edit runs. The
+            client can also choose (and change) this on their Your brand page; the next video always uses what is saved then.
           </p>
         </CardHeader>
         <CardContent>
@@ -106,6 +106,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
             saved={isTemplateId(brand.video_template) ? brand.video_template : null}
             allowNone
             buttonLabel="Save template"
+            savedColour={isHexColour(brand.video_colour) ? brand.video_colour : null}
+            colourAvailable={"video_colour" in brand}
           />
         </CardContent>
       </Card>

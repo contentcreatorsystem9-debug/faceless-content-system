@@ -15,7 +15,7 @@ import { editJobFor } from "@/lib/qa/edit-job";
 import { proposeRevision, startRevision } from "@/lib/qa/revision";
 import { proposalState } from "@/lib/qa/revision-answer";
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
-import { TEMPLATE_IDS } from "@/lib/templates";
+import { BAD_COLOUR, normaliseHex, TEMPLATE_IDS } from "@/lib/templates";
 import { extensionOf, isBusy, UPLOAD_EXTENSIONS, type UploadMeta } from "@/lib/uploads/meta";
 import { correctedPlan, ctaOf, hookOf } from "@/lib/uploads/script";
 import { getUpload, removeUpload, saveUpload, sourceExists, sourceUploadLink, uploadContext, uploadRevisionStore } from "@/lib/uploads/store";
@@ -33,11 +33,18 @@ const look = {
   template: z.enum([...TEMPLATE_IDS, "none"]).default("none"),
   personName: z.string().trim().max(80, "The name can be 80 letters at most.").default(""),
   personRole: z.string().trim().max(60, "The role can be 60 letters at most.").default(""),
+  // "" = the template's own colours; else a colour code (owner, 11 Dec 2026).
+  colour: z
+    .string()
+    .trim()
+    .default("")
+    .refine((v) => v === "" || normaliseHex(v) !== null, BAD_COLOUR),
 };
-const lookFields = (input: { template: string; personName: string; personRole: string }) => ({
+const lookFields = (input: { template: string; personName: string; personRole: string; colour: string }) => ({
   template: input.template === "none" ? null : (input.template as UploadMeta["template"]),
   person_name: input.personName || null,
   person_role: input.personRole || null,
+  colour: input.template === "none" ? null : normaliseHex(input.colour),
 });
 
 const newUpload = z.object({
@@ -59,6 +66,7 @@ export async function createUploadAction(input: {
   template?: string;
   personName?: string;
   personRole?: string;
+  colour?: string;
 }): Promise<{ ok: true; id: string; url: string } | { ok: false; message: string }> {
   await requireAdmin();
   const parsed = newUpload.safeParse(input);
@@ -135,6 +143,7 @@ export async function changeUploadLookAction(_prev: ActionState, formData: FormD
     template: formData.get("template") ?? undefined,
     personName: formData.get("personName") ?? undefined,
     personRole: formData.get("personRole") ?? undefined,
+    colour: formData.get("colour") ?? undefined,
   });
   if (!id.success) return { status: "error", message: NOT_FOUND };
   if (!chosen.success)

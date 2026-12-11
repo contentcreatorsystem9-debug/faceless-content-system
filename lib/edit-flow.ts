@@ -788,6 +788,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         handle: "",
         ...(follow !== undefined ? { follow_at_s: follow } : {}),
         ...(plan.template === "breaking_news" ? { ticker: job.hook.slice(0, 140) } : {}),
+        ...(plan.colour ? { colour: plan.colour } : {}),
         ...(cardS > 0 ? { end_card: { start_s: voiceS, still_s: await stillMoment() } } : {}),
         ...(plan.face_fit || plan.face_adjust
           ? {

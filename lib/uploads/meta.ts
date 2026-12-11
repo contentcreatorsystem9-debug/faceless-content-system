@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { RETENTION, UPLOAD_EDIT } from "@/lib/qa/config";
 import { transcriptSchema } from "@/lib/stt";
-import { TEMPLATE_IDS } from "@/lib/templates";
+import { HEX_COLOUR, TEMPLATE_IDS } from "@/lib/templates";
 
 // Upload & Edit (owner, 3 Dec 2026): the team uploads a recording of a person talking and downloads
 // it edited. It is the team's own tool: no client, no plan slot, no QA gates, no database rows. One
@@ -38,6 +38,8 @@ export const uploadMetaSchema = z.object({
   /** Name and role on a template's name tag and end card (both optional). */
   person_name: z.string().trim().max(80).nullable().default(null),
   person_role: z.string().trim().max(60).nullable().default(null),
+  /** The colour in place of the template's accent (#RRGGBB); null = the template's own colours. */
+  colour: z.string().regex(HEX_COLOUR).nullable().catch(null).default(null),
 });
 
 export type UploadMeta = z.infer<typeof uploadMetaSchema>;

@@ -381,6 +381,23 @@ describe("avatars (Phase 3 twin creation)", () => {
     });
   });
 
+  it("brand colour: brands.video_colour takes #RRGGBB or nothing; customers read it but never write it", async () => {
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set video_colour = '#FF3D8B' where id = $1", [BRAND_A]);
+      for (const bad of ["pink", "#FFF", "#GG0000", "#FF3D8B; drop table x"]) {
+        await expect(db.query("update public.brands set video_colour = $2 where id = $1", [BRAND_A, bad])).rejects.toThrow(/check constraint/);
+      }
+    });
+    await asUser(USER_A, async () => {
+      expect((await db.query("select video_colour from public.brands where id = $1", [BRAND_A])).rows).toEqual([{ video_colour: "#FF3D8B" }]);
+      expect((await db.query("select video_colour from public.brands where id = $1", [BRAND_B])).rows).toEqual([]);
+      await expect(db.query("update public.brands set video_colour = '#000000' where id = $1", [BRAND_A])).rejects.toThrow(/permission denied/);
+    });
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set video_colour = null where id = $1", [BRAND_A]);
+    });
+  });
+
   it("Choose B-roll: broll_reviews is server only and takes only waiting or chosen", async () => {
     await asRole("service_role", null, async () => {
       expect((await db.query<{ on: boolean }>("select relrowsecurity as on from pg_class where relname = 'broll_reviews'")).rows).toEqual([{ on: true }]);
@@ -721,7 +738,7 @@ describe("audit fix 9: customer-safe columns on brands, posts, scripts, consents
         "language", "pillars", "posting_days", "posts_per_week", "audience_countries", "posting_times_override",
         "autopilot_level", "profile_md", "current_version", "contact_email", "created_at",
         "client_form_requested_at", "client_form_submitted_at", "profile_sent_at", "profile_approved_at",
-        "video_template",
+        "video_template", "video_colour",
       ],
       internal: ["engine", "words_per_second", "is_managed", "paused", "style_kit"],
     },

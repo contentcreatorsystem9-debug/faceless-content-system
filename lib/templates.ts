@@ -186,6 +186,57 @@ export function isTemplateId(value: unknown): value is TemplateId {
   return typeof value === "string" && (TEMPLATE_IDS as readonly string[]).includes(value);
 }
 
+/** A brand colour as the pickers and the database keep it: #RRGGBB. */
+export const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+export function isHexColour(value: unknown): value is string {
+  return typeof value === "string" && HEX_COLOUR.test(value);
+}
+/** "#abc", "abc", " #AABBCC " → "#AABBCC"; anything else → null. */
+export function normaliseHex(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  let v = value.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(v)) v = v.split("").map((c) => c + c).join("");
+  return /^[0-9a-fA-F]{6}$/.test(v) ? `#${v.toUpperCase()}` : null;
+}
+
+/** A colour from a form: "" or missing = none (the template's colours); a bad code = "bad". */
+export function colourFromForm(value: FormDataEntryValue | null): string | null | "bad" {
+  if (value === null || (typeof value === "string" && value.trim() === "")) return null;
+  return normaliseHex(value) ?? "bad";
+}
+export const BAD_COLOUR = "That colour code is not right. Use # and 6 letters or numbers, like #1F6FEB.";
+
+/** The colour swatches in the pickers (owner, 11 Dec 2026); any other colour can be typed as hex. */
+export const COLOUR_PRESETS = [
+  { name: "Gold", hex: "#D4AF37" },
+  { name: "Yellow", hex: "#FFD400" },
+  { name: "Orange", hex: "#FF7A00" },
+  { name: "Red", hex: "#E10600" },
+  { name: "Pink", hex: "#FF3D8B" },
+  { name: "Purple", hex: "#8B5CF6" },
+  { name: "Blue", hex: "#1F6FEB" },
+  { name: "Sky", hex: "#3DA9FF" },
+  { name: "Teal", hex: "#00C2A8" },
+  { name: "Green", hex: "#22C55E" },
+] as const;
+
+/** True for a light colour (dark text on it reads better). */
+export function isLightColour(hex: string): boolean {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150;
+}
+
+/**
+ * The template in the brand's own colour (owner, 11 Dec 2026): the colour replaces the accent
+ * (seams, icons, the spoken word, boxes, buttons) and text on it turns dark or light to stay readable.
+ * No colour (or a bad one) = the template exactly as designed.
+ */
+export function withColour(template: VideoTemplate, colour: string | null | undefined): VideoTemplate {
+  const hex = normaliseHex(colour);
+  if (!hex) return template;
+  return { ...template, colours: { ...template.colours, accent: hex, onAccent: isLightColour(hex) ? "#111111" : "#FFFFFF" } };
+}
+
 export type CaptionLook = "serif_chip" | "neon_glow" | "sticker" | "clean" | "box" | "gold_serif" | "news" | "marker" | "bubble" | "big_center";
 export type IconLook = "neon" | "sticker" | "line" | "gold" | "doodle";
 export type KeywordLook = "red_box" | "neon_box" | "sticker" | "underline" | "box" | "gold" | "news" | "marker" | "tag";
@@ -207,6 +258,8 @@ export type VideoTemplate = {
     /** Second colour (boxes, the follow button). */
     accent2: string;
     text: string;
+    /** Text on the accent colour, set only when the brand's own colour replaces the accent (withColour). */
+    onAccent?: string;
   };
   heading: FontName;
   caption: CaptionLook;

@@ -83,18 +83,18 @@ async function BrandContent() {
 
 /** "Your video look": the 9 templates; the saved one is ticked. Hidden until the database has the column. */
 async function VideoLook({ brandId, preview }: { brandId: string; preview: boolean }) {
-  const { available, template } = await getClientVideoTemplate(brandId);
+  const { available, template, colourAvailable, colour } = await getClientVideoTemplate(brandId);
   if (!available) return null;
   return (
     <Card>
       <CardHeader>
         <CardTitle>Your video look</CardTitle>
         <p className="text-muted-foreground mt-1 text-sm">
-          {template ? "This is the look of your videos. You can change it any time." : "Pick how your videos look. You can change it any time."}
+          {template ? "This is the look and colour of your videos. You can change them any time; your next videos use what you save." : "Pick how your videos look and their colour. You can change it any time."}
         </p>
       </CardHeader>
       <CardContent>
-        <TemplatePicker action={saveClientTemplateAction} saved={template} disabled={preview} />
+        <TemplatePicker action={saveClientTemplateAction} saved={template} disabled={preview} savedColour={colour} colourAvailable={colourAvailable} />
       </CardContent>
     </Card>
   );

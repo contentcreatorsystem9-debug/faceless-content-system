@@ -44,15 +44,27 @@ export const people: Scene[] = [
   { id: "p-coach", label: "Business coach", long: "a business coach in his office", poster: "/images/person-coach.jpg", video: "/videos/person-coach.mp4", caption: ["film", "once"] },
 ];
 
+// The same five sample people as "Finished videos" below, before any editing (owner, 11 Dec 2026):
+// the plain AI twin clip, on the video wall. Muted copies; AI-made people, not clients.
+export const rawSamples: Scene[] = [
+  { id: "r-finance", label: "Financial advisor", long: "a financial advisor at his desk", poster: "/images/raw-finance.jpg", video: "/videos/raw-finance.mp4", caption: ["", ""] },
+  { id: "r-lawyer", label: "Lawyer", long: "a lawyer in her office", poster: "/images/raw-lawyer.jpg", video: "/videos/raw-lawyer.mp4", caption: ["", ""] },
+  { id: "r-trainer", label: "Fitness trainer", long: "a fitness trainer in the gym", poster: "/images/raw-trainer.jpg", video: "/videos/raw-trainer.mp4", caption: ["", ""] },
+  { id: "r-realestate", label: "Real estate agent", long: "a real estate agent in a home", poster: "/images/raw-realestate.jpg", video: "/videos/raw-realestate.mp4", caption: ["", ""] },
+  { id: "r-doctor", label: "Doctor", long: "a doctor in his clinic", poster: "/images/raw-doctor.jpg", video: "/videos/raw-doctor.mp4", caption: ["", ""] },
+];
+
 // Finished videos (11 Dec 2026): the five sample people above-style clips (AI-made, not clients),
-// edited by our own engine on five of the nine templates: captions, stock clips, music, end card.
+// (plus the business coach: Sir's Airbnb clip, the ready-made Podcast Clip template preview) edited by our own engine, each on its own template: captions, stock clips, music, end card.
 export type EditedSample = Scene & { look: string; language: string };
 export const editedSamples: EditedSample[] = [
+  { id: "e-coach", label: "Business coach", long: "a business coach (one of our own team) telling the Airbnb story", look: "Podcast Clip", language: "Roman Urdu", poster: "/images/edited-coach.jpg", video: "/videos/edited-coach.mp4", caption: ["", ""] },
   { id: "e-realestate", label: "Real estate agent", long: "a real estate agent", look: "Luxury Gold", language: "English", poster: "/images/edited-realestate.jpg", video: "/videos/edited-realestate.mp4", caption: ["", ""] },
-  { id: "e-lawyer", label: "Lawyer", long: "a lawyer", look: "Corporate Pro", language: "English", poster: "/images/edited-lawyer.jpg", video: "/videos/edited-lawyer.mp4", caption: ["", ""] },
+  { id: "e-lawyer", label: "Lawyer", long: "a lawyer", look: "Split Story", language: "English", poster: "/images/edited-lawyer.jpg", video: "/videos/edited-lawyer.mp4", caption: ["", ""] },
   { id: "e-trainer", label: "Fitness trainer", long: "a fitness trainer", look: "Bold Pop", language: "Roman Urdu", poster: "/images/edited-trainer.jpg", video: "/videos/edited-trainer.mp4", caption: ["", ""] },
   { id: "e-doctor", label: "Doctor", long: "a doctor", look: "Clean Minimal", language: "Roman Urdu", poster: "/images/edited-doctor.jpg", video: "/videos/edited-doctor.mp4", caption: ["", ""] },
   { id: "e-finance", label: "Financial advisor", long: "a financial advisor", look: "Neon Documentary", language: "English", poster: "/images/edited-finance.jpg", video: "/videos/edited-finance.mp4", caption: ["", ""] },
 ];
 
-export const sceneById = (id: string): Scene => scenes.find((s) => s.id === id) ?? people.find((s) => s.id === id) ?? scenes[0]!;
+export const sceneById = (id: string): Scene =>
+  scenes.find((s) => s.id === id) ?? people.find((s) => s.id === id) ?? rawSamples.find((s) => s.id === id) ?? scenes[0]!;
