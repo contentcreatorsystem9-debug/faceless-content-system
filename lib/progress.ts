@@ -23,7 +23,7 @@ export type Progress = {
   headline: string;
   /** A real percent when we have one; else the bar follows the steps. */
   percent?: number;
-  /** Admin only: where the person who is waited for acts (e.g. the Choose B-roll page). */
+  /** Admin only: where the person who is waited for acts. */
   link?: { href: string; label: string };
 };
 
@@ -52,7 +52,7 @@ export function videoProgress(status: string, audience: Audience): Progress | nu
     case "rendered":
       return at(0, "running", client ? "Your video is being made" : "Rendering the video");
     case "audio_qa":
-      return at(1, "running", client ? "Checking the sound and picking pictures" : "Gate 3 audio check (template clients: then Choose B-roll)");
+      return at(1, "running", client ? "Checking the sound and picking pictures" : "Gate 3 audio check (template clients: then the AI picks the B-roll)");
     case "editing":
       return at(2, "running", client ? "Adding captions and music" : "Editing: captions, b-roll, music");
     case "final_qa":
@@ -69,17 +69,6 @@ export function videoProgress(status: string, audience: Audience): Progress | nu
     default:
       return null;
   }
-}
-
-/**
- * A template video that waits for a person in Choose B-roll (after its audio check): nothing is
- * being made, so no spinner and no percent (7 Dec 2026, owner: "why does it still show 14%?").
- */
-export function brollWaitingProgress(audience: Audience): Progress {
-  const steps = VIDEO_STEPS[audience];
-  return audience === "client"
-    ? { steps, current: 1, state: "waiting", headline: "Our team is picking the pictures for your video" }
-    : { steps, current: 1, state: "waiting", headline: "Waiting for you in Choose B-roll: pick the clips, then press Make the edit" };
 }
 
 export type ConsentSnapshot = {

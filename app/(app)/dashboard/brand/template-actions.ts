@@ -41,7 +41,7 @@ export async function saveClientTemplateAction(_prev: ActionState, formData: For
     brandId: brand.id,
     kind: "admin_notice",
     subject: `Video look chosen: ${brand.name}`,
-    lines: [`${brand.name} chose the video look “${name}”.`, "New videos use it: each one waits in Choose B-roll before the edit."],
+    lines: [`${brand.name} chose the video look “${name}”.`, "New videos use it: the AI picks the clips for each one, then the edit runs."],
   });
   revalidatePath("/dashboard/brand");
   return { status: "ok", message: `Saved: ${name}. Your next videos use this look.` };

@@ -39,7 +39,7 @@ export function TemplatePicker({
           >
             <input type="radio" name="template" value="none" checked={pick === "none"} onChange={() => setPick("none")} className="sr-only" disabled={disabled} />
             <span className="text-sm font-medium">None</span>
-            <span className="text-muted-foreground text-xs">The old style (Video style above). No Choose B-roll step.</span>
+            <span className="text-muted-foreground text-xs">The old style (Video style above).</span>
             {pick === "none" ? <Tick /> : null}
           </label>
         ) : null}

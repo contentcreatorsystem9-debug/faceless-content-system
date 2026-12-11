@@ -12,7 +12,7 @@ import { runVisualGate, type VisualGateDeps, type VisualGateOutcome } from "@/li
 // (by id, with `key` as a global idempotency key, so a retry never starts a step twice).
 //
 //   render finished ('rendered', poll-render)   → audio-qa      (Gate 3)
-//   Gate 3 passed                                → edit-video (a template brand: broll-search, then an admin's Choose B-roll)
+//   Gate 3 passed                                → edit-video (a template brand: broll-search, then the AI picks the clips)
 //   Gate 3 failed once (fixable)                 → the re-render was sent → poll-render (or render-video when all slots were busy)
 //   edit finished into final_qa                  → technical-qa  (Gate 4)
 //   Gate 4 failed once                           → edit-video again (the one rebuild)
@@ -63,8 +63,8 @@ export async function afterRender(videoId: string, deps: AudioGateDeps): Promise
   if (outcome.status === "passed") {
     const ctx = await deps.store.getGateContext(videoId);
     if (!ctx) return { outcome, next: null };
-    // A client with a template (owner, 7 Dec 2026): the stock offers are searched and an admin
-    // chooses them (Admin → Choose B-roll) before the edit. Everyone else: the edit starts now.
+    // A client with a template (owner, 7 Dec 2026): the stock offers are searched and the AI picks
+    // them (lib/broll-review.ts, task broll-search), which then starts the edit. Everyone else: the edit starts now.
     if (isTemplateId(ctx.brand?.video_template)) return { outcome, next: { taskId: "broll-search", payload: { videoId }, key: `broll-search-${videoId}-1` } };
     return { outcome, next: { taskId: "edit-video", payload: editJobFor(ctx), key: `edit-${videoId}-1` } };
   }

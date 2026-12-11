@@ -6,13 +6,15 @@ import { assertMockAllowed, isMockPexels, readEnv } from "@/lib/config";
 import { PEXELS_LIMITS } from "@/lib/broll";
 import { safeDownload, systemResolver } from "@/lib/safe-download";
 import { pixabaySource } from "@/lib/stock-pixabay";
+import type { ClaudeImage } from "@/lib/claude";
 
-// Choose B-roll (owner, 7 Dec 2026): stock OFFERS as plain cards (preview picture, small file to
-// watch, the file to download), so an admin can choose before the edit. Searching downloads
-// nothing and asks no AI: only the free Pexels / Pixabay search APIs. The chosen card is
-// downloaded by the editor (downloadCard), through the same safe downloader as every stock file.
+// Template B-roll: stock OFFERS as plain cards (preview picture, small file to watch, the file to
+// download). Searching downloads nothing: only the free Pexels / Pixabay search APIs. The AI picks
+// one per part from the preview pictures (lib/broll-review.ts autoPicks; owner, 11 Dec 2026: no
+// person picks any more). The chosen card is downloaded by the editor (downloadCard), through the
+// same safe downloader as every stock file.
 
-/** How many offers per part the admin sees. */
+/** How many offers per part are searched. */
 export const CARD_LIMITS = { videos: 6, photos: 4 } as const;
 
 export type CardSearch = (keyword: string, kind: "video" | "photo") => Promise<StockCard[]>;
@@ -106,3 +108,22 @@ export const downloadCard: CardDownload = async (card, dir) => {
     credit: card.credit,
   };
 };
+
+/** A small copy of an offer's preview picture, for the AI picture check (lib/broll-review.ts autoPicks). */
+export async function loadCardPreview(card: StockCard): Promise<ClaudeImage> {
+  const url = new URL(card.thumb);
+  if (card.provider === "Pexels") {
+    url.searchParams.set("auto", "compress");
+    url.searchParams.set("w", "480");
+  }
+  const got = await safeDownload(url.href, {
+    resolve: systemResolver,
+    allowedHosts: HOSTS[card.provider],
+    maxBytes: 4 * 1024 * 1024,
+    maxRedirects: 3,
+    timeoutMs: 30_000,
+    kind: "image",
+  });
+  if (got.contentType !== "image/jpeg" && got.contentType !== "image/png") throw new Error(`unsupported picture type ${got.contentType}`);
+  return { mediaType: got.contentType, data: Buffer.from(got.bytes).toString("base64") };
+}

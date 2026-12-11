@@ -8,7 +8,7 @@ import { ICON_NAMES, TEMPLATE_IDS, type IconName, type TemplatePart } from "@/li
 //
 // The scene director's timed beats become the template's PARTS: the hook and the ask stay on the
 // speaker; every other part may show one stock clip or photo, which an admin chooses on
-// Admin → Choose B-roll (or "none": then that part gets a design over the speaker instead: an
+// the automatic B-roll pick (or "none": then that part gets a design over the speaker instead: an
 // icon, a keyword box, a big number). On-screen words always come from the script itself:
 // a keyword must be words that are said in that part, a big number only when a number is said.
 

@@ -1,20 +1,24 @@
-import { logger, schemaTask } from "@trigger.dev/sdk";
+import { logger, schemaTask, tasks } from "@trigger.dev/sdk";
 import { z } from "zod";
-import { notifyAdmins } from "../lib/admin-notify";
-import { prepareBrollReview } from "../lib/broll-review";
+import { autoPicks, prepareBrollReview, startTemplateEdit } from "../lib/broll-review";
 import { createBrollReviewStore } from "../lib/broll-review-store";
+import { percentForGain } from "../lib/music-levels";
+import { editManifestSchema } from "../lib/qa/edit-manifest";
 import { runClaudeTask } from "../lib/claude";
 import { gateCrashed } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
 import { createDirector } from "../lib/scene-director";
-import { getCardSearch } from "../lib/stock-cards";
+import { getCardSearch, loadCardPreview } from "../lib/stock-cards";
+import type { editVideoTask } from "./edit-video";
 
-// Choose B-roll, step 1 (lib/broll-review.ts): for a client with a template, after Gate 3 passed.
-// The scene director splits the final script into parts, the free stock searches offer clips and
-// photos for each middle part (nothing downloaded), and the list waits for an admin on
-// Admin → Choose B-roll. The admins get one email. Started by audio-qa (key broll-search-<video>-1).
+// Template B-roll (lib/broll-review.ts), for a client with a template, after Gate 3 passed:
+// the scene director splits the final script into parts, the free stock searches offer clips and
+// photos for each middle part, the AI looks at the preview pictures and picks one per part (or
+// none: a design), and the edit starts. No person picks (owner, 11 Dec 2026). Started by audio-qa
+// (key broll-search-<video>-1), or by the QA queue's "Pick new B-roll" (again = true: the clips of
+// the last edit are not used again).
 
-export const brollSearchPayload = z.object({ videoId: z.string().uuid() });
+export const brollSearchPayload = z.object({ videoId: z.string().uuid(), again: z.boolean().optional() });
 
 /** A crash after the last retry: the video (still in audio_qa) goes to the QA queue with a plain reason. */
 export async function brollSearchFailed({ payload, error }: { payload: { videoId: string }; error: unknown }): Promise<void> {
@@ -24,38 +28,52 @@ export async function brollSearchFailed({ payload, error }: { payload: { videoId
 export const brollSearchTask = schemaTask({
   id: "broll-search",
   schema: brollSearchPayload,
-  // Light work: one AI call (the director) and a few stock searches.
+  // Light work: the director, a few stock searches and small picture checks.
   machine: "small-2x",
-  maxDuration: 600,
+  maxDuration: 900,
   retry: { maxAttempts: 3, minTimeoutInMs: 30_000, maxTimeoutInMs: 300_000, factor: 2 },
   onFailure: brollSearchFailed,
-  run: async ({ videoId }) => {
+  run: async ({ videoId, again }) => {
     const pipeline = createPipelineStore();
-    const outcome = await prepareBrollReview(videoId, {
-      pipeline,
-      reviews: createBrollReviewStore(),
-      search: getCardSearch(),
-      director: createDirector(async () => {
-        const gate = await pipeline.getGateContext(videoId);
-        if (!gate) throw new Error("the video has no brand to direct for");
-        return gate.brand;
-      }, (task, context) => runClaudeTask(task, context)),
-    });
+    const reviews = createBrollReviewStore();
+    // Pick new B-roll: the clips the last edit used are not chosen again.
+    const before = again ? await reviews.get(videoId) : null;
+    const avoid = new Set(Object.values(before?.choices ?? {}).flatMap((card) => (card ? [card.id] : [])));
+    // ...and the music of the last edit stays (a Storage track and its volume).
+    const lastMusic = again ? editManifestSchema.safeParse((await pipeline.getGateContext(videoId))?.video.edit_manifest) : null;
+    const music = lastMusic?.success && lastMusic.data.music?.bed_id.startsWith("storage:") ? lastMusic.data.music : null;
+
+    const director = createDirector(async () => {
+      const gate = await pipeline.getGateContext(videoId);
+      if (!gate) throw new Error("the video has no brand to direct for");
+      return gate.brand;
+    }, (task, context) => runClaudeTask(task, context));
+
+    const outcome = await prepareBrollReview(videoId, { pipeline, reviews, search: getCardSearch(), director });
     logger.log("B-roll offers ready", { videoId, ...outcome });
-    if (outcome.status === "waiting") {
-      const ctx = await pipeline.getGateContext(videoId);
-      if (ctx) {
-        await notifyAdmins({
-          brandId: ctx.video.brand_id,
-          kind: "admin_notice",
-          subject: `Choose B-roll: ${ctx.brand.name || "a client"}`,
-          lines: [
-            `A video for ${ctx.brand.name || "a client"} is waiting for its B-roll: ${outcome.parts} parts, ${outcome.offered} clips and photos offered.`,
-            "Open Admin → Choose B-roll, pick a clip for each part (or None), then press Make the edit.",
-          ],
-        });
-      }
-    }
-    return outcome;
+    if (outcome.status !== "waiting") return outcome;
+
+    const review = await reviews.get(videoId);
+    if (!review) throw new Error("the B-roll list was not saved");
+    const picks = await autoPicks(review, { director, loadPreview: loadCardPreview }, avoid);
+    const chosen = Object.values(picks).filter(Boolean).length;
+    logger.log("B-roll picked", { videoId, parts: Object.keys(picks).length, chosen });
+
+    await startTemplateEdit(
+      {
+        videoId,
+        picks,
+        admin: "auto",
+        ...(music ? { music: music.bed_id.slice("storage:".length), volume: percentForGain(music.gain_db) } : {}),
+      },
+      {
+        pipeline,
+        reviews,
+        start: async (job, key) => {
+          await tasks.trigger<typeof editVideoTask>("edit-video", job, { idempotencyKey: `${key}-${Date.now()}` });
+        },
+      },
+    );
+    return { ...outcome, chosen };
   },
 });

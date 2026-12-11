@@ -17,8 +17,8 @@ import type { EditJob } from "@/lib/edit-flow";
 
 export const NO_PLAN = "This video has no scene list (it was a plain edit), so it cannot be re-edited scene by scene. Reject it instead.";
 export const NOT_IN_QUEUE = "This video is no longer waiting in the queue. Reload the page.";
-/** A video drawn on a template (lib/broll-review.ts): its clips change through Choose B-roll again. */
-export const TEMPLATE_MUSIC_ONLY = "This video is on a template: change its clips with “Choose B-roll again”. Here you can change only the music.";
+/** A video drawn on a template (lib/broll-review.ts): its clips change through Pick new B-roll. */
+export const TEMPLATE_MUSIC_ONLY = "This video is on a template: change its clips with “Pick new B-roll”. Here you can change only the music.";
 
 const MAX_COMMENT = 600;
 

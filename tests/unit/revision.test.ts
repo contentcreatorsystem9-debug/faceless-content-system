@@ -208,7 +208,7 @@ describe("template videos (7 Dec 2026): only the music changes here", () => {
     expect(job.savedPlan ?? null).toBeNull();
   });
 
-  it("sends clip changes and comments to Choose B-roll again; a plain edit is still refused", async () => {
+  it("sends clip changes and comments to Pick new B-roll; a plain edit is still refused", async () => {
     await expect(proposeRevision({ videoId, comment: "change the clip", picked: [] }, { store: store(templated()), run: vi.fn() })).rejects.toThrow(TEMPLATE_MUSIC_ONLY);
     await expect(
       startRevision({ videoId, changes: [{ scene: 1, action: "speaker_only" }] as never, comment: "", summary: "", admin: "a@b.c" }, { store: store(templated()), start: vi.fn() }),

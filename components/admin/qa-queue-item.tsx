@@ -23,7 +23,7 @@ export function QueueItemView({
   editAnyway,
   chooseAgain,
 }: {
-  /** "Choose B-roll again": offered for a video drawn on a template. */
+  /** "Pick new B-roll": offered for a video drawn on a template. */
   chooseAgain?: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   tracks?: Track[];
   /** "Sound is fine, edit it": offered only for a raw render (no edit yet). */
@@ -110,10 +110,10 @@ export function QueueItemView({
           <section className="space-y-2 rounded-lg border p-3">
             <h3 className="text-sm font-medium">Change the B-roll</h3>
             <p className="text-muted-foreground text-xs">
-              This video is on the client&apos;s template. Send it back to Choose B-roll with its clips ticked, change any part, then press Make the edit
-              there. Same HeyGen video, no cost.
+              This video is on the client&apos;s template. The AI picks new clips (not the ones in this video) and the edit runs again; the new
+              video comes back to this queue. Same HeyGen video, no HeyGen cost.
             </p>
-            <ActionForm action={chooseAgain} label="Choose B-roll again" pendingLabel="Sending…" variant="outline" size="sm" />
+            <ActionForm action={chooseAgain} label="Pick new B-roll" pendingLabel="Starting…" variant="outline" size="sm" />
           </section>
         ) : null}
         {(item.scenes || (item.template && item.final_path)) && preview && start ? (

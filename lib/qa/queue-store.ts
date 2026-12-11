@@ -79,7 +79,7 @@ export type QueueItem = {
   playsRaw: boolean;
   /** The scenes of a scenes video, for the re-edit panel; null for a plain edit. */
   scenes?: SceneRow[] | null;
-  /** Drawn on the client's template: "Choose B-roll again" sends it back to Admin → Choose B-roll. */
+  /** Drawn on the client's template: "Pick new B-roll" sends it back to the automatic B-roll pick. */
   template?: boolean;
   /** The client's open "Suggest changes" on this post (saved message), or null. */
   clientChanges?: string | null;

@@ -6,6 +6,7 @@ import { PlainError } from "@/lib/plain-error";
 import { editJobFor } from "@/lib/qa/edit-job";
 import { editManifestSchema } from "@/lib/qa/edit-manifest";
 import type { PipelineStore } from "@/lib/qa/pipeline-types";
+import type { ClaudeImage } from "@/lib/claude";
 import type { Director } from "@/lib/scene-director";
 import { timeBeats } from "@/lib/scene-timing";
 import type { CardSearch } from "@/lib/stock-cards";
@@ -14,15 +15,17 @@ import { kitNameForBrand } from "@/lib/style-kits";
 import { draftParts, templatePlanSchema, type TemplatePartDraft, type TemplatePlan } from "@/lib/template-edit";
 import { isTemplateId, type TemplateId } from "@/lib/templates";
 
-// Choose B-roll (owner, 7 Dec 2026). For a client with a template, after the audio check passes:
+// Template B-roll (owner, 7 Dec 2026; automatic since 11 Dec 2026: "no person picks the B-roll").
+// For a client with a template, after the audio check passes (task broll-search):
 //   1. prepareBrollReview: the scene director splits the FINAL script into parts; every middle part
-//      gets a stock search, and up to 6 videos + 4 photos are OFFERED (previews only: nothing is
-//      downloaded, no AI looks at pictures). Saved in broll_reviews; the video waits in audio_qa.
-//   2. An admin (Admin → Choose B-roll) picks one offer per part, or "None" (that part gets a design
-//      over the speaker: icon, keyword, big number), or searches again with their own words.
-//   3. startTemplateEdit: the edit starts with exactly those choices (one click wins).
-// From the QA queue, "Choose B-roll again" (reopenBrollReview) sends a finished template video back
-// to step 2 with its last choices ticked. No HeyGen spend and no plan slot anywhere here.
+//      gets a stock search, and up to 6 videos + 4 photos are OFFERED (previews only, nothing
+//      downloaded). Saved in broll_reviews; the video waits in audio_qa.
+//   2. autoPicks: the AI looks at the preview pictures (3 at a time, at most 2 rounds per part) and
+//      keeps the first one that fits the words; nothing fits (or the check fails) → "None": that
+//      part gets a design over the speaker (icon, keyword, big number). Never an unchecked clip.
+//   3. startTemplateEdit: the edit starts with exactly those choices.
+// From the QA queue, "Pick new B-roll" (reopenBrollReview, then broll-search again) runs it all
+// again and avoids the clips the last edit used. No HeyGen spend and no plan slot anywhere here.
 
 export type ReviewScene = TemplatePartDraft & { candidates: StockCard[] };
 
@@ -46,7 +49,7 @@ export interface BrollReviewStore {
   setScenes(videoId: string, scenes: ReviewScene[]): Promise<void>;
   /** waiting → chosen with these choices. False = it was not waiting (someone else was first). */
   claim(videoId: string, choices: Record<string, StockCard | null>, by: string): Promise<boolean>;
-  /** chosen → waiting (the edit could not start, or Choose B-roll again). Choices are kept. */
+  /** chosen → waiting (the edit could not start, or Pick new B-roll). Choices are kept. */
   reopen(videoId: string): Promise<boolean>;
 }
 
@@ -58,14 +61,14 @@ export type PrepareDeps = {
 };
 
 export const BROLL_REVIEW_ERRORS = {
-  gone: "This video is no longer waiting for B-roll. Reload the page.",
+  gone: "This video is no longer waiting for B-roll.",
   taken: "Someone already started this edit. Reload the page.",
   no_review: "This video has no B-roll list. Reload the page.",
   not_template: "This video was not made on a template, so it has no B-roll list.",
-  bad_pick: "One of the choices is no longer on the list. Reload the page and choose again.",
+  bad_pick: "One of the choices is no longer on the list.",
 } as const;
 
-/** The statuses a video may wait in for its B-roll choice: audio_qa (first time and again; rendered from older rows). */
+/** The statuses a video may wait in for its B-roll: audio_qa (first time and again; rendered from older rows). */
 export const WAITING_STATUSES = ["audio_qa", "rendered"] as const;
 
 /** Offers for one search: videos first, then photos. A failed search is an empty list, never an error. */
@@ -80,7 +83,7 @@ export async function offersFor(search: CardSearch, words: string, backup: strin
   return [...(await ask("video", backup)), ...(await ask("photo", backup))];
 }
 
-/** Step 1. Returns "waiting" when the admin now has a list, or why there is none. */
+/** Step 1. Returns "waiting" when the parts and offers are saved, or why there are none. */
 export async function prepareBrollReview(
   videoId: string,
   deps: PrepareDeps,
@@ -114,7 +117,7 @@ export async function prepareBrollReview(
     }
   }
   beats ??= timeBeats(ctx.script.edit_plan.beats, words, durationS);
-  // No usable parts: the whole video is one part on the speaker (nothing to choose, Make the edit still works).
+  // No usable parts: the whole video is one part on the speaker (nothing to choose, the edit still works).
   beats ??= [{ role: "hook" as const, start_s: 0, end_s: durationS }];
 
   const drafts = draftParts({ beats, words, emphasis: ctx.script.edit_plan.emphasis_words, backups });
@@ -126,25 +129,63 @@ export async function prepareBrollReview(
   return { status: "waiting", parts: scenes.length, offered: scenes.reduce((n, s) => n + s.candidates.length, 0) };
 }
 
-/** "Search again" for one part with the admin's own words (English works best). */
-export async function searchAgain(
-  input: { videoId: string; part: number; words: string },
-  deps: { reviews: BrollReviewStore; search: CardSearch },
-): Promise<number> {
-  const words = input.words.trim().replace(/\s+/g, " ").slice(0, 120);
-  if (words.length < 2) throw new PlainError("Write a few words to search for.");
-  const review = await deps.reviews.get(input.videoId);
-  if (!review) throw new PlainError(BROLL_REVIEW_ERRORS.no_review);
-  if (review.status !== "waiting") throw new PlainError(BROLL_REVIEW_ERRORS.gone);
-  const scene = review.scenes.find((s) => s.n === input.part);
-  if (!scene || scene.role !== "point") throw new PlainError("That part shows the speaker; it has no B-roll.");
-  const found = await offersFor(deps.search, words, null);
-  if (found.length === 0) throw new PlainError(`Nothing was found for “${words}”. Try other words (English works best).`);
-  await deps.reviews.setScenes(
-    input.videoId,
-    review.scenes.map((s) => (s.n === input.part ? { ...s, search: words, backup: null, candidates: found } : s)),
-  );
-  return found.length;
+export type AutoPickDeps = {
+  director: Pick<Director, "pick">;
+  /** A small copy of an offer's preview picture (lib/stock-cards.ts loadCardPreview). */
+  loadPreview: (card: StockCard) => Promise<ClaudeImage>;
+};
+
+/** How many offers per part the AI may look at, and how many at once. */
+const PICK_ROUND = 3;
+const PICK_MAX = 6;
+
+/**
+ * Step 2: part number → the offer id the AI chose, or null (a design). Videos are looked at
+ * before photos (the offers come in that order); a clip is used at most once per video; `avoid`
+ * holds the clips of the last edit (Pick new B-roll). Sample clips (MOCK_PEXELS) have no picture:
+ * the first one is taken.
+ */
+export async function autoPicks(
+  review: Pick<BrollReviewRow, "scenes">,
+  deps: AutoPickDeps,
+  avoid: ReadonlySet<string> = new Set(),
+): Promise<Record<string, string | null>> {
+  const picks: Record<string, string | null> = {};
+  const used = new Set<string>();
+  for (const scene of review.scenes) {
+    if (scene.role !== "point") continue;
+    picks[String(scene.n)] = null;
+    const offers = scene.candidates.filter((c) => !avoid.has(c.id) && !used.has(c.id)).slice(0, PICK_MAX);
+    const sample = offers.find((c) => c.id.startsWith("mock:"));
+    if (sample) {
+      picks[String(scene.n)] = sample.id;
+      used.add(sample.id);
+      continue;
+    }
+    for (let from = 0; from < offers.length && !picks[String(scene.n)]; from += PICK_ROUND) {
+      const shown: { card: StockCard; image: ClaudeImage }[] = [];
+      for (const card of offers.slice(from, from + PICK_ROUND)) {
+        try {
+          shown.push({ card, image: await deps.loadPreview(card) });
+        } catch (error) {
+          console.warn(`[broll-review] preview of ${card.id} not loaded: ${error instanceof Error ? error.message.slice(0, 120) : "failed"}`);
+        }
+      }
+      if (shown.length === 0) continue;
+      let fits: number[] = [];
+      try {
+        fits = await deps.director.pick({ line: scene.line, search: scene.search ?? "", images: shown.map((s) => s.image) });
+      } catch (error) {
+        console.warn(`[broll-review] picture check failed for part ${scene.n}: ${error instanceof Error ? error.message.slice(0, 160) : "failed"}`);
+      }
+      const best = fits[0] ? shown[fits[0] - 1]?.card : undefined;
+      if (best) {
+        picks[String(scene.n)] = best.id;
+        used.add(best.id);
+      }
+    }
+  }
+  return picks;
 }
 
 /** The plan the editor draws: each part with the chosen offer (null = a design). */
@@ -178,9 +219,9 @@ export type StartDeps = {
   start: (job: EditJob, key: string) => Promise<void>;
 };
 
-/** Step 3: "Make the edit". One click wins; if the task cannot start, the list waits again. */
-/** music: a track name from Storage assets/music/ ("" / none = picked for you, or the last one on a
- *  "Choose B-roll again"); volume: the percent on the music slider (lib/music-levels.ts). */
+/** Step 3: the edit starts with these picks. One start wins; if the task cannot start, the list waits again.
+ *  music: a track name from Storage assets/music/ (none = picked for you); volume: a percent (lib/music-levels.ts).
+ *  admin: who started it ("auto" for the automatic pick). */
 export async function startTemplateEdit(
   input: { videoId: string; picks: Record<string, string | null>; admin: string; music?: string; volume?: number },
   deps: StartDeps,
@@ -213,8 +254,8 @@ export async function startTemplateEdit(
 }
 
 /**
- * QA queue → "Choose B-roll again": a finished template video goes back to the list with its last
- * choices ticked. Only one click wins (the video leaves the queue first).
+ * QA queue → "Pick new B-roll": a finished template video leaves the queue and waits in audio_qa
+ * again; the caller then starts broll-search with again = true. Only one click wins.
  */
 export async function reopenBrollReview(
   videoId: string,

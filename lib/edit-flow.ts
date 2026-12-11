@@ -117,7 +117,7 @@ export const editJobSchema = z.object({
   /** An uploaded recording (Upload & Edit): no brand tag or name on screen. */
   plainScreen: z.boolean().default(false),
   /**
-   * Draw the video on the client's template with these parts and chosen clips (Choose B-roll,
+   * Draw the video on the client's template with these parts and chosen clips (the B-roll pick,
    * lib/broll-review.ts). Wins over the style-kit scenes; any failure → the plain edit.
    */
   templatePlan: templatePlanSchema.nullable().optional(),
@@ -712,7 +712,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     };
 
     /**
-     * A video on the client's template (Choose B-roll): the chosen clip or photo of each part is
+     * A video on the client's template (the B-roll pick): the chosen clip or photo of each part is
      * downloaded (a failed download, or a clip Gate 5 rejected, makes that part a design over the
      * speaker), the template's planner places the splits, Remotion draws the picture.
      */
@@ -981,7 +981,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       scenes: scenesManifest,
       ...(scenesManifest ? { scene_plan_by: planBy } : {}),
       scene_plan: scenesManifest ? drawnPlan : null,
-      // A failed template keeps its plan, so a rebuild or "Choose B-roll again" still has the parts.
+      // A failed template keeps its plan, so a rebuild or "Pick new B-roll" still has the parts.
       ...(job.templatePlan ? { template_plan: templateDrawn ?? job.templatePlan } : {}),
       ...(scenesManifest ? { cta_clicks: clicks } : {}),
       revision: job.revision,

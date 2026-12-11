@@ -96,7 +96,7 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
         <CardHeader>
           <CardTitle>Video template</CardTitle>
           <p className="text-muted-foreground text-sm">
-            The look new videos are made in. With a template, each video first waits in Choose B-roll (pick the clips), then the edit runs. The client can
+            The look new videos are made in. With a template, the AI picks the stock clips for each video, then the edit runs. The client can
             also choose this on their Your brand page.
           </p>
         </CardHeader>

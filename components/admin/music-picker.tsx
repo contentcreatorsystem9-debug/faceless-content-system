@@ -46,7 +46,7 @@ export function MusicPicker({
   current: string | null;
   videoUrl: string | null;
   voiceUrl: string | null;
-  /** The words of the "no change" choice (Choose B-roll: "Pick one for me"). */
+  /** The words of the "no change" choice. */
   keepLabel?: string;
 }) {
   const [open, setOpen] = useState(false);

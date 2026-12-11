@@ -174,7 +174,7 @@ export function choosePexelsFile(files: PexelsFile[], orientation: Orientation =
 }
 
 /**
- * What an offer looks like on Admin → Choose B-roll (plain data, saved in broll_reviews): its
+ * What an offer looks like on the automatic B-roll pick (plain data, saved in broll_reviews): its
  * preview picture, a small file to play, and the file the editor downloads if it is chosen.
  */
 export type StockCard = {
@@ -196,7 +196,7 @@ export type StockCard = {
 /** One stock clip or photo a source offers, before anything is downloaded. */
 export type StockCandidate = {
   id: string;
-  /** Plain data for the Choose B-roll page (the real sources fill it). */
+  /** Plain data for the the B-roll pick page (the real sources fill it). */
   card?: StockCard;
   /** Its preview picture, for the picture check. null = the source gave none. */
   preview: (() => Promise<ClaudeImage>) | null;

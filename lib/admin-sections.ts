@@ -3,7 +3,6 @@
 export const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", about: "See what needs attention across all clients." },
   { href: "/admin/clients", label: "Clients", about: "Open a client workspace and manage their content." },
-  { href: "/admin/broll", label: "Choose B-roll", about: "Pick the stock clips for template videos before the edit." },
   { href: "/admin/qa", label: "QA queue", about: "Videos waiting for your check." },
   { href: "/admin/videos", label: "Videos", about: "Every video and how far it is." },
   { href: "/admin/upload", label: "Upload & Edit", about: "Upload a recording and download it edited." },

@@ -9,7 +9,7 @@ import { BeingMadeBar } from "@/components/progress/being-made-bar";
 import { listBeingMade, listQueue } from "@/lib/qa/queue-store";
 import { adminVideoProgress } from "@/lib/video-store";
 import { editAnywayAction, previewRevisionAction, reviewVideoAction, startRevisionAction } from "./actions";
-import { chooseAgainAction } from "../broll/actions";
+import { pickNewBrollAction } from "./broll-actions";
 
 const section = adminSection("/admin/qa");
 
@@ -64,7 +64,7 @@ async function Queue() {
         {items.length} video{items.length === 1 ? "" : "s"} waiting, oldest first.
       </p>
       {items.map((item) => (
-        <QueueItemView key={item.id} item={item} action={reviewVideoAction} preview={previewRevisionAction} start={startRevisionAction} tracks={tracks} editAnyway={editAnywayAction.bind(null, item.id)} chooseAgain={chooseAgainAction.bind(null, item.id)} />
+        <QueueItemView key={item.id} item={item} action={reviewVideoAction} preview={previewRevisionAction} start={startRevisionAction} tracks={tracks} editAnyway={editAnywayAction.bind(null, item.id)} chooseAgain={pickNewBrollAction.bind(null, item.id)} />
       ))}
     </div>
   );

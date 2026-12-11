@@ -73,7 +73,7 @@ export function createPipelineStore(): PipelineStore {
         db.from("posts").select("id, status, format").eq("id", video.post_id).maybeSingle(),
         (async () => {
           const answer = await db.from("brands").select(BRAND_COLUMNS).eq("id", video.brand_id).maybeSingle();
-          // Before migration 20261207010000 runs: the same row without a template (no Choose B-roll step).
+          // Before migration 20261207010000 runs: the same row without a template (no the B-roll pick step).
           if (answer.error?.code !== UNDEFINED_COLUMN) return answer;
           return db.from("brands").select(BRAND_COLUMNS_BEFORE_TEMPLATES).eq("id", video.brand_id).maybeSingle();
         })(),

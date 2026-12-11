@@ -1,14 +1,15 @@
-// Choose B-roll (owner, 7 Dec 2026): parts from the script, offers per part, the admin's choice,
-// one click wins, and "Choose B-roll again" from the QA queue. Everything here is fake: no network.
+// Template B-roll (owner, 7 Dec 2026; automatic since 11 Dec 2026): parts from the script, offers per
+// part, the AI's picture check picks, one start wins, and "Pick new B-roll" from the QA queue.
+// Everything here is fake: no network.
 import { describe, expect, it, vi } from "vitest";
 import type { StockCard } from "@/lib/broll";
 import {
+  autoPicks,
   BROLL_REVIEW_ERRORS,
   choicesFrom,
   planFromChoices,
   prepareBrollReview,
   reopenBrollReview,
-  searchAgain,
   startTemplateEdit,
   type BrollReviewRow,
   type BrollReviewStore,
@@ -137,7 +138,7 @@ describe("the B-roll list", () => {
     pick: vi.fn(),
   };
 
-  it("offers videos then photos for each middle part only, and waits for the admin", async () => {
+  it("offers videos then photos for each middle part only", async () => {
     const reviews = memoryReviews();
     const search = vi.fn(async (keyword: string, kind: "video" | "photo") => [card(`${kind}:${keyword}`, kind)]);
     const outcome = await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search, director: director as never });
@@ -162,16 +163,43 @@ describe("the B-roll list", () => {
     expect(await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search, director: director as never })).toEqual({ status: "waiting", parts: 4, offered: 0 });
   });
 
-  it("Search again replaces one part's offers with the admin's words", async () => {
+  it("the AI picks one fitting offer per part from the pictures; nothing fits → a design; a clip is used once", async () => {
     const reviews = memoryReviews();
-    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
-    const search = vi.fn(async (keyword: string) => [card(`new:${keyword}`)]);
-    expect(await searchAgain({ videoId: VIDEO, part: 3, words: "  inflatable   bed " }, { reviews, search })).toBe(2);
-    expect(reviews.rows.get(VIDEO)!.scenes[2]).toMatchObject({ search: "inflatable bed", candidates: [{ id: "new:inflatable bed" }, { id: "new:inflatable bed" }] });
-    await expect(searchAgain({ videoId: VIDEO, part: 1, words: "face" }, { reviews, search })).rejects.toThrow(/speaker/);
+    const offers = (keyword: string) => ["v1", "v2", "v3", "v4", "p1"].map((id) => card(`${keyword}:${id}`, id.startsWith("p") ? "photo" : "video"));
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async (keyword, kind) => (kind === "video" ? offers(keyword).slice(0, 4) : offers(keyword).slice(4)), director: director as never });
+    const review = reviews.rows.get(VIDEO)!;
+    const loadPreview = vi.fn(async (c: StockCard) => ({ mediaType: "image/jpeg" as const, data: c.id }));
+    // Part 2: nothing in the first three fits, the 4th does. Part 3: nothing fits at all.
+    const pick = vi.fn(async ({ line, images }: { line: string; images: { data: string }[] }) => {
+      if (line.startsWith("2007")) return images[0]!.data.endsWith(":v4") ? [1] : [];
+      return [];
+    });
+    const picks = await autoPicks(review, { director: { pick }, loadPreview });
+    expect(picks).toEqual({ "2": "two friends talking:v4", "3": null });
+    // At most 6 offers, 3 at a time: part 3 was asked twice (5 offers → 3 + 2).
+    expect(pick.mock.calls.filter(([input]) => !input.line.startsWith("2007")).map(([input]) => input.images.length)).toEqual([3, 2]);
+
+    // Pick new B-roll: the clip of the last edit is not chosen again.
+    const again = await autoPicks(review, { director: { pick: async () => [1] }, loadPreview }, new Set(["two friends talking:v1"]));
+    expect(again["2"]).toBe("two friends talking:v2");
   });
 
-  it("Make the edit: the chosen clips go to the editor, None makes a design, and only one click wins", async () => {
+  it("a failed picture check or a picture that does not load never gives an unchecked clip", async () => {
+    const reviews = memoryReviews();
+    await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a"), card("b")], director: director as never });
+    const review = reviews.rows.get(VIDEO)!;
+    const broken = await autoPicks(review, { director: { pick: async () => { throw new Error("AI down"); } }, loadPreview: async (c) => ({ mediaType: "image/jpeg", data: c.id }) });
+    expect(Object.values(broken).every((v) => v === null)).toBe(true);
+    const noPictures = vi.fn(async () => [1]);
+    const none = await autoPicks(review, { director: { pick: noPictures }, loadPreview: async () => { throw new Error("404"); } });
+    expect(Object.values(none).every((v) => v === null)).toBe(true);
+    expect(noPictures).not.toHaveBeenCalled();
+    // Sample clips (MOCK_PEXELS) have no picture: the first is taken without asking.
+    const sample = { scenes: review.scenes.map((s) => ({ ...s, candidates: s.role === "point" ? [card("mock:x"), card("mock:y")] : [] })) };
+    expect(await autoPicks(sample, { director: { pick: noPictures }, loadPreview: async () => { throw new Error("no"); } })).toEqual({ "2": "mock:x", "3": "mock:y" });
+  });
+
+  it("the edit starts with the picks: chosen clips go to the editor, None makes a design, and only one start wins", async () => {
     const reviews = memoryReviews();
     const search = vi.fn(async (keyword: string, kind: "video" | "photo") => [card(`${kind}:${keyword}`, kind)]);
     const ctx = context();
@@ -191,7 +219,7 @@ describe("the B-roll list", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
-  it("Make the edit carries the chosen music and volume; none chosen = picked for you", async () => {
+  it("the edit carries a kept music and volume; none = picked for you", async () => {
     const reviews = memoryReviews();
     await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
     const start = vi.fn(async () => {});
@@ -219,7 +247,7 @@ describe("the B-roll list", () => {
     expect(reviews.rows.get(VIDEO)!.status).toBe("waiting");
   });
 
-  it("Choose B-roll again: only a template video in the queue goes back to the list, with its choices kept", async () => {
+  it("Pick new B-roll: only a template video in the queue goes back, with its last choices kept (so they can be avoided)", async () => {
     const reviews = memoryReviews();
     await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
     await startTemplateEdit({ videoId: VIDEO, picks: { "2": "a" }, admin: "a@b.c" }, { pipeline: pipeline(context()) as never, reviews, start: async () => {} });

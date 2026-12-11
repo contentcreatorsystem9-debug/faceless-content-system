@@ -6,7 +6,7 @@ import type { Progress } from "@/lib/progress";
 
 // The progress of every video being made or re-edited, in one strip that stays at the TOP of the
 // admin page while scrolling (owner, 2 Dec 2026). It sits just under the sticky top bar.
-// A video that waits for a PERSON (e.g. in Choose B-roll) is listed apart, without a spinner or a
+// A video that waits for a PERSON is listed apart, without a spinner or a
 // percent, with a link to where to act (7 Dec 2026).
 
 type Item = { id: string; title: string; progress: Progress; cancel?: "upload" | "video" };

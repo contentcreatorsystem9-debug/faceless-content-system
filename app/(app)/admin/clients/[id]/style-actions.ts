@@ -32,11 +32,11 @@ export async function saveStyleKitAction(brandId: string, _previous: ActionState
 
 const templateInput = z.object({
   brandId: z.string().uuid(),
-  // "none" = the old style (no template, no Choose B-roll step).
+  // "none" = the old style (no template, no the B-roll pick step).
   template: z.enum(["none", ...TEMPLATE_IDS]),
 });
 
-// Admin → client → "Video template". New videos are made on it (Choose B-roll first).
+// Admin → client → "Video template". New videos are made on it (the B-roll pick first).
 export async function saveVideoTemplateAction(brandId: string, _previous: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
   const parsed = templateInput.safeParse({ brandId, template: formData.get("template") });

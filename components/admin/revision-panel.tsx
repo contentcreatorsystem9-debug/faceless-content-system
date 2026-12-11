@@ -57,7 +57,7 @@ export function RevisionPanel({
   uploaded?: boolean;
   /** What the client asked, ready in the comment box. */
   initialComment?: string;
-  /** A template video: only the music box (its clips change through Choose B-roll again). */
+  /** A template video: only the music box (its clips change through Pick new B-roll). */
   musicOnly?: boolean;
 }) {
   const [previewState, previewAction, reading] = useActionState(preview, IDLE_REVISION);
@@ -85,7 +85,7 @@ export function RevisionPanel({
         <h3 className="text-sm font-medium">Change and re-edit</h3>
         <p className="text-muted-foreground text-xs">
           {musicOnly
-            ? "This video is on a template: change its clips with “Choose B-roll again” above. Here you can change the music. No HeyGen cost."
+            ? "This video is on a template: change its clips with “Pick new B-roll” above. Here you can change the music. No HeyGen cost."
             : uploaded
               ? "Only the scenes you name change."
               : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}

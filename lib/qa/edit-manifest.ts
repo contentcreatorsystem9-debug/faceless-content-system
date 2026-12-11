@@ -70,7 +70,7 @@ export const editManifestSchema = z.object({
   scene_plan: scenePlanSchema.nullable().optional(),
   /**
    * A video drawn on the client's template (lib/template-edit.ts): the parts and the clip or photo
-   * the admin chose for each (Choose B-roll). A rebuild or re-edit draws the same again.
+   * the admin chose for each (the B-roll pick). A rebuild or re-edit draws the same again.
    */
   template_plan: templatePlanSchema.nullable().optional(),
   /** When the pointer presses a follow / share button, so a music-only remix keeps the click sounds. */
