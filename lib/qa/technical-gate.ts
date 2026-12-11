@@ -63,6 +63,10 @@ export type TechnicalGateOutcome =
 const LEAD = ["-nostdin", "-hide_banner", "-nostats"];
 
 /** One pass over the final file: black and frozen frames (video), loudness and true peak (audio). Nothing is written. */
+// ebur128 framelog=verbose (11 Dec 2026): the per-frame lines go to the verbose log level, which the
+// default info level hides, so only the summary is printed. NOT "quiet": the online worker's older
+// FFmpeg does not know that value, and every Gate 4 run failed there at once ("Unable to parse
+// option value quiet"), on the laptop's FFmpeg 9.1 it worked.
 export function finalMeasureArgs(file: string): string[] {
   if (!path.isAbsolute(file)) throw new Error("The final video must be an absolute file path.");
   const q = TECH_QA;
@@ -70,7 +74,7 @@ export function finalMeasureArgs(file: string): string[] {
     ...LEAD, "-i", file,
     "-filter_complex",
     `[0:v]blackdetect=d=${q.black_report_s}:pix_th=${q.black_pix_th},freezedetect=n=${q.freeze_noise_db}dB:d=${q.freeze_report_s}[v];` +
-      "[0:a]ebur128=peak=true:framelog=quiet[a]",
+      "[0:a]ebur128=peak=true:framelog=verbose[a]",
     "-map", "[v]", "-map", "[a]", "-f", "null", "-",
   ];
 }
@@ -81,7 +85,7 @@ export function stemMeasureArgs(input: { raw: string; bed: string; durationS: nu
   return [
     ...LEAD, "-i", input.raw, "-stream_loop", "-1", "-i", input.bed,
     "-filter_complex",
-    `${audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.gainDb }, loudness: null, stem: input.stem, holdS: input.holdS })};[aout]ebur128=peak=true:framelog=quiet[m]`,
+    `${audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.gainDb }, loudness: null, stem: input.stem, holdS: input.holdS })};[aout]ebur128=peak=true:framelog=verbose[m]`,
     "-map", "[m]", "-f", "null", "-",
   ];
 }

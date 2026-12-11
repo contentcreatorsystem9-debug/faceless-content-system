@@ -146,7 +146,7 @@ export function measureLoudness(args: string[]): { i: number; tp: number } {
 }
 
 export const loudnessOfFile = (file: string) =>
-  measureLoudness(["-i", file, "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"]);
+  measureLoudness(["-i", file, "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-"]);
 
 /** Raw RGB bytes of a w x h region of the frame at `atS` seconds. */
 export function regionAt(file: string, atS: number, x: number, y: number, w = 1, h = 1): Buffer {

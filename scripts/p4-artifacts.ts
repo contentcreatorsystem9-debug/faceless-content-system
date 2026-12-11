@@ -89,7 +89,7 @@ it("writes the Phase 4 before/after files", async () => {
   const stem = (side: "voice" | "music") =>
     measureLoudness([
       "-i", before, "-stream_loop", "-1", "-i", bed.file,
-      "-filter_complex", `${audioFilterGraph({ music: { input: 1, durationS: 10 }, loudness: null, stem: side })};[aout]ebur128=peak=true:framelog=quiet[m]`,
+      "-filter_complex", `${audioFilterGraph({ music: { input: 1, durationS: 10 }, loudness: null, stem: side })};[aout]ebur128=peak=true:framelog=verbose[m]`,
       "-map", "[m]", "-f", "null", "-",
     ]);
   report.stems = { bed: bed.id, voice: stem("voice"), music: stem("music") };
