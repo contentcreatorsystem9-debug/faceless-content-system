@@ -20,7 +20,7 @@ export function Hero() {
       <div className="pointer-events-none absolute inset-0 bg-glow" />
       <div className="relative mx-auto max-w-6xl">
         <h1 className="animate-fade-up text-[2.6rem] font-extrabold leading-[0.95] tracking-display text-foreground sm:text-5xl md:text-7xl lg:text-[5.5rem]">
-          Camera shy? No time to record? No studio?<br />Get your own videos every week anyway.
+          Camera shy? No time to record? No studio?<br />Get your videos every day anyway.
         </h1>
         <p className="mx-auto mt-6 max-w-2xl animate-fade-up text-lg text-muted-foreground [animation-delay:120ms] md:text-xl">
           Record one short clip, just once. We make an AI twin of you that looks and sounds like you. It makes your videos every week, in your own voice. You watch and approve every video before it goes out.
