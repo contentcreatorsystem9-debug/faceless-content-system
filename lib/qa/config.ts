@@ -124,6 +124,13 @@ export const EDIT = {
    */
   end_hold_s: 1,
   /**
+   * Owner, 11 Dec 2026: a template video ends on a short brand card after the voice (the speaker's
+   * still picture in a circle, the name, "Follow for more"; remotion/templates/EndCard.tsx) while the
+   * music fades out. It takes the place of the end hold for those videos; the card keeps moving, so
+   * Gate 4's frozen-frames check still passes. Gate 4 allows these seconds on top of the plan length.
+   */
+  end_card_s: 2,
+  /**
    * p4-b1: an edit claim (videos.edit_run_id) older than this may be taken over
    * by another run. Equal to the task's maxDuration: by then the old run is stopped.
    */

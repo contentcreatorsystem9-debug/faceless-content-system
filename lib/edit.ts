@@ -120,7 +120,11 @@ export type EditExtras = {
    * raw video's picture: no b-roll cut-ins, no .ass captions, no captions layer. The voice still
    * comes from the raw video; music, loudness, AI label and trial marks are added as usual.
    */
-  scenes_video?: { path: string } | null;
+  /**
+   * tail_s: seconds of picture the scenes video already has after the voice (a template's end card,
+   * owner 11 Dec 2026). The sound runs on over them; the end hold only adds what is still missing.
+   */
+  scenes_video?: { path: string; tail_s?: number } | null;
   /** Soft sound effects (lib/sfx.ts), a .wav as long as the video. */
   sfx?: { path: string } | null;
 };
@@ -295,11 +299,19 @@ export function endHoldFilter(holdS: number = EDIT.end_hold_s): string {
   return `tpad=stop_mode=clone:stop_duration=${round(holdS)}`;
 }
 
-/** The video graph ends in [vout]; the hold goes right before it. */
-function withEndHold(videoGraph: string): string {
-  if (!(EDIT.end_hold_s > 0)) return videoGraph;
+/**
+ * The seconds of sound after the voice: the end hold, or the end card when the picture already has a
+ * longer one (EDIT.end_card_s). The music fades out over them.
+ */
+export function endHoldFor(cardS: number = 0): number {
+  return Math.max(EDIT.end_hold_s, Math.max(0, cardS));
+}
+
+/** The video graph ends in [vout]; the hold (seconds of picture still missing after the voice) goes right before it. */
+function withEndHold(videoGraph: string, holdS: number = EDIT.end_hold_s): string {
+  if (!(holdS > 0)) return videoGraph;
   if (!videoGraph.endsWith("[vout]")) throw new Error("The video graph must end in [vout].");
-  return `${videoGraph.slice(0, -"[vout]".length)}[vbody];[vbody]${endHoldFilter()}[vout]`;
+  return `${videoGraph.slice(0, -"[vout]".length)}[vbody];[vbody]${endHoldFilter(holdS)}[vout]`;
 }
 
 /** The music bed input: looped forever (-stream_loop -1); the filter trims it to the video. */
@@ -316,6 +328,8 @@ export function buildLoudnessMeasureArgs(input: {
   durationS: number;
   sfxPath?: string | null;
   musicGainDb?: number;
+  /** Seconds of sound after the voice (endHoldFor); default the end hold. Must match the final command. */
+  holdS?: number;
 }): string[] {
   const source = checkPath(input.input, "input video");
   const music = input.musicPath ? checkPath(input.musicPath, "music file") : null;
@@ -330,6 +344,7 @@ export function buildLoudnessMeasureArgs(input: {
       music: music ? { input: 1, durationS: input.durationS, gain_db: input.musicGainDb } : null,
       sfx: sfx ? { input: music ? 2 : 1 } : null,
       loudness: "measure",
+      holdS: input.holdS,
     }),
     "-map", "[aout]", "-f", "null", "-",
   ];
@@ -349,6 +364,8 @@ export function buildRemixArgs(input: {
   musicGainDb?: number;
   sfxPath?: string | null;
   loudness: LoudnormMeasured;
+  /** Seconds of sound after the voice; the copied picture already has them (endHoldFor). */
+  holdS?: number;
 }): string[] {
   const voice = checkPath(input.voice, "input video");
   const picture = checkPath(input.picture, "finished video");
@@ -364,7 +381,7 @@ export function buildRemixArgs(input: {
     ...(sfx ? ["-i", sfx] : []),
     "-i", picture,
     "-filter_complex",
-    audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.musicGainDb }, sfx: sfx ? { input: 2 } : null, loudness: input.loudness }),
+    audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.musicGainDb }, sfx: sfx ? { input: 2 } : null, loudness: input.loudness, holdS: input.holdS }),
     "-map", `${sfx ? 3 : 2}:v:0`, "-map", "[aout]",
     "-c:v", "copy",
     "-c:a", o.audio_codec, "-b:a", o.audio_bitrate, "-ar", String(o.audio_rate), "-ac", String(o.audio_channels),
@@ -391,6 +408,9 @@ export function buildEditArgs(input: EditArgsInput): string[] {
   const scenesIndex = layerIndex + (layer ? 1 : 0);
   const sfx = extras.sfx ? checkPath(extras.sfx.path, "sound effects") : null;
   const sfxIndex = scenesIndex + (scenes ? 1 : 0);
+  // A scenes video with its own end card is already that much longer than the voice.
+  const tailS = scenes ? Math.max(0, extras.scenes_video!.tail_s ?? 0) : 0;
+  const holdS = endHoldFor(tailS);
   const graph = [
     withEndHold(videoFilterGraph(captions, fonts, {
       broll: broll.map((cut, i) => ({ input: 1 + i, start_s: cut.start_s, duration_s: cut.duration_s })),
@@ -398,11 +418,12 @@ export function buildEditArgs(input: EditArgsInput): string[] {
       watermark: extras.watermark === true,
       layer: layer ? { input: layerIndex, top_y: layer.top_y } : null,
       scenes: scenes ? { input: scenesIndex } : null,
-    })),
+    }), Math.round((holdS - tailS) * 1000) / 1000),
     audioFilterGraph({
       music: music ? { input: musicIndex, durationS: input.durationS!, gain_db: extras.music!.gain_db } : null,
       sfx: sfx ? { input: sfxIndex } : null,
       loudness: extras.loudness ?? null,
+      holdS,
     }),
   ].join(";");
   const o = EDIT_OUTPUT;

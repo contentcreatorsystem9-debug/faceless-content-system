@@ -31,7 +31,7 @@ Code:
 | 8 | Split Story | three parts, V, slanted band | bubble | line | chapter numbers |
 | 9 | Podcast Clip | corner circle, slant, diagonal | big words | neon | waveform |
 
-## Picker, Choose B-roll and the real edit (7 Dec 2026)
+## Picker, B-roll pick and the real edit (7 Dec 2026; B-roll automatic since 11 Dec 2026)
 
 - **Migration `20261207010000_video_templates_broll_reviews.sql`** (run on the database 7 Dec 2026):
   `brands.video_template` (one of the 9 ids or null; customers may read it) and the server-only
@@ -40,21 +40,32 @@ Code:
   client → Your brand → "Your video look" (own brand only, `template-actions.ts`, team emailed;
   hidden until the migration is run) and admin → client → "Video template" (with "None" = the
   old style kits). A change applies to new videos only.
-- **Choose B-roll** (admin menu, `/admin/broll`): a brand with a template sends each video, after
-  the audio check, to `broll-search` (`trigger/broll-search.ts`, `lib/broll-review.ts`): the script
-  is split into parts and free stock searches (Pexels + Pixabay, no AI picture check, no download)
-  offer up to 6 clips + 4 photos per part. The admin picks one, or None (that part gets a design:
-  big word, keyword or icon over the speaker), or searches again, then "Make the edit". Only the
-  chosen clips are downloaded. QA queue → "Choose B-roll again" brings a finished template video
-  back here (choices kept). Brands without a template are unchanged.
+- **B-roll pick** (automatic since 11 Dec 2026; the admin page Choose B-roll is gone): a brand with
+  a template sends each video, after the audio check, to `broll-search` (`trigger/broll-search.ts`,
+  `lib/broll-review.ts`): the script is split into parts, free stock searches (Pexels + Pixabay)
+  offer clips and photos per part (saved in `broll_reviews`), and `autoPicks` lets the AI look at
+  the preview pictures (3 at a time, at most 6 per part) and keep the first that fits. Nothing fits
+  or the check fails → None (that part gets a design: big word, keyword or icon over the speaker),
+  never an unchecked clip. Then the edit starts by itself. Only the chosen clips are downloaded.
+  QA queue → "Pick new B-roll" runs it again, avoiding the last edit's clips and keeping its music.
+  Brands without a template are unchanged.
+- **End card** (owner, 11 Dec 2026; `remotion/templates/EndCard.tsx`): after the last word a template
+  video runs on `EDIT.end_card_s` (2 s): the speaker's STILL picture (not talking: the first frame
+  when the voice starts silent, else early in the longest pause, from ffmpeg silencedetect; see
+  `stillMomentS` in `lib/templates.ts`) blurs into the background, the same still picture pops up
+  in a circle with a ring in the template's colours, then the name, the role and a "Follow for more"
+  pill. Each of the 9 templates has its own ring, fonts and pill. The voice is silent and the music
+  fades out over it; the picture keeps moving (Gate 4's frozen-frames check passes, measured).
+  Manifest `end_card_s` + an `end_card` scene; Gate 4 allows those seconds on top of the plan
+  length; music-only re-edits keep the card. Previews: `../logs/end-card/`.
 - **Real edit**: `lib/edit-flow.ts` `makeTemplate` draws the `TemplateReel` composition
   (`renderTemplateVideo` in `lib/scenes-render.ts`), then the same FFmpeg step adds sound, music,
   loudness and marks. The plan is saved in `edit_manifest.template_plan`.
 - Deploy: the online Trigger worker must be redeployed (`npm run trigger:deploy`) with the site, or
-  template videos skip Choose B-roll / ignore the choices.
+  template videos are not picked and edited automatically.
 - Done (7 Dec 2026, go-live pass): the QA queue can change the MUSIC of a template video
-  (music-only panel, `TEMPLATE_MUSIC_ONLY` in `lib/qa/revision.ts`); clips still change through
-  Choose B-roll again. The serif looks fall back to Liberation Serif on the Linux worker (Chrome's
+  (music-only panel, `TEMPLATE_MUSIC_ONLY` in `lib/qa/revision.ts`); clips change through
+  Pick new B-roll. The serif looks fall back to Liberation Serif on the Linux worker (Chrome's
   fonts-liberation). `lib/templates.ts` is in the Trigger `additionalFiles` (test-checked).
 - Open: client logo and colours, the website showcase. `public/templates/` previews show the demo
   speaker's face and are public once deployed.

@@ -4,6 +4,7 @@ import {
   planTemplateScenes,
   SPLIT_GEOMETRY,
   SPLIT_SHAPES,
+  stillMomentS,
   TEMPLATE_H,
   TEMPLATE_IDS,
   TEMPLATE_W,
@@ -107,5 +108,21 @@ describe("video templates", () => {
       const shapes = planTemplateScenes(VIDEO_TEMPLATES[id], parts).map((s) => s.shape);
       for (let i = 1; i < shapes.length; i++) expect(shapes[i]).not.toBe(shapes[i - 1]);
     }
+  });
+});
+
+describe("the end card's still picture (11 Dec 2026: the speaker must not be talking)", () => {
+  it("the first frame when the voice starts silent (the speaker is still at rest there)", () => {
+    expect(stillMomentS([{ start_s: 0, end_s: 0.92 }, { start_s: 7.97, end_s: 8.3 }], 12)).toBe(0);
+  });
+
+  it("else early in the longest pause (the mouth has just closed); a too short pause does not count", () => {
+    expect(stillMomentS([{ start_s: 3, end_s: 3.3 }, { start_s: 7, end_s: 8 }, { start_s: 9, end_s: 9.1 }], 12)).toBe(7.4);
+    expect(stillMomentS([{ start_s: 0.02, end_s: 0.08 }, { start_s: 5, end_s: 5.2 }], 12)).toBe(0);
+  });
+
+  it("no pause at all, or one running past the end: still a frame inside the video", () => {
+    expect(stillMomentS([], 12)).toBe(0);
+    expect(stillMomentS([{ start_s: 11.5, end_s: 20 }], 12)).toBeLessThan(12);
   });
 });

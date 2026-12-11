@@ -128,6 +128,9 @@ describe("technicalIssues: one rule per QA-SPEC Gate 4 check", () => {
   it("duration ≤ plan max + 1 s; file size under 100 MB per 60 s", () => {
     expect(codes({ ...good(), probe: { ...good().probe, durationS: 61 } })).toEqual([]);
     expect(codes({ ...good(), probe: { ...good().probe, durationS: 61.2 } })).toEqual(["duration_max"]);
+    // A template video's closing brand card is allowed on top (11 Dec 2026).
+    expect(codes({ ...good(), manifest: { ...good().manifest, end_card_s: 2 }, probe: { ...good().probe, durationS: 63 } })).toEqual([]);
+    expect(codes({ ...good(), manifest: { ...good().manifest, end_card_s: 2 }, probe: { ...good().probe, durationS: 63.2 } })).toEqual(["duration_max"]);
     expect(codes({ ...good(), probe: { ...good().probe, sizeBytes: 11_000_000 } })).toEqual(["file_size"]);
   });
 

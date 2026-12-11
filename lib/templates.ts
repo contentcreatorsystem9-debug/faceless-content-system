@@ -304,6 +304,29 @@ export function planTemplateScenes(template: VideoTemplate, parts: TemplatePart[
 }
 
 /** The transform that puts the face picture's head at (x, y) at the given size. */
+/** A silence this long in the voice is a pause. */
+export const STILL_PAUSE_S = 0.25;
+/** A voice that is silent for this long at its very start: the first frame is the speaker at rest. */
+const STILL_LEAD_S = 0.1;
+
+/**
+ * The moment of the speaker's still picture on the end card (owner, 11 Dec 2026: "he must not be
+ * talking"), from the real silences in the voice (ffmpeg silencedetect on the raw render; speech-to-
+ * text word times are too rough). Measured on Sir's demo (11 Dec): the mouth is closed on the first
+ * frame before the first word, but already opening in the middle of that silence and still a little
+ * open in the middle of a pause between sentences. So: the first frame when the voice starts silent;
+ * else the early part of the longest pause (the mouth has just closed, not yet opening for the next
+ * word); else the first frame. Pure.
+ */
+export function stillMomentS(silences: readonly { start_s: number; end_s: number }[], durationS: number): number {
+  const last = Math.max(0, durationS - 1 / TEMPLATE_FPS);
+  const ranges = silences.map((r) => ({ from: Math.max(0, r.start_s), to: Math.min(durationS, r.end_s) }));
+  if (ranges.some((r) => r.from <= 0.05 && r.to - r.from >= STILL_LEAD_S)) return 0;
+  const best = ranges.filter((r) => r.to - r.from >= STILL_PAUSE_S).sort((x, y) => y.to - y.from - (x.to - x.from))[0];
+  if (!best) return 0;
+  return Math.round(Math.min(last, best.from + 0.4 * (best.to - best.from)) * 1000) / 1000;
+}
+
 export function headTransform(head: { x: number; y: number; scale: number }): { left: number; top: number; scale: number } {
   return { left: head.x - HEAD.x * head.scale, top: head.y - HEAD.y * head.scale, scale: head.scale };
 }

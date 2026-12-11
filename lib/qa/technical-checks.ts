@@ -157,7 +157,8 @@ export function technicalIssues(input: TechnicalInput): QaIssue[] {
   if (input.boxFirst !== "moov") issues.push(hard("faststart", "The file does not start fast (the moov box is not before mdat)."));
 
   // Duration and size.
-  const maxDuration = input.maxSeconds + q.duration_slack_s;
+  // The closing brand card (template videos) is not content: its seconds are allowed on top.
+  const maxDuration = input.maxSeconds + q.duration_slack_s + (manifest.end_card_s ?? 0);
   if (probe.durationS > maxDuration) issues.push(hard("duration_max", `${round2(probe.durationS)} s long; the plan allows ${maxDuration} s.`));
   const maxBytes = q.max_mb_per_60s * 1024 * 1024 * (probe.durationS / 60);
   if (probe.sizeBytes > maxBytes) {

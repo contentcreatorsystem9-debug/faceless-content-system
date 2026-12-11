@@ -10,11 +10,12 @@ import { scriptOutput } from "@/lib/ai-schemas";
 import { getBrollProvider, planBroll, type BrollProvider, type Orientation } from "@/lib/broll";
 import { CAPTION_STYLES, CAPTION_STYLE_NAMES, alignWords, buildAss, groupPages } from "@/lib/captions";
 import { ffprobeBin, ffmpegBin, parseProbe, probeArgs } from "@/lib/clip-checks/media";
-import { buildEditArgs, buildRemixArgs, buildLoudnessMeasureArgs, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
+import { buildEditArgs, buildRemixArgs, buildLoudnessMeasureArgs, endHoldFor, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
 import { parseLoudnormJson, type MusicLibrary } from "@/lib/music";
 import { pickMusicBed } from "@/lib/music-store";
 import { PlainError } from "@/lib/plain-error";
-import { EDIT, MUSIC, SCENES } from "@/lib/qa/config";
+import { parseSilenceRanges } from "@/lib/qa/audio-checks";
+import { AUDIO_QA, EDIT, MUSIC, SCENES } from "@/lib/qa/config";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { buildGraphicsLayerProps, GRAPHICS_LAYER, type GraphicsLayerProps } from "@/lib/graphics-layer";
 import { getSttProvider, transcriptSchema, type SttProvider, type Transcript } from "@/lib/stt";
@@ -31,7 +32,7 @@ import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import type { CardDownload } from "@/lib/stock-cards";
 import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
-import { planTemplateScenes, VIDEO_TEMPLATES } from "@/lib/templates";
+import { planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES } from "@/lib/templates";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -459,15 +460,17 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       const lengthS = await (deps.probeDurationS ?? probeDurationS)(rawFile);
       enter("music");
       const track = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir, undefined, job.musicName);
-      const sounds = await makeSfx(before.scenes, before.cta_clicks ?? [], lengthS);
+      // The finished picture keeps its end card (if any): the sound runs on over it, as before.
+      const holdS = endHoldFor(before.end_card_s ?? 0);
+      const sounds = await makeSfx(before.scenes, before.cta_clicks ?? [], lengthS + holdS);
       enter("loudness");
       const loud = parseLoudnormJson(
-        (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: track.file, durationS: lengthS, sfxPath: sounds, musicGainDb: job.musicGainDb }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
+        (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: track.file, durationS: lengthS, sfxPath: sounds, musicGainDb: job.musicGainDb, holdS }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
       );
       enter("ffmpeg");
       const mixed = path.join(workDir, "final.mp4");
       await deps.ffmpeg(
-        buildRemixArgs({ voice: rawFile, picture: pictureFile, output: mixed, durationS: lengthS, musicPath: track.file, musicGainDb: job.musicGainDb, sfxPath: sounds, loudness: loud }),
+        buildRemixArgs({ voice: rawFile, picture: pictureFile, output: mixed, durationS: lengthS, musicPath: track.file, musicGainDb: job.musicGainDb, sfxPath: sounds, loudness: loud, holdS }),
       );
       if ((await stat(mixed)).size === 0) throw new Error("ffmpeg wrote an empty file");
       enter("upload");
@@ -718,7 +721,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
      */
     const makeTemplate = async (
       given: TemplatePlan,
-    ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]>; clicks: number[]; plan: TemplatePlan }> => {
+    ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]>; clicks: number[]; plan: TemplatePlan; cardS: number }> => {
       const plan: TemplatePlan = { ...given, parts: given.parts.map((p) => ({ ...p })) };
       const download = deps.cardDownload ?? (await import("@/lib/stock-cards")).downloadCard;
       const media: Record<string, { file: string; duration_s: number; still?: boolean }> = {};
@@ -748,9 +751,26 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       const scenes = planTemplateScenes(VIDEO_TEMPLATES[plan.template], templatePartsFor(plan, labels));
       const last = plan.parts.at(-1)!;
       const follow = last.role === "cta" ? followAt(words, last.start_s) : undefined;
+      // The closing brand card (owner, 11 Dec 2026): EDIT.end_card_s after the voice, the speaker's
+      // still picture taken in a pause between words (not talking).
+      const cardS = EDIT.end_card_s;
+      const voiceS = Math.round(durationS * 1000) / 1000;
+      // The real pauses in the voice (silencedetect); a failure only means the first frame is used.
+      const stillMoment = async () => {
+        try {
+          const { stderr } = await deps.ffmpeg(
+            ["-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-i", rawFile, "-vn", "-af", `silencedetect=noise=${AUDIO_QA.silence_noise_db}dB:d=${STILL_PAUSE_S}`, "-f", "null", "-"],
+            { timeoutS: EDIT.probe_timeout_s },
+          );
+          return stillMomentS(parseSilenceRanges(stderr, durationS), durationS);
+        } catch (error) {
+          logAdminError("[edit] pauses not measured; the end card uses the first frame", { videoId: video.id }, error);
+          return 0;
+        }
+      };
       const props: TemplateReelProps = {
         template: plan.template,
-        duration_s: Math.round(durationS * 1000) / 1000,
+        duration_s: Math.round((durationS + cardS) * 1000) / 1000,
         face: null,
         media: {},
         words: words.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })),
@@ -760,6 +780,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         handle: "",
         ...(follow !== undefined ? { follow_at_s: follow } : {}),
         ...(plan.template === "breaking_news" ? { ticker: job.hook.slice(0, 140) } : {}),
+        ...(cardS > 0 ? { end_card: { start_s: voiceS, still_s: await stillMoment() } } : {}),
       };
       const outFile = path.join(workDir, "template.mp4");
       const render =
@@ -778,20 +799,24 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       );
       return {
         file: outFile,
-        scenes: scenes.map((x) => ({
-          type: x.kind === "split" ? ("split" as const) : ("full_face" as const),
-          start_s: x.start_s,
-          end_s: x.end_s,
-          clips: x.kind === "split" && x.broll && idOf[x.broll] ? [idOf[x.broll]!] : [],
-        })),
+        scenes: [
+          ...scenes.map((x) => ({
+            type: x.kind === "split" ? ("split" as const) : ("full_face" as const),
+            start_s: x.start_s,
+            end_s: x.end_s,
+            clips: x.kind === "split" && x.broll && idOf[x.broll] ? [idOf[x.broll]!] : [],
+          })),
+          ...(cardS > 0 ? [{ type: "end_card" as const, start_s: voiceS, end_s: props.duration_s, clips: [] }] : []),
+        ],
         clicks: follow !== undefined ? [follow] : [],
         plan,
+        cardS,
       };
     };
 
     // Scenes video (VIDEO_SCENES=remotion): beats -> timed beats -> the kit's scenes -> stock clips for
     // the b-roll scenes -> Remotion draws the whole picture. Any failure -> the plain edit below.
-    let scenesVideo: { path: string } | null = null;
+    let scenesVideo: { path: string; tail_s?: number } | null = null;
     let scenesRenderer: EditManifest["scenes_renderer"] = "none";
     let scenesManifest: EditManifest["scenes"] = null;
     let timed: Beat[] | null = null;
@@ -804,7 +829,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       enter("scenes");
       try {
         const made = await makeTemplate(job.templatePlan);
-        scenesVideo = { path: made.file };
+        scenesVideo = { path: made.file, ...(made.cardS > 0 ? { tail_s: made.cardS } : {}) };
         scenesManifest = made.scenes;
         scenesRenderer = "remotion";
         templateClicks = made.clicks;
@@ -903,11 +928,14 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     // A failure only means a video without them.
     // A click for each follow / share button the pointer presses (only the scenes video draws them).
     const clicks = templateClicks ?? (scenesManifest ? ctaButtons(alignWords(job.displayText, transcript), job.cta, durationS).flatMap((g) => g.clicks.map((c) => c.at_s)) : []);
-    const sfxFile = await makeSfx(scenesManifest, clicks, durationS);
+    // The seconds of picture after the voice that the scenes video already has (the end card), or 0.
+    const cardS = scenesVideo?.tail_s ?? 0;
+    const holdS = endHoldFor(cardS);
+    const sfxFile = await makeSfx(scenesManifest, clicks, durationS + holdS);
 
     enter("loudness");
     const measured = parseLoudnormJson(
-      (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: bed.file, durationS, sfxPath: sfxFile, musicGainDb: job.musicGainDb }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
+      (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: bed.file, durationS, sfxPath: sfxFile, musicGainDb: job.musicGainDb, holdS }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
     );
 
     // Remotion captions layer (optional). Any failure or time-out falls back to the .ass captions:
@@ -984,6 +1012,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       // A failed template keeps its plan, so a rebuild or "Pick new B-roll" still has the parts.
       ...(job.templatePlan ? { template_plan: templateDrawn ?? job.templatePlan } : {}),
       ...(scenesManifest ? { cta_clicks: clicks } : {}),
+      ...(cardS > 0 ? { end_card_s: cardS } : {}),
       revision: job.revision,
       revisions: job.revisions,
     };

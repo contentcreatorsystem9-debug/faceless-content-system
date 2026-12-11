@@ -106,6 +106,8 @@ let seenArgs: string[];
 let calls: string[][];
 const okFfmpeg: FfmpegRunner = async (args) => {
   calls.push(args);
+  // The end card's pause search (template videos): the voice is silent for its first 0.4 s.
+  if (args.some((a) => a.startsWith("silencedetect="))) return { stderr: "[silencedetect] silence_start: 0\n[silencedetect] silence_end: 0.4 | silence_duration: 0.4\n" };
   if (isMeasurePass(args)) return { stderr: PASS1 };
   seenArgs = args;
   const output = args.at(-1)!;
@@ -331,14 +333,29 @@ describe("runEditJob", () => {
       expect(outcome.status).toBe("edited");
       expect(broll.search).not.toHaveBeenCalled();
       expect(cardDownload).toHaveBeenCalledTimes(1);
-      const input = template.mock.calls[0][0] as unknown as { props: { template: string; scenes: { kind: string }[] }; media: Record<string, unknown>; face: { file: string } };
+      const input = template.mock.calls[0][0] as unknown as {
+        props: { template: string; scenes: { kind: string }[]; duration_s: number; end_card?: { start_s: number; still_s: number } };
+        media: Record<string, unknown>;
+        face: { file: string };
+      };
       expect(input.props.template).toBe("bold_pop");
+      // The closing brand card (11 Dec 2026): EDIT.end_card_s after the 6 s voice, the still picture
+      // from the first frame (the voice starts silent).
+      expect(input.props.duration_s).toBe(6 + EDIT.end_card_s);
+      expect(input.props.end_card).toEqual({ start_s: 6, still_s: 0 });
       expect(input.props.scenes.map((s) => s.kind)).toEqual(["face", "split", "face", "face"]);
       expect(Object.keys(input.media)).toEqual(["part-2"]);
       expect(input.face.file).toMatch(/raw\.mp4$/);
       const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
       expect(manifest).toMatchObject({ captions_renderer: "scenes", scenes_renderer: "remotion", scene_plan: null });
-      expect(manifest.scenes!.map((s) => [s.type, s.clips])).toEqual([["full_face", []], ["split", ["pexels:1"]], ["full_face", []], ["full_face", []]]);
+      expect(manifest.scenes!.map((s) => [s.type, s.clips])).toEqual([["full_face", []], ["split", ["pexels:1"]], ["full_face", []], ["full_face", []], ["end_card", []]]);
+      expect(manifest.scenes!.at(-1)).toMatchObject({ start_s: 6, end_s: 6 + EDIT.end_card_s });
+      expect(manifest.end_card_s).toBe(EDIT.end_card_s);
+      // The picture already has the card: no frozen hold is added, the sound runs on over the card.
+      const graph = seenArgs[seenArgs.indexOf("-filter_complex") + 1]!;
+      expect(graph).not.toContain("tpad=");
+      expect(graph).toContain(`apad=pad_dur=${EDIT.end_card_s}`);
+      expect(graph).toContain(`atrim=duration=${6 + EDIT.end_card_s}`);
       expect(manifest.template_plan?.parts[1]!.media?.id).toBe("pexels:1");
       expect(manifest.broll_credits.map((c) => c.clip)).toEqual(["pexels:1"]);
     });

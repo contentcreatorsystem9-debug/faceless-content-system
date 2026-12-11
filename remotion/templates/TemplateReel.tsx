@@ -25,6 +25,7 @@ import {
   type TemplateScene,
   type VideoTemplate,
 } from "../../lib/templates";
+import { EndCard } from "./EndCard";
 import { TemplateIcon } from "./TemplateIcon";
 
 // One reel in one of the 10 templates (lib/templates.ts). Scenes are face scenes or split scenes;
@@ -51,6 +52,11 @@ export type TemplateReelProps = {
   follow_at_s?: number;
   /** Words on the moving news line (Breaking News). */
   ticker?: string;
+  /**
+   * The closing brand card (owner, 11 Dec 2026; EndCard.tsx): from start_s (the end of the voice) to
+   * duration_s, with the speaker's still picture taken at still_s (a moment between words).
+   */
+  end_card?: { start_s: number; still_s: number };
 };
 
 const f = (s: number) => Math.round(s * FPS);
@@ -606,6 +612,8 @@ export function TemplateReel(props: TemplateReelProps) {
   const ctaScene = props.scenes.find((s) => props.follow_at_s !== undefined && props.follow_at_s >= s.start_s && props.follow_at_s < s.end_s);
   // Captions sit above the ticker / letterbox / waveform.
   const lift = tpl.frame === "ticker" || tpl.frame === "waveform" ? 60 : tpl.frame === "letterbox" ? 40 : 0;
+  const card = props.end_card;
+  const onCard = card !== undefined && t >= card.start_s;
 
   return (
     <AbsoluteFill style={{ background: tpl.colours.bg }}>
@@ -633,8 +641,13 @@ export function TemplateReel(props: TemplateReelProps) {
           </Sequence>
         );
       })}
+      {card ? (
+        <Sequence from={f(card.start_s)} layout="none">
+          <EndCard tpl={tpl} face={props.face} stillS={card.still_s} name={props.name} role={props.role} handle={props.handle} />
+        </Sequence>
+      ) : null}
       <Frame tpl={tpl} props={props} />
-      <Captions props={props} tpl={tpl} y={captionY - lift} />
+      {onCard ? null : <Captions props={props} tpl={tpl} y={captionY - lift} />}
     </AbsoluteFill>
   );
 }

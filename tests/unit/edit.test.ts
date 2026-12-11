@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { EDIT } from "@/lib/qa/config";
 import { CAPTION_LAYOUT, CAPTION_STYLES, CAPTION_STYLE_NAMES, estimatePageBox, type CaptionBox } from "@/lib/captions";
 import {
   EDIT_OUTPUT,
   EDIT_OVERLAYS,
   buildEditArgs,
   buildLoudnessMeasureArgs,
+  buildRemixArgs,
+  endHoldFor,
   escapeFilterGraph,
   escapeFilterOption,
   escapeFilterValue,
@@ -233,6 +236,34 @@ describe("videoFilterGraph: b-roll, label, watermark (p4-b2)", () => {
       expect(b.bottom).toBeLessThan(CAPTION_LAYOUT.face_zone.bottom); // captions start below the face zone
     }
     expect(l.right).toBeLessThan(w.left);
+  });
+});
+
+describe("the end card of a template video (11 Dec 2026)", () => {
+  it("endHoldFor: the end hold, or the card when it is longer", () => {
+    expect(endHoldFor()).toBe(EDIT.end_hold_s);
+    expect(endHoldFor(0)).toBe(EDIT.end_hold_s);
+    expect(endHoldFor(EDIT.end_card_s)).toBe(Math.max(EDIT.end_hold_s, EDIT.end_card_s));
+  });
+
+  it("a scenes video that already has the card: no frozen hold; voice, music and sounds run on over it", () => {
+    const args = buildEditArgs({
+      ...base,
+      durationS: 12,
+      extras: { music: { path: "/tmp/job/bed.m4a" }, loudness: MEASURED, scenes_video: { path: "/tmp/job/template.mp4", tail_s: 2 }, sfx: { path: "/tmp/job/sfx.wav" } },
+    });
+    const graph = args[args.indexOf("-filter_complex") + 1]!;
+    expect(graph).not.toContain("tpad=");
+    expect(graph).toContain("apad=pad_dur=2");
+    expect(graph).toContain("atrim=duration=14");
+    expect(graph).toContain("afade=t=out:st=12.5:d=1.5");
+  });
+
+  it("the loudness pass and the music-only remix use the same seconds", () => {
+    const measure = buildLoudnessMeasureArgs({ input: "/tmp/job/raw.mp4", musicPath: "/tmp/job/bed.m4a", durationS: 12, holdS: 2 });
+    expect(measure[measure.indexOf("-filter_complex") + 1]).toContain("atrim=duration=14");
+    const remix = buildRemixArgs({ voice: "/tmp/job/raw.mp4", picture: "/tmp/job/picture.mp4", output: "/tmp/job/final.mp4", durationS: 12, musicPath: "/tmp/job/bed.m4a", loudness: MEASURED, holdS: 2 });
+    expect(remix[remix.indexOf("-filter_complex") + 1]).toContain("apad=pad_dur=2");
   });
 });
 

@@ -75,6 +75,8 @@ export const editManifestSchema = z.object({
   template_plan: templatePlanSchema.nullable().optional(),
   /** When the pointer presses a follow / share button, so a music-only remix keeps the click sounds. */
   cta_clicks: z.array(z.number()).optional(),
+  /** Seconds of the closing brand card after the voice (template videos, 11 Dec 2026); none = the end hold. */
+  end_card_s: z.number().min(0).optional(),
   /** How many team re-edits this video has had, and what each one asked. */
   revision: z.number().int().min(0).optional(),
   revisions: z.array(z.object({ comment: z.string(), summary: z.string(), by: z.string(), at: z.string() })).optional(),

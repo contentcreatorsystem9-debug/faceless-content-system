@@ -4,6 +4,7 @@ import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ffprobeBin, probeArgs } from "@/lib/clip-checks/media";
+import { endHoldFor } from "@/lib/edit";
 import { runFfmpeg, type FfmpegRunner } from "@/lib/edit-flow";
 import { audioFilterGraph, type MusicLibrary } from "@/lib/music";
 import { pickMusicBed } from "@/lib/music-store";
@@ -75,12 +76,12 @@ export function finalMeasureArgs(file: string): string[] {
 }
 
 /** The editor's audio chain on the raw voice + the bed, rendering one stem only, measured with ebur128. */
-export function stemMeasureArgs(input: { raw: string; bed: string; durationS: number; stem: "voice" | "music"; gainDb?: number }): string[] {
+export function stemMeasureArgs(input: { raw: string; bed: string; durationS: number; stem: "voice" | "music"; gainDb?: number; holdS?: number }): string[] {
   for (const file of [input.raw, input.bed]) if (!path.isAbsolute(file)) throw new Error("Stem inputs must be absolute file paths.");
   return [
     ...LEAD, "-i", input.raw, "-stream_loop", "-1", "-i", input.bed,
     "-filter_complex",
-    `${audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.gainDb }, loudness: null, stem: input.stem })};[aout]ebur128=peak=true:framelog=quiet[m]`,
+    `${audioFilterGraph({ music: { input: 1, durationS: input.durationS, gain_db: input.gainDb }, loudness: null, stem: input.stem, holdS: input.holdS })};[aout]ebur128=peak=true:framelog=quiet[m]`,
     "-map", "[m]", "-f", "null", "-",
   ];
 }
@@ -162,7 +163,7 @@ export async function runTechnicalGate(videoId: string, deps: TechnicalGateDeps)
           await writeFile(rawFile, await deps.files.download(video.raw_path));
           const measure = async (stem: "voice" | "music") =>
             parseEbur128(
-              (await ffmpeg(stemMeasureArgs({ raw: rawFile, bed: bed.file, durationS: manifest.data.raw_duration_s, stem, gainDb: manifest.data.music?.gain_db }), { timeoutS: TECH_QA.measure_timeout_s }))
+              (await ffmpeg(stemMeasureArgs({ raw: rawFile, bed: bed.file, durationS: manifest.data.raw_duration_s, stem, gainDb: manifest.data.music?.gain_db, holdS: endHoldFor(manifest.data.end_card_s ?? 0) }), { timeoutS: TECH_QA.measure_timeout_s }))
                 .stderr,
             )?.i ?? NaN;
           const voice = await measure("voice");
