@@ -23,7 +23,7 @@ export function Hero() {
           Camera shy? No time to record? No studio?<br />Get your videos every day anyway.
         </h1>
         <p className="mx-auto mt-6 max-w-2xl animate-fade-up text-lg text-muted-foreground [animation-delay:120ms] md:text-xl">
-          Record one short clip, just once. We make an AI twin of you that looks and sounds like you. It makes your videos every week, in your own voice. You watch and approve every video before it goes out.
+          Record one short clip, just once. We make an AI twin of you that looks and sounds like you. It makes your videos every day, in your own voice. You watch and approve every video before it goes out.
         </p>
         <div className="mt-8 flex animate-fade-up flex-col items-center gap-3 [animation-delay:240ms]">
           <Link to="/early-access" className="group inline-flex items-center gap-2 rounded-full bg-gradient-primary px-7 py-3.5 font-semibold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5">

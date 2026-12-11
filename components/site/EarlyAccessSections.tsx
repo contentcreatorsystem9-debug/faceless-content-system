@@ -56,7 +56,7 @@ export function EAHero() {
       <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1.15fr_1fr]">
         <div>
           <h1 className="animate-fade-up text-[2.6rem] font-extrabold leading-[0.98] tracking-display sm:text-5xl lg:text-6xl">Camera shy? No time to record? No studio?<br /><span className="text-gradient-primary">Get your videos every day anyway.</span></h1>
-          <p className="mt-6 max-w-xl animate-fade-up text-lg text-muted-foreground [animation-delay:120ms]">Record one short clip, just once. Your AI twin makes videos of you every week, in your own voice. You approve every video before it goes out.</p>
+          <p className="mt-6 max-w-xl animate-fade-up text-lg text-muted-foreground [animation-delay:120ms]">Record one short clip, just once. Your AI twin makes videos of you every day, in your own voice. You approve every video before it goes out.</p>
           <span className="mt-6 inline-flex animate-fade-up items-center gap-2 rounded-full bg-primary-soft px-3.5 py-1.5 text-sm font-semibold text-primary [animation-delay:200ms]"><Ticket className="h-4 w-4" /> Join free. We email you when we open.</span>
           <WaitlistForm />
         </div>
