@@ -1,7 +1,8 @@
 "use client";
 import { FAQ } from "@/components/site/FeaturePage";
 import { EAHero, JoinBand } from "@/components/site/EarlyAccessSections";
-import { HOME_FAQ, HowItWorks, TrustAndSafety, WhoIsItFor } from "@/components/site/Sections";
+import { HowItWorks, TrustAndSafety, WhoIsItFor } from "@/components/site/Sections";
+import { HOME_FAQ } from "@/lib/site/home-faq";
 
 // The waitlist page uses the same sections as the home page, so nothing is said twice in two ways.
 const WAITLIST_FAQ = [

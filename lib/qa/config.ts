@@ -22,8 +22,11 @@ export const SCRIPT_QA = {
 export const CLIP_CHECKS = {
   min_duration_s: 15,
   max_duration_s: 600,
-  /** A twin is only as sharp as its clip (back to 1080 for go-live, 7 Dec 2026; 576 was for testing only). */
-  min_short_side_px: 1080,
+  /**
+   * A twin is only as sharp as its clip. 720p is accepted (owner, 12 Dec 2026; HeyGen takes a long
+   * edge of 640 px or more), and the recorder and guide tell the person 1080p is better.
+   */
+  min_short_side_px: 720,
   min_fps: 25,
   max_fps: 61,
   /** Integrated loudness (EBU R128). */

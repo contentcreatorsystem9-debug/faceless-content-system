@@ -30,7 +30,7 @@ export const CONSENT_DATA_SHARING = [
   "We keep the clip in private storage and use it only for this person’s own videos.",
 ] as const;
 
-/** Legal name + consent checkbox. The server picks the 3 words. */
+/** Legal name + consent checkbox. Then the person records about 2 minutes (no words to say). */
 export function StartConsentForm({
   action,
   showClientEmail = true,
@@ -68,7 +68,7 @@ export function StartConsentForm({
         </span>
       </label>
       <Button type="submit" disabled={pending}>
-        {pending ? "Starting…" : "Get the 3 words"}
+        {pending ? "Starting…" : "Continue to recording"}
       </Button>
       <Message state={state} />
     </form>

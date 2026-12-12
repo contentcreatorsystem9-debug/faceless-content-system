@@ -1,4 +1,5 @@
 "use client";
+import { HOME_FAQ } from "@/lib/site/home-faq";
 /* The landing copy intentionally contains natural apostrophes and quotation marks. */
 /* eslint-disable react/no-unescaped-entities */
 import { Link } from "./AppLink";
@@ -176,7 +177,7 @@ export function SoundFamiliar() {
 
 export function HowItWorks() {
   const steps = [
-    { t: "Record a short sample, once", b: "Use your phone or laptop and talk for about a minute. That's all the filming we need.", icon: Smartphone },
+    { t: "Record a short sample, once", b: "Use your phone and talk for about 2 minutes, about anything. That's all the filming we need.", icon: Smartphone },
     { t: "We make your AI twin", b: "From your clip, we create an AI twin that looks and sounds like you. It is made only with your permission.", icon: UserRound },
     { t: "Our team does all the work", b: "Done for you. We learn how you talk and what you know, plan your topics and write your scripts. Your AI twin records them, and we do all the editing: captions, clips, music and checks.", icon: Clapperboard },
     { t: "You approve and post", b: "You watch every video. Approve it, or ask for a change. Then post it on your social media.", icon: ThumbsUp },
@@ -325,15 +326,6 @@ export function Plans() {
   );
 }
 
-export const HOME_FAQ = [
-  { q: "Do I need to be good on camera?", a: "No. You record one short clip, once. After that, your AI twin makes the videos." },
-  { q: "Do I need a studio or special equipment?", a: "No. Your phone or laptop is enough. We take care of the editing." },
-  { q: "Will it really look and sound like me?", a: "Yes. Your AI twin is made from your own face and voice. Your scripts are written in your style." },
-  { q: "Can a video be posted without my approval?", a: "No. You see every video first. You approve it or ask for a change." },
-  { q: "Do you do it for me, or do I do it myself?", a: "Both. Our team prepares and checks every video, and you approve it. You stay in charge of what goes out." },
-  { q: "Where can I post the videos?", a: "On LinkedIn, Instagram, Facebook, X, TikTok and YouTube Shorts. Today you get the finished video and a caption for each one, ready to post." },
-  { q: "What happens to my recording if I leave?", a: "Ask us, and we delete your clip, your AI twin and your cloned voice." },
-];
 
 export function HomeFAQ() {
   return (

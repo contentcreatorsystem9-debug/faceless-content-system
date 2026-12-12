@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { Camera, CircleStop, RotateCcw, Send, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cameraProblem, promptAt, RECORDING, recordingPhase, recordingPrompts, validateUpload } from "@/lib/consent-upload-rules";
+import { cameraProblem, CONSENT_UPLOAD, promptAt, RECORDING, recordingPhase, recordingPrompts, validateUpload } from "@/lib/consent-upload-rules";
 import type { ActionState } from "@/lib/plain-error";
 
 // Record in the browser (laptop or phone) or pick a file, then:
@@ -13,9 +13,10 @@ import type { ActionState } from "@/lib/plain-error";
 // 3. tell the server, which checks the stored file and runs the clip checks.
 // The browser never gets a key that can read the bucket.
 //
-// Recording (1 Dec 2026, owner): camera on first (with a sharpness check), 3-2-1, a timer with
-// a bar (Stop unlocks at RECORDING.min_s, green from good_s, stops itself at max_s or near
-// 50 MB), what to say on screen step by step, then watch it back before sending.
+// Recording (1 Dec 2026, owner; 2 minutes and no consent words since 12 Dec 2026): camera on
+// first (with a sharpness check), 3-2-1, a timer with a bar (Stop unlocks at RECORDING.min_s,
+// green from good_s, stops itself at max_s or near 50 MB), ideas of what to say on screen step
+// by step, then watch it back before sending.
 
 type Ticket = { ok: true; path: string; token: string } | { ok: false; message: string };
 type Stage = "idle" | "ready" | "countdown" | "recording" | "review";
@@ -37,15 +38,12 @@ export function ConsentUpload({
   supabaseKey,
   prepare,
   confirm,
-  words = [],
 }: {
   consentId: string;
   supabaseUrl: string;
   supabaseKey: string;
   prepare: (consentId: string, file: { name: string; type: string; size: number }) => Promise<Ticket>;
   confirm: (consentId: string, path: string) => Promise<ActionState>;
-  /** The 3 consent words, shown on screen at the start of the recording. */
-  words?: string[];
 }) {
   const [message, setMessage] = useState<ActionState>({ status: "idle", message: "" });
   const [busy, setBusy] = useState(false);
@@ -61,7 +59,7 @@ export function ConsentUpload({
   const stream = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const prompts = recordingPrompts(words);
+  const prompts = recordingPrompts();
 
   function stopCamera() {
     if (meter.current) {
@@ -285,7 +283,7 @@ export function ConsentUpload({
       {stage === "idle" ? (
         <div className="space-y-3">
           <p className="text-muted-foreground text-sm">
-            Record here on your laptop or phone: about 1 to 1½ minutes. We show you what to say, step by step, and you can watch it before sending.
+            Best on your phone: open this page there and press Turn on camera. Talk for about 2 minutes about anything you like; we show ideas on screen, and you watch it before sending.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={turnOnCamera} disabled={busy}>
@@ -309,7 +307,7 @@ export function ConsentUpload({
           {stage === "countdown" ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 text-white">
               <p className="text-7xl font-bold">{count}</p>
-              <p className="mt-2 text-sm">First say: {words.join(" · ") || "your 3 words"}</p>
+              <p className="mt-2 text-sm">Look at the lens and smile</p>
             </div>
           ) : null}
           {stage === "recording" ? (
@@ -317,7 +315,7 @@ export function ConsentUpload({
               {/* What to say now: at the top, close to the camera, so the eyes stay near the lens. */}
               <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 to-black/0 px-4 pt-3 pb-8 text-center text-white">
                 <p className="text-[11px] font-semibold tracking-[0.16em] uppercase opacity-80">{prompt.title}</p>
-                <p className={prompt.from === 0 ? "mt-1 text-2xl font-bold" : "mt-1 text-base font-medium sm:text-lg"}>{prompt.say}</p>
+                <p className="mt-1 text-base font-medium sm:text-lg">{prompt.say}</p>
               </div>
               <div className="absolute right-3 bottom-3 flex items-center gap-2 rounded-full bg-black/60 px-3 py-1 text-sm text-white">
                 <span className="size-2.5 animate-pulse rounded-full bg-red-500" /> {clock(elapsed)}
@@ -342,12 +340,12 @@ export function ConsentUpload({
               </p>
             ) : (
               <p className="text-muted-foreground text-sm">
-                Put your face inside the oval, light in front of you, phone or laptop at eye level. Say a few words: the sound bar should reach the green part. When you press Start you get 3 seconds.
+                Put your face inside the oval, light in front of you, phone upright at eye level. Say a few words: the sound bar should reach the green part. When you press Start you get 3 seconds.
               </p>
             )}
             {!problem && camera && camera.width > 0 && Math.min(camera.width, camera.height) < RECORDING.ideal_short_side_px ? (
               <p className="rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
-                Your camera records at {Math.min(camera.width, camera.height)}p. That works for now, but a 1080p camera or your phone gives a sharper twin.
+                Your camera records at {Math.min(camera.width, camera.height)}p. That works, but 1080p gives a sharper, more real-looking twin: if you can, record on your phone instead.
               </p>
             ) : null}
             {!problem && camera && camera.fps > 0 && camera.fps < 25 ? (
@@ -384,7 +382,7 @@ export function ConsentUpload({
 
       {stage === "review" && recorded ? (
         <div className="space-y-3">
-          <p className="text-sm font-medium">Watch it back. Did you say the 3 words clearly, and is your face sharp the whole time?</p>
+          <p className="text-sm font-medium">Watch it back. Is your face sharp and bright the whole time, and can you hear yourself clearly?</p>
           <video src={recorded.url} controls playsInline className={`rounded-2xl bg-black ${wide ? "aspect-video w-full max-w-2xl" : "aspect-[9/16] w-full max-w-[340px]"}`} />
           <p className="text-muted-foreground text-xs">
             {clock(elapsed)} · {(recorded.file.size / 1024 / 1024).toFixed(1)} MB{camera ? ` · ${camera.width}x${camera.height}` : ""}
@@ -451,7 +449,7 @@ function SoundMeter({ level }: { level: number }) {
 function FilePicker({ disabled, onFile }: { disabled: boolean; onFile: (file: File) => void }) {
   return (
     <label className="border-border hover:bg-muted inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm">
-      <Upload className="size-4" /> Upload a file instead (MP4, WebM or MOV, up to 50 MB)
+      <Upload className="size-4" /> Upload a file instead (MP4, WebM or MOV, up to {Math.round(CONSENT_UPLOAD.max_bytes / 1024 / 1024)} MB)
       <input
         type="file"
         accept="video/mp4,video/webm,video/quicktime,.mov"

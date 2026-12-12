@@ -17,7 +17,7 @@ export const privacy: LegalDoc = {
         "If you join the waitlist: your email address and the page you joined from.",
         "If you write to us: your name, your email and your message.",
         "If you use Twinly: your email to sign you in, your brand details and writing samples, your scripts and the videos we make for you.",
-        "If you make a twin: your recording (your face and your voice), the three words you read, and your consent.",
+        "If you make a twin: your recording (your face and your voice) and your consent.",
         "Basic technical data: our hosting provider keeps ordinary server logs. We do not use advertising trackers.",
       ],
     },
@@ -34,7 +34,7 @@ export const privacy: LegalDoc = {
     {
       heading: "Your face and voice",
       paragraphs: [
-        "Your twin is made only from a recording you give us, after you confirm it is you by reading three words we choose, and after you give your consent. We keep the recording in private storage and use it only to make your own videos.",
+        "Your twin is made only from a recording you give us, after you give your consent, and after you confirm it is really you by recording a short consent statement with HeyGen, the company that builds the twin. We keep the recording in private storage and use it only to make your own videos.",
         "Nothing made from your face and voice goes out without your approval.",
       ],
     },
@@ -96,7 +96,7 @@ export const terms: LegalDoc = {
     {
       heading: "Your recording and your twin",
       bullets: [
-        "You may make a twin only of yourself, from a recording of yourself, and you confirm that by reading the three words we give you.",
+        "You may make a twin only of yourself, from a recording of yourself, and you confirm that by recording HeyGen's short consent statement yourself.",
         "You must not use someone else's face or voice, or anything you have no right to use.",
         "Every video of you waits for your approval before it goes out. You are responsible for what you choose to publish.",
         "You can ask us to delete your recording, your twin and your cloned voice at any time.",

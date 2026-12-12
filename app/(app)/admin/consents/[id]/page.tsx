@@ -18,13 +18,11 @@ import { getSupabasePublicConfig } from "@/lib/config";
 import { clipCheckStatusLine } from "@/lib/clip-check-status";
 import { clipPlaybackUrl } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore, listOutboxForConsent } from "@/lib/consent-store";
-import { wordsExpired } from "@/lib/consent-words";
 import {
   approveAnywayAction,
   approveConsentAction,
   checkTwinAction,
   confirmUploadAction,
-  newWordsAction,
   prepareUploadAction,
   recheckClipAction,
   removeClipAction,
@@ -62,7 +60,6 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
   ]);
   const supabase = getSupabasePublicConfig();
   const pending = consent.admin_status === "pending";
-  const expired = wordsExpired(consent.words_expire_at);
   // SF4: results for another clip (or saved before clip_path was recorded) don't count.
   const checks = consent.clip_checks?.clip_path === consent.clip_path ? consent.clip_checks : null;
   const progress = consentProgress(consentSnapshot(consent, avatar), "admin");
@@ -80,22 +77,7 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
       {progress ? <ProgressSteps progress={progress} title="Where this is" /> : null}
       <LiveProgress items={progress ? [{ id: consent.id, label: brand?.name ?? "Consent", state: progress.state, headline: progress.headline }] : []} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>The 3 words (say them first, looking at the camera)</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <p className="text-2xl font-semibold tracking-wide">{consent.words.join(" · ")}</p>
-          <p className="text-muted-foreground text-sm">
-            {expired
-              ? "These words have expired. Get new words before recording."
-              : `Valid until ${new Date(consent.words_expire_at).toLocaleTimeString("en-GB")}.`}
-          </p>
-          {pending && <ActionButton action={newWordsAction.bind(null, consent.id)} label="New words" pendingLabel="Picking…" variant="outline" size="sm" />}
-        </CardContent>
-      </Card>
-
-      {pending && !expired && supabase && (
+      {pending && supabase && (
         <Card>
           <CardHeader>
             <CardTitle>Record or upload the clip</CardTitle>
@@ -107,7 +89,6 @@ async function ConsentDetail({ params }: Pick<PageProps<"/admin/consents/[id]">,
               supabaseKey={supabase.publishableKey}
               prepare={prepareUploadAction}
               confirm={confirmUploadAction}
-              words={consent.words}
             />
           </CardContent>
         </Card>

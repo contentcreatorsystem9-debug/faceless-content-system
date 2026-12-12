@@ -6,7 +6,6 @@ import {
   checkConsentClip,
   clipPlaybackUrl,
   confirmUpload,
-  newWords,
   prepareUpload,
   rejectConsent,
   removeClip,
@@ -19,7 +18,7 @@ import { CONSENT_WORD_LIST } from "@/lib/consent-words";
 import { onlyFaceFailed, type ClipCheckCode } from "@/lib/clip-checks/evaluate";
 
 const BIG_TIP =
-  "The clip is too big (over 50 MB). To make it smaller: record at 1080p and 30 fps (not 4K or 60 fps), keep it to about 1 to 1½ minutes, or on iPhone choose Settings → Camera → Formats → Most Compatible.";
+  "This video is over 50 MB, which is more than we can take as a file for now. The easiest fix: open this page on your phone and press “Turn on camera” to record here (it always fits). Or film at 1080p and 30 fps (not 4K or 60 fps).";
 import { BRAND_ID, memoryClipStorage, memoryConsentStore } from "@/tests/helpers/consent-memory";
 
 const NOW = new Date("2026-11-22T10:00:00.000Z");
@@ -85,15 +84,7 @@ describe("start consent", () => {
     expect(mem.getContactEmail()).toBe("ayesha@clinic.example"); // empty leaves it as it was
   });
 
-  it("New words: fresh words and expiry, and any clip with the old words is dropped", async () => {
-    const consent = await started();
-    await mem.store.updateConsent(consent.id, { clip_path: "x/y/z.mp4", clip_checks: null });
-    const fixed = (max: number) => max - 1;
-    const renewed = await newWords(consent.id, { store: mem.store, now: LATER, random: fixed });
-    expect(renewed.words_expire_at).toBe("2026-11-22T10:40:00.000Z");
-    expect(renewed.words).toEqual(CONSENT_WORD_LIST.slice(-3).reverse());
-    expect(renewed.clip_path).toBeNull();
-  });
+
 });
 
 describe("upload into the private bucket", () => {
@@ -141,10 +132,10 @@ describe("upload into the private bucket", () => {
     );
     expect(validateUpload({ name: "clip.mp4", type: "video/mp4", size: 201 * MB })).toBe(BIG_TIP);
     expect(validateUpload({ name: "clip.mp4", type: "video/mp4", size: 10_000 })).toBe(
-      "The clip is too small to be a real recording. Record about 1 to 1½ minutes.",
+      "The clip is too small to be a real recording. Record about 2 minutes.",
     );
     expect(validateUpload({ name: "clip.mp4", type: "video/mp4", size: Number.NaN })).toBe(
-      "The clip is too small to be a real recording. Record about 1 to 1½ minutes.",
+      "The clip is too small to be a real recording. Record about 2 minutes.",
     );
   });
 
@@ -161,13 +152,11 @@ describe("upload into the private bucket", () => {
     expect(uploadUrls).toEqual([upload.path]);
   });
 
-  it("refuses an upload once the words have expired", async () => {
+  it("no consent words any more (12 Dec 2026): an upload long after the start still works", async () => {
     const { storage, uploadUrls } = memoryClipStorage();
     const consent = await started();
-    await expect(
-      prepareUpload(consent.id, { name: "c.mp4", type: "video/mp4", size: 50 * MB }, { store: mem.store, storage, now: EXPIRED }),
-    ).rejects.toThrow("The 3 words have expired. Press “New words”, then record again saying the new words.");
-    expect(uploadUrls).toEqual([]);
+    await prepareUpload(consent.id, { name: "c.mp4", type: "video/mp4", size: 40 * MB }, { store: mem.store, storage, now: EXPIRED });
+    expect(uploadUrls).toHaveLength(1);
   });
 
   it("confirm checks the stored file itself (size and type) and saves clip_path", async () => {
@@ -194,38 +183,12 @@ describe("upload into the private bucket", () => {
     expect(saved.clip_checks).toBeNull();
   });
 
-  describe("SF1: confirm re-checks the 30-minute window (Supabase upload tokens last 2 hours)", () => {
-    async function uploaded() {
-      const consent = await started(); // words expire 10:30
-      const clip = `${BRAND_ID}/${consent.id}/11111111-1111-4111-8111-111111111111.mp4`;
-      const { storage } = memoryClipStorage({ [clip]: { size: 40 * MB, contentType: "video/mp4" } });
-      return { consent, clip, storage };
-    }
-
-    it("the grace for an in-flight upload is 2 minutes, in one constant", () => {
-      expect(CONSENT_UPLOAD.confirm_grace_s).toBe(120);
-    });
-
-    it("confirm inside the grace (10:31:59) still counts", async () => {
-      const { consent, clip, storage } = await uploaded();
-      const saved = await confirmUpload(consent.id, clip, { store: mem.store, storage, now: new Date("2026-11-22T10:31:59.000Z") });
-      expect(saved.clip_path).toBe(clip);
-    });
-
-    it("confirm after words expiry + grace (10:32) is refused and nothing is saved", async () => {
-      const { consent, clip, storage } = await uploaded();
-      await expect(
-        confirmUpload(consent.id, clip, { store: mem.store, storage, now: new Date("2026-11-22T10:32:00.000Z") }),
-      ).rejects.toThrow("The 3 words have expired. Press “New words”, then record again saying the new words.");
-      expect((await mem.store.getConsent(consent.id))?.clip_path).toBeNull();
-    });
-
-    it("a token used near the end of its 2 hours (11:59) is refused", async () => {
-      const { consent, clip, storage } = await uploaded();
-      await expect(
-        confirmUpload(consent.id, clip, { store: mem.store, storage, now: new Date("2026-11-22T11:59:00.000Z") }),
-      ).rejects.toThrow("The 3 words have expired.");
-    });
+  it("a confirm hours after the start still counts (no words window)", async () => {
+    const consent = await started();
+    const clip = `${BRAND_ID}/${consent.id}/11111111-1111-4111-8111-111111111111.mp4`;
+    const { storage } = memoryClipStorage({ [clip]: { size: 40 * MB, contentType: "video/mp4" } });
+    const saved = await confirmUpload(consent.id, clip, { store: mem.store, storage, now: new Date("2026-11-22T11:59:00.000Z") });
+    expect(saved.clip_path).toBe(clip);
   });
 
   it("playback uses a short-lived signed URL (5 minutes)", async () => {

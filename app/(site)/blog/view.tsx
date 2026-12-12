@@ -6,7 +6,7 @@ import { scenes } from "@/lib/site/media";
 
 const posts = [
   { tag: "Consistency", t: "Why two quiet weeks cost you more than you think", m: "5 min" },
-  { tag: "Video", t: "How to record the perfect one-minute twin clip", m: "4 min" },
+  { tag: "Video", t: "How to record the perfect two-minute twin clip", m: "4 min" },
   { tag: "LinkedIn", t: "Hooks that make people stop scrolling", m: "6 min" },
   { tag: "Strategy", t: "Your calendar is your strategy", m: "3 min" },
   { tag: "Doctors", t: "Turning patient questions into a month of posts", m: "5 min" },

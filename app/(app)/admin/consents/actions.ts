@@ -13,7 +13,6 @@ import {
   approveConsent,
   confirmUpload,
   OVERRIDE_REASON_MIN,
-  newWords,
   prepareUpload,
   rejectConsent,
   removeClip,
@@ -91,17 +90,6 @@ export async function startConsentAction(brandId: string, _prev: ActionState, fo
     return failure("[admin] start consent failed", { brandId }, error);
   }
   redirect(page(consentId));
-}
-
-export async function newWordsAction(consentId: string, _prev: ActionState): Promise<ActionState> {
-  await requireAdmin();
-  try {
-    await newWords(consentId, { store: createConsentStore() });
-    revalidatePath(page(consentId));
-    return { status: "ok", message: "New words ready. They work for 30 minutes." };
-  } catch (error) {
-    return failure("[admin] new words failed", { consentId }, error);
-  }
 }
 
 export type UploadTicket = { ok: true; path: string; token: string } | { ok: false; message: string };

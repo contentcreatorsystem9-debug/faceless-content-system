@@ -29,9 +29,9 @@ export const features: Feature[] = [
   {
     slug: "ai-clone", nav: "AI twin reels", verb: "Films", short: "Talking reels of you from one short clip.",
     title: ["Film once.", "Your twin does the rest."],
-    intro: "Record one clip of about a minute. Twinly builds your AI twin and films talking videos of you, in your language.",
+    intro: "Record one clip of about 2 minutes. Twinly builds your AI twin and films talking videos of you, in your language.",
     steps: [
-      { title: "Record one clip", body: "On your phone or computer, about a minute. It starts with three words we give you, to show it's really you, live. We show you what to say as you go." },
+      { title: "Record one clip", body: "On your phone, about 2 minutes of you talking about anything you like. We show you ideas of what to say as you go, and you watch it back before sending." },
       { title: "Set up your twin", body: "Our team checks your clip, then your twin is made, with your consent confirmed. You get a video style that fits your profession." },
       { title: "Approve your videos", body: "Your twin films each video with captions, and it is checked before you see it. Watch it, approve it or ask for a redo. Posting to your networks is coming soon." },
     ],

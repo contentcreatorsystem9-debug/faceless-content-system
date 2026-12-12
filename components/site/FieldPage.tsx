@@ -28,7 +28,7 @@ export function FieldPage({ field }: { field: Field }) {
       </section>
       <StepTimeline
         steps={[
-          { title: "Record one clip", body: "About a minute on your phone or laptop. That's all the filming." },
+          { title: "Record one clip", body: "About 2 minutes on your phone. That's all the filming." },
           { title: `Written for ${field.name.toLowerCase()}`, body: "Topics, tone and rules for your field are built in." },
           { title: "Posted every day", body: "Autopilot fills your calendar and publishes with your approval." },
         ]}

@@ -145,7 +145,7 @@ export async function chooseLikenessEngine(
 
 /** The RECORDING-GUIDE sections a reshoot is usually about, as plain tips. */
 function reshootTips(): string[] {
-  const wanted = ["Camera", "Light", "Background", "Sound", "How to talk"];
+  const wanted = ["What to record", "Which camera", "Recording on your phone (easiest)", "Light", "Background", "Sound", "How to talk"];
   return loadRecordingGuide()
     .filter((section) => wanted.includes(section.heading))
     .flatMap((section) => [`${section.heading}:`, ...section.lines.map((line) => `- ${line}`), ""]);
@@ -168,7 +168,7 @@ export async function markNeedsReshoot(avatarId: string, deps: { store: ConsentS
     "Thanks for your clip. Your digital twin doesn't look quite like you yet, so we need one more recording. A few tips:",
     "",
     ...reshootTips(),
-    "Remember to say the 3 new words at the start.",
+    "The full recording guide, with an example video, is in the app.",
   ].join("\n");
   for (const to of reshootRecipients(deps.adminEmails ?? parseAdminEmails(process.env.ADMIN_EMAILS))) {
     await deps.store.insertOutbox({

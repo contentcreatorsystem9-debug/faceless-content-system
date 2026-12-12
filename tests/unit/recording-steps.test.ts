@@ -24,27 +24,24 @@ describe("recording length", () => {
 });
 
 describe("what to say on screen", () => {
-  const prompts = recordingPrompts(["mango", "river", "candle"]);
+  const prompts = recordingPrompts();
 
-  it("starts with the 3 consent words, then moves on in order", () => {
-    expect(promptAt(0, prompts)).toMatchObject({ title: "Say your 3 words", say: "mango · river · candle" });
-    expect(promptAt(10, prompts).title).toBe("Introduce yourself");
+  it("no consent words (12 Dec 2026): starts with an introduction, then moves on in order over 2 minutes", () => {
+    expect(promptAt(0, prompts).title).toBe("Introduce yourself");
+    expect(prompts.some((p) => /3 words|your words/i.test(`${p.title} ${p.say}`))).toBe(false);
     expect(promptAt(RECORDING.max_s, prompts).title).toBe("Close");
     const starts = prompts.map((p) => p.from);
     expect(starts).toEqual([...starts].sort((a, b) => a - b));
     expect(starts.every((s) => s < RECORDING.max_s)).toBe(true);
   });
-
-  it("without words (admin page) it still tells them to say the words", () => {
-    expect(promptAt(0, recordingPrompts([])).say).toMatch(/3 words/);
-  });
 });
 
 describe("camera sharpness", () => {
-  it("1080p laptop (wide) and phone (upright) cameras pass; 720p and less are refused with a way out", () => {
+  it("1080p and 720p pass (720p with a 1080p-is-better note on the page); below 720p is refused with a way out", () => {
     expect(cameraProblem(1920, 1080)).toBeNull();
     expect(cameraProblem(1080, 1920)).toBeNull();
-    expect(cameraProblem(1280, 720)).toMatch(/720p.*phone/);
+    expect(cameraProblem(1280, 720)).toBeNull();
+    expect(cameraProblem(960, 540)).toMatch(/540p.*phone/);
     expect(cameraProblem(640, 480)).toMatch(/480p.*phone/);
     expect(cameraProblem(0, 0)).toBeNull();
     // On a phone the way out is Chrome or the camera app + upload (not "use your phone").

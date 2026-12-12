@@ -27,7 +27,7 @@ describe("thresholds live in lib/qa/config.ts", () => {
     expect(CLIP_CHECKS).toMatchObject({
       min_duration_s: 15,
       max_duration_s: 600,
-      min_short_side_px: 1080,
+      min_short_side_px: 720,
       face_frames: 6,
     });
   });
@@ -46,9 +46,9 @@ describe("evaluateClip", () => {
   });
 
   it.each([
-    ["duration", { durationS: 9 }, "Record one continuous take of about 1 to 1½ minutes (at least 15 seconds)."],
-    ["duration", { durationS: 700 }, "Keep the clip under 10 minutes. About 1 to 1½ minutes is best."],
-    ["resolution", { width: 720, height: 1280 }, "Film at 1080p or 4K with the phone's back camera."],
+    ["duration", { durationS: 9 }, "Record one continuous take of about 2 minutes (at least 15 seconds)."],
+    ["duration", { durationS: 700 }, "Keep the clip under 10 minutes. About 2 minutes is best."],
+    ["resolution", { width: 540, height: 960 }, "Film at 1080p with your phone (720p is the least we can use). A laptop camera is usually too soft."],
     ["fps", { fps: 15 }, "Set the camera to 30 frames per second."],
     ["loudness", { loudnessLufs: -45 }, "Speak up, or keep the phone within an arm's length. A clip-on microphone is best."],
     ["loudness", { loudnessLufs: -2 }, "The sound is too loud. Move the microphone a little further away."],
@@ -83,7 +83,7 @@ describe("evaluateClip", () => {
     expect(evaluateClip(GOOD_M, one, NOW).passed).toBe(true);
     const two = one.map((f, i) => (i === 4 ? { ...f, face_clear: false } : f));
     expect(evaluateClip(GOOD_M, two, NOW).tips).toEqual([
-      "Keep your face bright, sharp and fully visible: hair off your face, no hat or sunglasses, hands below your chin.",
+      "Keep your face bright, sharp and fully visible: hair off your face, no sunglasses, and hands below your chin. Normal glasses and a cap are fine if your eyes stay clearly visible.",
     ]);
   });
 
@@ -120,7 +120,8 @@ describe.skipIf(!hasFfmpeg)("runClipChecks on the fixtures (real ffmpeg + mock v
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("bad clip (dark, small, short, silent gap, two faces) fails with the right tips", async () => {
+  // The bad fixture is 720x1280: allowed since 12 Dec 2026 (720p is the least), so its sharpness passes.
+  it("bad clip (dark, short, silent gap, two faces) fails with the right tips", async () => {
     const result = await runClipChecks(path.resolve("tests/fixtures/consent-bad.mp4"), {
       brand: BRAND,
       clipName: "consent-bad.mp4",
@@ -128,7 +129,7 @@ describe.skipIf(!hasFfmpeg)("runClipChecks on the fixtures (real ffmpeg + mock v
       now: NOW,
     });
     expect(result.passed).toBe(false);
-    expect(failed(result)).toEqual(["duration", "resolution", "fps", "silence", "light", "one_face", "face_clear"]);
+    expect(failed(result)).toEqual(["duration", "fps", "silence", "light", "one_face", "face_clear"]);
     expect(result.tips).toContain(
       "Face a window in daylight, or put one soft light in front of you. No bright light behind you.",
     );

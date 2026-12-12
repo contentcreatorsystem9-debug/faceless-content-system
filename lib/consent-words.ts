@@ -1,9 +1,10 @@
 import { randomInt } from "node:crypto";
 
-// The 3 consent words: the person says them at the start of the clip, so the
-// admin can tell the clip was recorded now, for us, by that person.
-// Words come from a fixed list of short, plain words (easy in English, Urdu
-// and Hindi accents), picked on the server, and expire after 30 minutes.
+// The 3 consent words are NOT used any more (owner, 12 Dec 2026): the person just records about
+// 2 minutes of natural talking, and HeyGen's own consent link (lib/twin.ts) has the real person
+// record HeyGen's consent statement before any twin can be used. The words are still picked and
+// saved only because consents.words / words_expire_at are NOT NULL columns; nothing shows or
+// checks them.
 
 export const WORDS_VALID_MINUTES = 30;
 
@@ -39,20 +40,16 @@ export function wordsExpired(expireAt: Date | string, now: Date = new Date()): b
 }
 
 export type UploadGateConsent = {
-  words_expire_at: string;
   admin_status: "pending" | "approved" | "rejected";
 };
 
 /** Why an upload is not allowed right now, in plain words, or null when it is. */
-export function uploadBlockedReason(consent: UploadGateConsent, now: Date = new Date()): string | null {
+export function uploadBlockedReason(consent: UploadGateConsent): string | null {
   if (consent.admin_status === "approved") {
     return "This consent is already approved. Start a new consent to upload another clip.";
   }
   if (consent.admin_status === "rejected") {
     return "This consent was rejected. Start a new consent to upload another clip.";
-  }
-  if (wordsExpired(consent.words_expire_at, now)) {
-    return "The 3 words have expired. Press “New words”, then record again saying the new words.";
   }
   return null;
 }

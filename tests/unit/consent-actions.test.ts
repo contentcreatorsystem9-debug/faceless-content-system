@@ -84,7 +84,6 @@ describe("admin check comes before anything else", () => {
   const ID = "c0000000-0000-4000-8000-000000000001";
   it.each([
     ["start", () => actions.startConsentAction(BRAND_ID, idle, form({ legal_name: "Ayesha Khan", agree: "on" }))],
-    ["new words", () => actions.newWordsAction(ID, idle)],
     ["prepare upload", () => actions.prepareUploadAction(ID, { name: "c.mp4", type: "video/mp4", size: MB })],
     ["confirm upload", () => actions.confirmUploadAction(ID, "x")],
     ["re-check", () => actions.recheckClipAction(ID, idle)],
@@ -195,20 +194,16 @@ describe("upload", () => {
 });
 
 describe("decision 7: input checks and plain errors on every consent action", () => {
-  it("prepare: expired words → the plain 'New words' sentence; no upload token", async () => {
+  it("prepare: old consent words no longer block an upload (12 Dec 2026)", async () => {
     const consent = await newConsent();
     await mem.store.updateConsent(consent.id, { words_expire_at: new Date(Date.now() - 60_000).toISOString() });
-    expect(await actions.prepareUploadAction(consent.id, { name: "c.mp4", type: "video/mp4", size: 20 * MB })).toEqual({
-      ok: false,
-      message: "The 3 words have expired. Press “New words”, then record again saying the new words.",
-    });
-    expect(clips.uploadUrls).toEqual([]);
+    expect(await actions.prepareUploadAction(consent.id, { name: "c.mp4", type: "video/mp4", size: 20 * MB })).toMatchObject({ ok: true });
   });
 
   it("prepare: a file over 50 MB is refused with the shrink tip", async () => {
     const consent = await newConsent();
     const ticket = await actions.prepareUploadAction(consent.id, { name: "c.mp4", type: "video/mp4", size: 51 * MB });
-    expect(ticket).toMatchObject({ ok: false, message: expect.stringContaining("The clip is too big (over 50 MB).") });
+    expect(ticket).toMatchObject({ ok: false, message: expect.stringContaining("This video is over 50 MB") });
   });
 
   it("confirm: a non-string or over-long path is refused before anything is loaded", async () => {

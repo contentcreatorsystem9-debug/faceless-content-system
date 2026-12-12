@@ -35,9 +35,9 @@ export type ClipChecksResult = {
 };
 
 export const TIPS = {
-  too_short: "Record one continuous take of about 1 to 1½ minutes (at least 15 seconds).",
-  too_long: "Keep the clip under 10 minutes. About 1 to 1½ minutes is best.",
-  resolution: "Film at 1080p or 4K with the phone's back camera.",
+  too_short: "Record one continuous take of about 2 minutes (at least 15 seconds).",
+  too_long: "Keep the clip under 10 minutes. About 2 minutes is best.",
+  resolution: "Film at 1080p with your phone (720p is the least we can use). A laptop camera is usually too soft.",
   fps: "Set the camera to 30 frames per second.",
   quiet: "Speak up, or keep the phone within an arm's length. A clip-on microphone is best.",
   loud: "The sound is too loud. Move the microphone a little further away.",
@@ -48,7 +48,7 @@ export const TIPS = {
   extra_face: "Only you should be in the clip. Nobody else, and no photos or screens with faces.",
   no_face: "Stay in the frame the whole time, from the top of your head to the middle of your chest.",
   face_unclear:
-    "Keep your face bright, sharp and fully visible: hair off your face, no hat or sunglasses, hands below your chin.",
+    "Keep your face bright, sharp and fully visible: hair off your face, no sunglasses, and hands below your chin. Normal glasses and a cap are fine if your eyes stay clearly visible.",
 } as const;
 
 const c = CLIP_CHECKS;

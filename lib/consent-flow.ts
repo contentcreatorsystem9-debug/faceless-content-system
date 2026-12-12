@@ -15,7 +15,7 @@ import { CONSENT_UPLOAD, UPLOAD_TIPS, validateUpload } from "@/lib/consent-uploa
 import { PlainError } from "@/lib/plain-error";
 
 // The consent clip, step by step (admin now, customers in Phase 6):
-// start (legal name + checkbox + 3 words) → upload to the private bucket →
+// start (legal name + checkbox) → upload to the private bucket →
 // automatic clip checks → admin approves or rejects.
 // Rule (CLAUDE.md): no twin before admin approval of the consent clip. The
 // avatar row is only created here, by approveConsent.
@@ -70,24 +70,6 @@ export async function startConsent(
   });
 }
 
-/** New words and a new 30 minutes. A clip with the old words no longer counts. */
-export async function newWords(consentId: string, deps: StoreDeps & { random?: RandomInt }): Promise<ConsentRow> {
-  const now = deps.now ?? new Date();
-  await load(deps.store, consentId);
-  const saved = await deps.store.updateConsent(
-    consentId,
-    {
-      words: generateConsentWords(deps.random),
-      words_expire_at: wordsExpireAt(now).toISOString(),
-      clip_path: null,
-      clip_checks: null,
-    },
-    true,
-  );
-  if (!saved) throw new PlainError("This consent is already decided. Start a new consent instead.");
-  return saved;
-}
-
 /** A one-time signed upload into the private bucket, at a path we choose. */
 export async function prepareUpload(
   consentId: string,
@@ -95,7 +77,7 @@ export async function prepareUpload(
   deps: StoreDeps & { storage: ClipStorage },
 ): Promise<{ path: string; token: string }> {
   const consent = await load(deps.store, consentId);
-  const blocked = uploadBlockedReason(consent, deps.now);
+  const blocked = uploadBlockedReason(consent);
   if (blocked) throw new PlainError(blocked);
   const invalid = validateUpload(file);
   if (invalid) throw new PlainError(invalid);
@@ -117,12 +99,6 @@ export async function confirmUpload(
   }
   const decided = decidedError(consent);
   if (decided) throw decided;
-  // SF1: the upload token outlives the words (2 hours vs 30 minutes), so the
-  // window is checked again here, with a short grace for an in-flight upload.
-  const now = deps.now ?? new Date();
-  const graceNow = new Date(now.getTime() - CONSENT_UPLOAD.confirm_grace_s * 1000);
-  const blocked = uploadBlockedReason(consent, graceNow);
-  if (blocked) throw new PlainError(blocked);
   const info = await deps.storage.info(objectPath);
   if (!info) throw new PlainError("We couldn't find the uploaded clip. Please upload it again.");
   const invalid = validateUpload({ name, type: info.contentType, size: info.size });
@@ -142,8 +118,7 @@ export async function confirmUpload(
 /**
  * "Remove video": the person (or the team) took the wrong video, so it is deleted and a new one
  * can be recorded or uploaded. Only while the consent is still pending: after approval or a
- * rejection the clip is part of the record. The words keep their 30 minutes; when they have run
- * out, "New words" gives fresh ones.
+ * rejection the clip is part of the record.
  */
 export async function removeClip(consentId: string, deps: StoreDeps & { storage: ClipStorage }): Promise<ConsentRow> {
   const consent = await load(deps.store, consentId);
@@ -177,7 +152,7 @@ function reshootEmail(brandName: string, tips: string[]): { subject: string; bod
       "",
       ...tips.map((tip) => `- ${tip}`),
       "",
-      "The full recording guide is in the app. Remember to say the 3 new words at the start.",
+      "The full recording guide, with an example video, is in the app.",
     ].join("\n"),
   };
 }

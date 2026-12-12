@@ -8,7 +8,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { onlyFaceFailed } from "@/lib/clip-checks/evaluate";
 import { readEnv } from "@/lib/config";
-import { confirmUpload, newWords, prepareUpload, removeClip, runClipCheckJob, startConsent } from "@/lib/consent-flow";
+import { confirmUpload, prepareUpload, removeClip, runClipCheckJob, startConsent } from "@/lib/consent-flow";
 import { createClipStorage, createConsentStore } from "@/lib/consent-store";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { changeLabel, changesProblem, isChangeReason, MAX_CHANGE_ROUNDS } from "@/lib/video-changes";
@@ -328,18 +328,6 @@ export async function confirmCustomerConsentUploadAction(consentId: string, obje
     });
     revalidatePath("/dashboard/consent");
     return result;
-  } catch (error) {
-    return { status: "error", message: friendly(error) };
-  }
-}
-
-export async function newCustomerConsentWordsAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
-  const consentId = formText(formData, "consent_id");
-  try {
-    const { consent, store } = await ownConsent(consentId ?? "");
-    await newWords(consent.id, { store });
-    revalidatePath("/dashboard/consent");
-    return { status: "ok", message: "New recording words are ready for 30 minutes." };
   } catch (error) {
     return { status: "error", message: friendly(error) };
   }

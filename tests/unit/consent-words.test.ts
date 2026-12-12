@@ -51,20 +51,15 @@ describe("words expire after 30 minutes", () => {
     expect(wordsExpired("2026-11-22T10:30:00.000Z", new Date("2026-11-22T11:00:00.000Z"))).toBe(true);
   });
 
-  it("an upload with expired words must get new words first", () => {
-    const consent = { words_expire_at: "2026-11-22T10:30:00.000Z", admin_status: "pending" as const };
-    expect(uploadBlockedReason(consent, new Date("2026-11-22T10:10:00.000Z"))).toBeNull();
-    expect(uploadBlockedReason(consent, new Date("2026-11-22T10:31:00.000Z"))).toBe(
-      "The 3 words have expired. Press “New words”, then record again saying the new words.",
-    );
+  it("expired words no longer block an upload (words are not used since 12 Dec 2026)", () => {
+    expect(uploadBlockedReason({ admin_status: "pending" })).toBeNull();
   });
 
   it("an approved or rejected consent takes no new upload", () => {
-    const fresh = "2026-11-22T10:30:00.000Z";
-    expect(uploadBlockedReason({ words_expire_at: fresh, admin_status: "approved" }, NOW)).toBe(
+    expect(uploadBlockedReason({ admin_status: "approved" })).toBe(
       "This consent is already approved. Start a new consent to upload another clip.",
     );
-    expect(uploadBlockedReason({ words_expire_at: fresh, admin_status: "rejected" }, NOW)).toBe(
+    expect(uploadBlockedReason({ admin_status: "rejected" })).toBe(
       "This consent was rejected. Start a new consent to upload another clip.",
     );
   });
