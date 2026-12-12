@@ -23,6 +23,9 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
   const ref = useRef<HTMLDivElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [visible, setVisible] = useState(priority);
+  // Loads a little before it scrolls in, and stays loaded after it leaves (only paused), so a
+  // moving wall never throws the clip away and downloads it again.
+  const [loaded, setLoaded] = useState(priority);
   const [muted, setMuted] = useState(true);
   const { paused } = useMotion();
   const tick = useTicker(900, visible && showCaption);
@@ -32,8 +35,18 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
     const el = ref.current;
     if (!el) return;
     const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting), { rootMargin: "50px" });
+    const near = new IntersectionObserver(([e]) => {
+      if (e?.isIntersecting) {
+        setLoaded(true);
+        near.disconnect();
+      }
+    }, { rootMargin: "500px" });
     io.observe(el);
-    return () => io.disconnect();
+    near.observe(el);
+    return () => {
+      io.disconnect();
+      near.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -45,7 +58,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
 
   return (
     <div ref={ref} className={`group relative overflow-hidden rounded-3xl bg-muted shadow-card ${className}`}>
-      {scene.video && visible ? (
+      {scene.video && loaded ? (
         <video
           ref={vid}
           src={scene.video}
@@ -54,7 +67,7 @@ export function TwinVideo({ scene, className = "", showLabel = true, showBadge =
           loop={!onEnded}
           onEnded={onEnded}
           playsInline
-          preload="metadata"
+          preload="auto"
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : (

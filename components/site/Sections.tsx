@@ -78,20 +78,22 @@ function RecordPhone() {
   );
 }
 
-/** The wall's 16 clips, each in ONE column only: every clip shows once before any repeats. */
+/** The wall's 15 clips (only ones with a real video), each in ONE column only: every clip shows once before any repeats. */
 const WALL = [
   ["p-doctor", "r-finance", "villa", "p-chef"],
   ["studio", "r-lawyer", "p-realestate", "clinic"],
   ["p-fitness", "r-trainer", "rooftop", "p-coach"],
-  ["r-realestate", "street", "r-doctor", "yacht"],
+  ["r-realestate", "r-doctor", "yacht"],
 ] as const;
 
 function VideoColumn({ ids, reverse = false, offset = "" }: { ids: readonly string[]; reverse?: boolean; offset?: string }) {
-  const list = [...ids, ...ids];
+  // A short column (3 clips) runs its clips twice per loop so it always fills the 620 px box.
+  const loop = ids.length < 4 ? [...ids, ...ids] : [...ids];
+  const list = [...loop, ...loop];
   return (
     <div className={`h-[620px] overflow-hidden ${offset}`}>
       {/* Same speed whatever the length: 7.5 s per clip. */}
-      <div style={{ animationDuration: `${ids.length * 7.5}s` }} className={`flex flex-col gap-4 animate-marquee-y ${reverse ? "[animation-direction:reverse]" : ""}`}>
+      <div style={{ animationDuration: `${loop.length * 7.5}s` }} className={`flex flex-col gap-4 animate-marquee-y ${reverse ? "[animation-direction:reverse]" : ""}`}>
         {list.map((id, i) => <TwinVideo key={i} scene={sceneById(id)} className="aspect-[9/14] w-full" showCaption={false} />)}
       </div>
     </div>
@@ -109,7 +111,7 @@ export function TwinPicture() {
         <div className="col-span-2 flex justify-center md:col-span-1"><RecordPhone /></div>
         <VideoColumn ids={WALL[2]} offset="hidden md:block" />
         <VideoColumn ids={WALL[3]} reverse offset="hidden md:block" />
-        {/* Phones show two columns, so each carries 8 clips: all 16 pass before a repeat. */}
+        {/* Phones show two columns (8 and 7 clips): all 15 pass before a repeat. */}
         <VideoColumn ids={[...WALL[2], ...WALL[0]]} offset="md:hidden" />
         <VideoColumn ids={[...WALL[3], ...WALL[1]]} reverse offset="md:hidden" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-background to-transparent" />
