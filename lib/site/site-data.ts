@@ -37,7 +37,7 @@ export const features: Feature[] = [
     ],
     faq: [
       { q: "How long are the videos?", a: "Vertical reels of up to about a minute, depending on your plan." },
-      { q: "Can someone else make a twin of me?", a: "No. The live words at the start of your clip prove it's really you." },
+      { q: "Can someone else make a twin of me?", a: "No. Before your twin is made, you confirm on camera that it is really you and that you agree." },
     ],
   },
   {

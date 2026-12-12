@@ -41,11 +41,15 @@ describe("consent and twin progress", () => {
   it("after approval it follows the twin to ready", () => {
     const at = (avatarStatus: string | null) => consentProgress({ ...base, adminStatus: "approved", avatarStatus }, "client")!;
     expect(at("training").state).toBe("running");
-    expect(at("consent_pending")).toMatchObject({ state: "waiting", headline: "Check your email: confirm your consent with HeyGen" });
+    expect(at("consent_pending")).toMatchObject({ state: "waiting", headline: "Check your email: confirm on camera that it is you" });
     expect(at("likeness_test").state).toBe("waiting");
     expect(at("ready")).toMatchObject({ state: "done", current: 4 });
     expect(at("failed").state).toBe("failed");
     expect(at(null).state).toBe("waiting");
+    for (const status of ["training", "consent_pending", "likeness_test", "ready", "failed", "reshoot_needed", null]) {
+      const p = at(status);
+      expect(`${p.headline} ${p.steps.join(" ")}`).not.toMatch(/heygen/i);
+    }
     expect(consentProgress({ ...base, adminStatus: "rejected" }, "client")?.state).toBe("failed");
   });
 

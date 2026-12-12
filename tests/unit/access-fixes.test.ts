@@ -230,7 +230,9 @@ describe("10. customer wording never shows raw statuses or internal errors", () 
 describe("11. the consent form names every outside service that gets the recording", () => {
   it("HeyGen, the AI frame check and speech-to-text are listed", () => {
     const text = CONSENT_DATA_SHARING.join(" ");
-    expect(text).toMatch(/HeyGen/);
+    // Owner (12 Dec 2026): the twin company is "our secure video partner" here; the privacy policy names it.
+    expect(text).toMatch(/video partner/);
+    expect(text).not.toMatch(/heygen/i);
     expect(text).toMatch(/Groq/);
     expect(text).toMatch(/Anthropic/);
     expect(text).toMatch(/speech-to-text/i);

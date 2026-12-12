@@ -127,7 +127,7 @@ export function consentProgress(s: ConsentSnapshot, audience: Audience): Progres
     case "likeness_test":
       return at(3, "waiting", client ? "Our team is testing your twin" : "Run the likeness test and pick an engine");
     case "consent_pending":
-      return at(3, "waiting", client ? "Check your email: confirm your consent with HeyGen" : "Waiting for the client's HeyGen consent");
+      return at(3, "waiting", client ? "Check your email: confirm on camera that it is you" : "Waiting for the client's HeyGen consent");
     case "reshoot_needed":
       return at(3, "failed", client ? "We need a new recording" : "Marked: needs a reshoot");
     case "failed":

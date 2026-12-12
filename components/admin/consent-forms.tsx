@@ -24,7 +24,8 @@ function Message({ state }: { state: ActionState }) {
  * that receives their face or voice before they agree.
  */
 export const CONSENT_DATA_SHARING = [
-  "HeyGen receives the clip to build the digital twin (face and voice).",
+  // Owner (12 Dec 2026): "our video partner" here; the privacy policy names the company.
+  "Our secure video partner receives the clip to build the digital twin (face and voice).",
   "An AI quality-check service (Groq or Anthropic Claude) receives a few still frames from the clip, and later from each video, to check the face and image quality.",
   "A speech-to-text service (Groq) receives the audio of each finished video to check the words.",
   "We keep the clip in private storage and use it only for this person’s own videos.",
@@ -63,7 +64,7 @@ export function StartConsentForm({
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="agree" required className="mt-1" />
         <span>
-          This person agrees that we create a digital twin (a realistic AI copy of their face and voice) with HeyGen, that the
+          This person agrees that we create a digital twin (a realistic AI copy of their face and voice) with our video partner, that the
           services listed above process the recording as described, and that the twin is used only for their own videos.
         </span>
       </label>

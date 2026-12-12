@@ -103,10 +103,12 @@ describe("createTwin (mock HeyGen)", () => {
     });
     // Decision 6: the client (brand owner here, not an admin) + a copy for the admin.
     expect(mem.outbox.map((o) => [o.to_email, o.kind, o.status, o.subject])).toEqual([
-      ["owner@example.com", "consent_link", "mocked", "Please confirm your consent on HeyGen (within 24 hours)"],
-      ["admin@studio.example", "consent_link", "mocked", "[Copy] Please confirm your consent on HeyGen (within 24 hours)"],
+      ["owner@example.com", "consent_link", "mocked", "One last step: confirm it is you (within 24 hours)"],
+      ["admin@studio.example", "consent_link", "mocked", "[Copy] One last step: confirm it is you (within 24 hours)"],
     ]);
     for (const row of mem.outbox) expect(row.body).toContain("https://consent.example.invalid/mock/group_mock_0001");
+    // Owner (12 Dec 2026): the client never sees the HeyGen name in our emails.
+    for (const row of mem.outbox) expect(`${row.subject} ${row.body}`).not.toMatch(/heygen/i);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 

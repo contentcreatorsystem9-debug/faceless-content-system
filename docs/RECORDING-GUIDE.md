@@ -69,6 +69,6 @@ Your twin can only look as real as this clip. Ten minutes of care here saves you
 
 1. Our system checks the clip (length, sharpness, sound, one face). If something is wrong, you get a clear reason and tips.
 2. Our team watches it, then creates your twin.
-3. You get an email from HeyGen asking you to confirm your consent on camera. Please complete it within 24 hours: this is how HeyGen checks it is really you.
+3. You get an email from us with a link from our secure video partner, asking you to confirm on camera that it is really you and that you agree. Please complete it within 24 hours.
 4. We make short test videos of your twin and choose the most realistic look.
 5. Your first videos arrive.

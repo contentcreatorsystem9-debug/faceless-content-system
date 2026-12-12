@@ -55,13 +55,15 @@ function plain(error: unknown): string {
 
 function consentEmail(brandName: string, url: string): { subject: string; body: string } {
   return {
-    subject: "Please confirm your consent on HeyGen (within 24 hours)",
+    // Owner (12 Dec 2026): clients do not see the HeyGen name in our own emails and screens; only the
+    // privacy policy names it. The link itself still opens HeyGen's own consent page (not ours to change).
+    subject: "One last step: confirm it is you (within 24 hours)",
     body: [
       `Hi ${brandName},`,
       "",
-      "Your clip is approved. HeyGen, the company that makes your digital twin, needs you to confirm your consent on webcam.",
+      "Your clip is approved. One last step before we make your digital twin: our secure video partner needs you to confirm on camera that it is really you and that you agree.",
       "",
-      `Open this link and follow the steps: ${url}`,
+      `Open this link and follow the steps (it takes about a minute): ${url}`,
       "",
       "The link works for 24 hours. After that, ask us for a new one.",
     ].join("\n"),
