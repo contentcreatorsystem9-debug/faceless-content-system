@@ -24,6 +24,8 @@ import { isHexColour, isTemplateId } from "@/lib/templates";
 import { ClientStepsButtons } from "@/components/admin/client-steps";
 import { brandStep } from "@/lib/customer-onboarding";
 import { emailClientReadyAction, sendProfileToClientAction } from "./client-steps-actions";
+import { deleteClientAction } from "./delete-actions";
+import { DeleteClient } from "@/components/admin/delete-client";
 
 export default function BrandPage({ params }: PageProps<"/admin/clients/[id]">) {
   return (
@@ -177,6 +179,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
           )}
         </CardContent>
       </Card>
+
+      <DeleteClient clientName={brand.name} action={deleteClientAction.bind(null, brand.id)} />
     </div>
   );
 }

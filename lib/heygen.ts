@@ -10,6 +10,7 @@ import { SafeDownloadError, safeDownload, systemResolver, type Resolver, type Tr
 import mockAvatarGroup from "@/tests/fixtures/heygen/avatar-group.json";
 import mockConsent from "@/tests/fixtures/heygen/consent.json";
 import mockCreateAvatar from "@/tests/fixtures/heygen/create-avatar.json";
+import mockDelete from "@/tests/fixtures/heygen/delete.json";
 import mockDirectUpload from "@/tests/fixtures/heygen/direct-upload.json";
 import mockLooks from "@/tests/fixtures/heygen/looks.json";
 import mockUsersMe from "@/tests/fixtures/heygen/users-me.json";
@@ -337,7 +338,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-type RequestOptions = { method: "GET" | "POST" | "PUT"; body?: unknown; timeoutMs?: number };
+type RequestOptions = { method: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; timeoutMs?: number };
 
 function makeRequester(deps: HeygenDeps) {
   return async function request(path: string, options: RequestOptions): Promise<unknown> {
@@ -362,7 +363,9 @@ async function send(
   init: { method: string; headers: Record<string, string>; body?: BodyInit },
   options: { method: string; timeoutMs?: number },
 ): Promise<unknown> {
-  const canRetryFailures = options.method === "GET";
+  // GET and DELETE can be repeated safely (HeyGen: "Repeating a successful deletion returns the
+  // same successful response"; a second delete of a gone item is a 404, read as already gone).
+  const canRetryFailures = options.method === "GET" || options.method === "DELETE";
   for (let attempt = 1; ; attempt++) {
     let response: Response;
     try {
@@ -395,6 +398,16 @@ async function send(
 // ---------------------------------------------------------------------------
 
 const enc = encodeURIComponent;
+
+async function deleteItem(run: () => Promise<unknown>): Promise<"deleted" | "already_gone"> {
+  try {
+    await run();
+    return "deleted";
+  } catch (error) {
+    if (error instanceof HeygenError && error.code === "not_found") return "already_gone";
+    throw error;
+  }
+}
 
 export function createHeygenClient(overrides: Partial<HeygenDeps> = {}) {
   const deps: HeygenDeps = {
@@ -595,6 +608,29 @@ export function createHeygenClient(overrides: Partial<HeygenDeps> = {}) {
      * `endpoint_id` and `secret`, which "will not be shown again". Whether
      * they sit under `data` is UNCONFIRMED, so both shapes are read.
      */
+    /**
+     * Deleting a client (12 Dec 2026; docs read that day, developers.heygen.com/docs/reference/…):
+     * - DELETE /v3/avatars/{group_id} ("delete-avatar-group"): "Permanently deletes an avatar group
+     *   and all its associated looks." 404 avatar_not_found.
+     * - DELETE /v3/models/audio/voices/{voice_id} ("delete-an-audio-voice"): the cloned voice; 404
+     *   voice_not_found, 409 resource_not_ready while a professional voice trains. The docs do not
+     *   say a group delete removes its voice, so the voice is deleted on its own.
+     * - DELETE /v3/videos/{video_id} ("delete-video"): "Permanently deletes a video and its
+     *   associated files."
+     * Free calls (no render). A 404 means it is already gone, which is what we want.
+     */
+    async deleteAvatarGroup(groupId: string): Promise<HeygenDeleteResult> {
+      return deleteItem(() => call(mockDelete, `/v3/avatars/${enc(groupId)}`, { method: "DELETE" }));
+    },
+
+    async deleteVoice(voiceId: string): Promise<HeygenDeleteResult> {
+      return deleteItem(() => call(mockDelete, `/v3/models/audio/voices/${enc(voiceId)}`, { method: "DELETE" }));
+    },
+
+    async deleteVideo(videoId: string): Promise<HeygenDeleteResult> {
+      return deleteItem(() => call(mockDelete, `/v3/videos/${enc(videoId)}`, { method: "DELETE" }));
+    },
+
     async createWebhookEndpoint(input: { url: string; events: string[] }): Promise<WebhookEndpoint> {
       if (!isHttpsUrl(input.url)) throw new HeygenError("bad_request", "The webhook URL must start with https://.");
       const json = await call(mockWebhookEndpoint, "/v3/webhooks/endpoints", {
@@ -610,6 +646,9 @@ export function createHeygenClient(overrides: Partial<HeygenDeps> = {}) {
 }
 
 export type HeygenClient = ReturnType<typeof createHeygenClient>;
+
+/** What a delete did: removed now, or HeyGen no longer had it (404). */
+export type HeygenDeleteResult = "deleted" | "already_gone";
 
 /**
  * The app's HeyGen client, set up from env (mock unless MOCK_HEYGEN is exactly "false").

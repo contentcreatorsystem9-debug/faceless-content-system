@@ -26,6 +26,8 @@ export type ClientNotice = {
   quote?: string | null;
   /** Button text; default "Open your dashboard". */
   buttonLabel?: string;
+  /** Leave out the AI-written personal line (for example the "your data is deleted" email). */
+  noPersonalLine?: boolean;
 };
 
 export type AdminNotifyDeps = {
@@ -125,7 +127,7 @@ export async function notifyClient(notice: ClientNotice, given?: ClientNotifyDep
     const to = await deps.clientEmail(notice.brandId);
     if (!to) return false;
     // The AI line is a nice extra: any problem (or a slow answer) just leaves it out.
-    const personal = deps.personalLine ? await deps.personalLine(notice.brandId, notice).catch(() => null) : null;
+    const personal = deps.personalLine && !notice.noPersonalLine ? await deps.personalLine(notice.brandId, notice).catch(() => null) : null;
     return await deliver(deps, notice.brandId, to, "client_notice", notice.subject, clientNoticeBody(notice, personal), clientNoticeHtml(notice, personal));
   } catch (error) {
     console.error("[notify] client email not saved:", error instanceof Error ? error.message : error);
