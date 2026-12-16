@@ -9,6 +9,8 @@ import type { PipelineStore } from "@/lib/qa/pipeline-types";
 import type { ClaudeImage } from "@/lib/claude";
 import type { Director } from "@/lib/scene-director";
 import { timeBeats } from "@/lib/scene-timing";
+import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
+import type { StudioDirection } from "@/lib/studio-director";
 import type { CardSearch } from "@/lib/stock-cards";
 import { transcriptSchema } from "@/lib/stt";
 import { kitNameForBrand } from "@/lib/style-kits";
@@ -149,6 +151,8 @@ export async function autoPicks(
   review: Pick<BrollReviewRow, "scenes">,
   deps: AutoPickDeps,
   avoid: ReadonlySet<string> = new Set(),
+  /** Studio Pop: filled with the OTHER offers that also fitted each part (part number → ids, best first). */
+  extras?: Record<string, string[]>,
 ): Promise<Record<string, string | null>> {
   const picks: Record<string, string | null> = {};
   const used = new Set<string>();
@@ -160,9 +164,16 @@ export async function autoPicks(
     if (sample) {
       picks[String(scene.n)] = sample.id;
       used.add(sample.id);
+      if (extras) {
+        const more = offers.filter((c) => c.id.startsWith("mock:") && !used.has(c.id)).slice(0, STUDIO_MAX_MEDIA - 1);
+        more.forEach((c) => used.add(c.id));
+        if (more.length > 0) extras[String(scene.n)] = more.map((c) => c.id);
+      }
       continue;
     }
-    for (let from = 0; from < offers.length && !picks[String(scene.n)]; from += PICK_ROUND) {
+    // Studio Pop wants up to 3 more fitting pictures per part, so it may look at the second round too.
+    const enough = () => !!picks[String(scene.n)] && (!extras || (extras[String(scene.n)]?.length ?? 0) >= 2);
+    for (let from = 0; from < offers.length && !enough(); from += PICK_ROUND) {
       const shown: { card: StockCard; image: ClaudeImage }[] = [];
       for (const card of offers.slice(from, from + PICK_ROUND)) {
         try {
@@ -178,21 +189,31 @@ export async function autoPicks(
       } catch (error) {
         console.warn(`[broll-review] picture check failed for part ${scene.n}: ${error instanceof Error ? error.message.slice(0, 160) : "failed"}`);
       }
-      const best = fits[0] ? shown[fits[0] - 1]?.card : undefined;
-      if (best) {
-        picks[String(scene.n)] = best.id;
-        used.add(best.id);
+      const fitting = fits.map((n) => shown[n - 1]?.card).filter((c): c is StockCard => !!c && !used.has(c.id));
+      for (const card of fitting) {
+        if (!picks[String(scene.n)]) picks[String(scene.n)] = card.id;
+        else if (extras && (extras[String(scene.n)] ??= []).length < STUDIO_MAX_MEDIA - 1) extras[String(scene.n)]!.push(card.id);
+        else continue;
+        used.add(card.id);
       }
     }
   }
   return picks;
 }
 
-/** The plan the editor draws: each part with the chosen offer (null = a design). */
-export function planFromChoices(review: Pick<BrollReviewRow, "template" | "scenes">, choices: Record<string, StockCard | null>): TemplatePlan {
+/** The plan the editor draws: each part with the chosen offer (null = a design), and for Studio Pop the other fitting offers. */
+export function planFromChoices(
+  review: Pick<BrollReviewRow, "template" | "scenes">,
+  choices: Record<string, StockCard | null>,
+  extras: Record<string, string[]> = {},
+): TemplatePlan {
   return templatePlanSchema.parse({
     template: review.template,
-    parts: review.scenes.map(({ candidates: _offers, ...part }) => ({ ...part, media: part.role === "point" ? (choices[String(part.n)] ?? null) : null })),
+    parts: review.scenes.map(({ candidates, ...part }) => {
+      const media = part.role === "point" ? (choices[String(part.n)] ?? null) : null;
+      const more = media ? (extras[String(part.n)] ?? []).flatMap((id) => candidates.filter((c) => c.id === id)).slice(0, STUDIO_MAX_MEDIA - 1) : [];
+      return { ...part, media, ...(more.length > 0 ? { more_media: more } : {}) };
+    }),
   });
 }
 
@@ -223,7 +244,16 @@ export type StartDeps = {
  *  music: a track name from Storage assets/music/ (none = picked for you); volume: a percent (lib/music-levels.ts).
  *  admin: who started it ("auto" for the automatic pick). */
 export async function startTemplateEdit(
-  input: { videoId: string; picks: Record<string, string | null>; admin: string; music?: string; volume?: number },
+  input: {
+    videoId: string;
+    picks: Record<string, string | null>;
+    admin: string;
+    music?: string;
+    volume?: number;
+    /** Studio Pop: the other fitting offers per part, and the blocks chosen for it (lib/studio-plan.ts). */
+    extras?: Record<string, string[]>;
+    studio?: StudioDirection;
+  },
   deps: StartDeps,
 ): Promise<void> {
   const review = await deps.reviews.get(input.videoId);
@@ -235,7 +265,7 @@ export async function startTemplateEdit(
   const choices = choicesFrom(review, input.picks);
   // The brand's colour as it is NOW (the client or the team may have changed it since the last video).
   const colour = normaliseHex(ctx.brand?.video_colour);
-  const plan = { ...planFromChoices(review, choices), ...(colour ? { colour } : {}) };
+  const plan = { ...planFromChoices(review, choices, input.extras), ...(input.studio ? { studio: input.studio } : {}), ...(colour ? { colour } : {}) };
   if (!(await deps.reviews.claim(input.videoId, choices, input.admin))) throw new PlainError(BROLL_REVIEW_ERRORS.taken);
   const job: EditJob = {
     ...editJobFor(ctx),

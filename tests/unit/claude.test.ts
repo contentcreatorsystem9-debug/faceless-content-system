@@ -67,6 +67,13 @@ const INPUTS: { [K in ClaudeTaskName]: unknown } = {
     duration_s: 12,
     roles: [{ role: "hook", shows: "face" }, { role: "cta", shows: "end card" }],
   },
+  studio_director: {
+    duration_s: 12,
+    parts: [
+      { n: 1, role: "hook", line: "Stop scrolling.", clips: 0, has_number: false, says_follow: false },
+      { n: 2, role: "cta", line: "Follow for more.", clips: 0, has_number: false, says_follow: true },
+    ],
+  },
   broll_pick: { line: "We rented our flat to guests.", search: "living room guests" },
   revision_notes: { comment: "scene 2 ki clip badlo", scenes: [{ n: 2, from_s: 3, to_s: 6, shows: "Split screen", said: "our flat" }] },
   key_term_check: { language: "en", terms: [{ written: "Ayesha", heard: "asia" }] },

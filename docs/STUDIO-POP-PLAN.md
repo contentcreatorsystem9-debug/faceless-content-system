@@ -1,0 +1,81 @@
+# Studio Pop: build plan (16 Dec 2026)
+
+Studio Pop is a new template that copies the reference reels the owner shared on 15 Dec 2026: the pink "viral editing" reel and the "hi, I'm Rupesh" reel. The sample is `remotion/reference-sample/` (laptop only, never shipped). The rendered samples are in `D:\logs\reference-sample\` (v6 is the approved one).
+
+## What makes it different from the 9 templates
+- The old templates have face and split scenes. Studio Pop has a speaker who is cut out of the background and stands on a light studio backdrop. Many small animated blocks sit around him, chosen sentence by sentence.
+- Blocks:
+  - big glossy, ink or deep-italic words, which can sit behind the head;
+  - typed and pill labels, stickers, hand-drawn loops and swooshes, marks;
+  - glass cards (chart, doc, menu, icon) and round buttons;
+  - 4 spinning reel cards;
+  - a 3D phone collage with a scrolling feed;
+  - 4 wall cards, one of them a typing text card;
+  - floating photos;
+  - a stacked title, a retro title with a mouse, and kinetic words;
+  - pixels, a pixel ring, pixel corners and a helix;
+  - an alert bar, a follow bar with a pointer, and the pointer by itself;
+  - a pin, a calendar, founders cards and hotel thumbs.
+- Speaker scale changes per shot, and whip and wash transitions are allowed. The owner decided on 15 Dec 2026 that the old "never zoom the speaker" rule stays for the old 9 templates only.
+- Fonts are free OFL files in `assets/fonts`: Archivo Black, Barlow Black Italic, Bungee, Poppins Light Italic, Poppins.
+
+## Parts
+
+### Part 1: the template itself (no HeyGen spend)
+1. Template id `studio_pop`.
+   - Add it to `TEMPLATE_IDS`, `VIDEO_TEMPLATES` and `TEMPLATE_ABOUT`.
+   - A migration rewrites `brands_video_template_check`. The owner runs it.
+   - Update the tests that count 9.
+2. Remotion composition `StudioReel` in `remotion/studio/`.
+   - The blocks come from the sample, with the brand colour in place of the red.
+   - No new `lib/` imports at runtime, so `trigger.config.ts` stays the same.
+3. Claude task `studio_director` (MAIN, effort medium), prompt `prompts/studio-director.md`, zod schema in `lib/ai-schemas.ts`, mock in `lib/claude-mocks.ts`.
+   - Input: the script with word times.
+   - Output: per sentence, the blocks from the menu, the words they are tied to, and a named place (above head, left card, right card, bottom bar...). It never gives pixels.
+4. Code rules in `lib/studio-director.ts`:
+   - at most 3 or 4 things on screen;
+   - the same block never twice in a row;
+   - text and names only from the script;
+   - a number only when a number is said;
+   - text behind the head only where a cut-out exists.
+5. Layout in `lib/studio-layout.ts`:
+   - named places become pixels, using the measured face (`lib/face-find.ts`) and the shot scale;
+   - cards never cover the face.
+6. Media:
+   - blocks that need pictures (reels, wall, photos, feed) use the same stock search and the AI picture check;
+   - if nothing fits, the block becomes a design block.
+7. `makeTemplate` (`lib/edit-flow.ts`) takes a `studio_pop` branch. The FFmpeg mix, music, sound effects, Gate 4 and Gate 5 stay as they are.
+8. A preview in `public/templates/studio_pop.*`, and the template shows in every picker.
+
+**Status (16 Dec 2026): built on the laptop, not pushed, migration not run.**
+- Files: `lib/studio-blocks.ts` (the 10 blocks), `lib/studio-director.ts` (`applyStudioRules`, `directStudio`, `studioInputsOf`), `lib/studio-layout.ts` (`layoutStudio`: blocks → timed elements, anchored to the head), `remotion/studio/StudioReel.tsx`, task `studio_director` + `prompts/studio-director.md`, migration `20261216010000_studio_pop_template.sql`.
+- B-roll: for Studio Pop `autoPicks` also keeps up to 3 more fitting pictures per part (`more_media`); the plan saves the blocks (`template_plan.studio`), so a re-edit keeps them. In the edit the blocks are checked again against the pictures that really arrived.
+- Without a cut-out (`EditDeps.cutout` is not set yet, so every video for now): nothing behind the head, the speaker full size, phone and wall become reel/photo cards, loose text is white with a shadow (the speaker's room can be dark).
+- Claude failure or no key → the code rules choose every block; a video is never stopped by the director.
+- Checked: `tests/unit/studio.test.ts` (rules + layout, no Claude), full `npm test`, lint, typecheck; `npm run studio:preview` (Sir's 25 s demo, MODNet cut-out from the 15 Dec sample, a hand-written Claude answer) → `../logs/studio-pop/`. Picker preview `public/templates/studio_pop.mp4|.jpg`.
+- Not checked: a real edit-video run (Trigger) and a real Claude answer (needs the owner's OK to spend cents).
+
+### Part 2: speaker cut-out for Upload & Edit videos (MODNet)
+- `onnxruntime-node` plus the MODNet model (Apache-2.0, 26 MB, `assets/models/modnet`). The mask is cleaned the way `clean_masks.py` does it: chair and table removal, hole fill, edge pull-in.
+- Laptop timing: 0.4 s a frame at 288x512, 1.4 s a frame at 512x896. The worker time must be measured.
+- If the cut-out fails, the video keeps its own background with the blocks on top, and is never stopped.
+
+**Status (16 Dec 2026): built on the laptop, not pushed, not deployed.**
+- `lib/cutout.ts` `cutOutSpeaker`: ffmpeg gives every other frame at 384x672 (`CUTOUT.mask_fps` 15) → MODNet (`assets/models/modnet/model.onnx`, onnxruntime-node 1.31.1 on the CPU) → `cleanMask` (largest shape only, holes filled, inside solid, soft edge kept) → median of 5 samples → edge pulled in 1 px → frames between two samples mix them → ffmpeg `alphamerge` → `person.webm` (VP9 with alpha, 720x1280, every frame of the video). Settings `CUTOUT` in `lib/qa/config.ts`.
+- Generic, not tuned to one room: the 15 Dec sample's chair/table rules (clean_masks.py) were for Sir's clip only and are not used. On Sir's clip the chair and room are gone; the table is cut off below the arms (the studio floor covers it).
+- Only Upload & Edit passes it (`trigger/upload-edit.ts` `cutout`), and the editor asks only for Studio Pop. Progress shows "cutting out" (14-30%).
+- Laptop (4 cores): Sir's 25 s clip in 265 s (MODNet about 160 s, the VP9 writing shares the CPU). A 3 minute upload ≈ 32 min, under `CUTOUT.timeout_s` 2400; slower on the worker is possible: measure on the first live Studio Pop upload.
+- Worker build: `onnxruntime-node` installed by name + external; `ENV ONNXRUNTIME_NODE_INSTALL=skip` (custom build extension in trigger.config.ts) so Linux does not download the CUDA files. First deploy: check the image log has no CUDA download and the run log shows `[cutout]`.
+- Re-edits that redraw the picture make the cut-out again (a few minutes); a music-only change does not.
+
+### Part 3: speaker cut-out for HeyGen videos (green background)
+- `remove_background` and a solid green background on `POST /v3/videos`, then an FFmpeg chroma key into a transparent video, which takes seconds.
+- This needs one small paid test render, after Sir's OK through the owner. Turbo plus background removal is not confirmed yet (`docs/HEYGEN-NOTES.md` (j)).
+- Only brands on Studio Pop render this way. A video is never rendered twice.
+
+### Part 4: live
+- Push, `npm run trigger:deploy`, and the live check, only when the owner says.
+
+## Cost
+- About $0.15 to $0.30 of Claude for each 45 s video: the director on Sonnet, the picture checks on Haiku.
+- Cut-out and chroma key cost nothing beyond worker time.

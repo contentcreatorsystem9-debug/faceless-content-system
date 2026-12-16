@@ -162,6 +162,27 @@ export const EDIT = {
  * Upload & Edit (owner, 3 Dec 2026): the team uploads a recording of a person talking and gets it
  * edited. Nothing is cut. Files delete themselves after RETENTION days.
  */
+/**
+ * Studio Pop speaker cut-out for Upload & Edit videos (owner, 16 Dec 2026; lib/cutout.ts): MODNet
+ * (free, on the worker's CPU) finds the person on every other frame, the masks are cleaned and the
+ * speaker is written as a transparent video. Laptop (4 cores): 0.42 s a frame at 384x672, so a
+ * 25 s upload takes about 2.6 min. Any failure or a longer run = the video keeps its own background.
+ */
+export const CUTOUT = {
+  /** The size MODNet looks at (both divisible by 32; 512x896 was 2.3x slower for little gain). */
+  model_w: 384,
+  model_h: 672,
+  /** MODNet runs on about this many frames a second; the frames between mix the two masks around them. */
+  mask_fps: 15,
+  /** The transparent speaker video (Remotion scales it to the 1080x1920 frame). */
+  out_w: 720,
+  out_h: 1280,
+  /** The whole cut-out is stopped after this long (a 3 minute upload needs about 19 min). */
+  timeout_s: 2400,
+  /** Masks are smoothed over this many MODNet frames (the median, so no flicker). */
+  median_frames: 5,
+} as const;
+
 export const UPLOAD_EDIT = {
   max_seconds: 180,
   /** A little over 3:00 is still accepted (phones round up). */

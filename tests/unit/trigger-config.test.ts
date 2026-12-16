@@ -20,7 +20,7 @@ describe("trigger.config.ts", () => {
   it("adds the ffmpeg build extension (sets FFMPEG_PATH and FFPROBE_PATH) and copies the caption fonts", () => {
     // Phase 4 part A: additionalFiles copies assets/fonts into the build so the
     // edit task finds them at path.join(process.cwd(), "assets/fonts").
-    expect(config.build?.extensions?.map((e) => e.name)).toEqual(["ffmpeg", "additionalFiles", "additionalPackages", "PuppeteerExtension"]);
+    expect(config.build?.extensions?.map((e) => e.name)).toEqual(["ffmpeg", "additionalFiles", "additionalPackages", "onnxruntimeWithoutCuda", "PuppeteerExtension"]);
   });
 
   it("Remotion: every lib file the Remotion bundle loads at run time is copied into the build", () => {
@@ -60,6 +60,15 @@ describe("trigger.config.ts", () => {
     }
     expect(source).toContain(`"./assets/models/**"`);
     expect(existsSync(path.join(process.cwd(), "assets/models/face/tiny_face_detector_model.bin"))).toBe(true);
+  });
+
+  it("the Studio Pop cut-out (16 Dec 2026): onnxruntime installed at the same version, external, no CUDA download, MODNet shipped", () => {
+    const source = readFileSync(path.join(process.cwd(), "trigger.config.ts"), "utf8");
+    const pkg = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
+    expect(source).toContain(`"onnxruntime-node@${pkg.dependencies["onnxruntime-node"]}"`);
+    expect(config.build?.external).toContain("onnxruntime-node");
+    expect(source).toContain("ENV ONNXRUNTIME_NODE_INSTALL=skip");
+    expect(existsSync(path.join(process.cwd(), "assets/models/modnet/model.onnx"))).toBe(true);
   });
 
   it("Remotion: the packages only its own process loads are installed by name", () => {

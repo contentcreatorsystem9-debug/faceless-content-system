@@ -13,3 +13,9 @@ file directly in it (a text file there logged "error opening memory font 'readme
 | Poppins-ExtraBold.ttf | ofl/poppins/Poppins-ExtraBold.ttf | poppins/OFL.txt |
 | Poppins-Bold.ttf | ofl/poppins/Poppins-Bold.ttf | poppins/OFL.txt |
 | Poppins-SemiBold.ttf | ofl/poppins/Poppins-SemiBold.ttf | poppins/OFL.txt |
+| ArchivoBlack-Regular.ttf | ofl/archivoblack/ArchivoBlack-Regular.ttf | archivoblack/OFL.txt |
+| Barlow-BlackItalic.ttf | ofl/barlow/Barlow-BlackItalic.ttf | barlow/OFL.txt |
+| Bungee-Regular.ttf | ofl/bungee/Bungee-Regular.ttf | bungee/OFL.txt |
+| Poppins-LightItalic.ttf | ofl/poppins/Poppins-LightItalic.ttf | poppins/OFL.txt |
+
+The last four were downloaded 2026-12-15 (same source, branch main) for the reference-style template.

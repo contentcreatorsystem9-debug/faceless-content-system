@@ -9,6 +9,7 @@ import { z } from "zod";
 import { logAdminError } from "../lib/admin-errors";
 import { runClaudeTask } from "../lib/claude";
 import { readEnv } from "../lib/config";
+import { cutOutSpeaker } from "../lib/cutout";
 import { findFace } from "../lib/face-find";
 import { editJobSchema, probeDurationS, runEditJob, runFfmpeg, type EditJob } from "../lib/edit-flow";
 import { createEditFiles, createEditProgressWriter } from "../lib/edit-store";
@@ -123,6 +124,14 @@ export const uploadEditTask = schemaTask({
         runToken: ctx.run.id,
         // Where the face is, for the template's face shapes (free, on this machine).
         findFace: (file, seconds, workDir) => findFace(file, seconds, { ffmpeg: runFfmpeg, workDir }),
+        // Studio Pop only (the editor asks for it there): the speaker cut out of the room with MODNet
+        // on this machine (lib/cutout.ts, free). A failure keeps the room; the edit goes on.
+        cutout: async (file, _seconds, workDir, onProgress) => {
+          const started = Date.now();
+          const person = await cutOutSpeaker(file, workDir, onProgress ? { onProgress } : {});
+          logger.log("Speaker cut out", { id, seconds: Math.round((Date.now() - started) / 1000) });
+          return person;
+        },
         progress: createEditProgressWriter(UPLOAD_BRAND, id),
         director,
       });

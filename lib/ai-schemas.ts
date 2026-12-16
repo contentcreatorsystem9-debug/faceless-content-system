@@ -2,6 +2,7 @@
 // against these before we use it, in real mode and in mock mode.
 import { z } from "zod";
 import { sceneChangeSchema } from "@/lib/scene-revision";
+import { STUDIO_BLOCKS, STUDIO_CARDS } from "@/lib/studio-blocks";
 import { BEAT_ROLES, SCENE_TYPES, SPLIT_LOOKS } from "@/lib/style-kits";
 
 export const pillarSchema = z.object({
@@ -183,6 +184,47 @@ export const sceneDirectorOutput = z.object({
     )
     .min(2)
     .max(12),
+});
+
+/** Studio Pop (lib/studio-director.ts): per part of the video, the main block and the words on screen. */
+export const studioDirectorInput = z.object({
+  duration_s: z.number().positive(),
+  parts: z
+    .array(
+      z.object({
+        n: z.number().int().min(1),
+        role: z.enum(["hook", "point", "cta"]),
+        /** The words said in this part, as written in the script. */
+        line: z.string().min(1).max(800),
+        /** How many stock clips or photos were found for it (0 to 4). */
+        clips: z.number().int().min(0).max(4),
+        /** True when a number is said in it. */
+        has_number: z.boolean(),
+        /** True when the word "follow" is said in it. */
+        says_follow: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(40),
+});
+
+// Loose on purpose: the code (applyStudioRules) checks every block and keeps only words that are said.
+export const studioDirectorOutput = z.object({
+  parts: z
+    .array(
+      z.object({
+        n: z.number().int(),
+        block: z.enum(STUDIO_BLOCKS),
+        /** One or two words for the big word (said in this part), or "". */
+        big: z.string().max(60).default(""),
+        /** Up to four words for the small line above it (said in this part), or "". */
+        label: z.string().max(80).default(""),
+        /** One or two words for a tilted sticker (said in this part), or "". */
+        sticker: z.string().max(40).default(""),
+        card: z.enum(STUDIO_CARDS).default("none"),
+      }),
+    )
+    .max(40),
 });
 
 /** Which preview pictures of stock clips fit the line they would cover (vision). */

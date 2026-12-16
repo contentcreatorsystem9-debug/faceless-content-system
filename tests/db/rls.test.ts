@@ -365,8 +365,10 @@ describe("avatars (Phase 3 twin creation)", () => {
     });
   });
 
-  it("video templates: brands.video_template takes one of the 9 templates or nothing; customers read it but never write it", async () => {
+  it("video templates: brands.video_template takes one of the 10 templates or nothing; customers read it but never write it", async () => {
     await asRole("service_role", null, async () => {
+      // Studio Pop (20261216010000) is allowed too.
+      await db.query("update public.brands set video_template = 'studio_pop' where id = $1", [BRAND_A]);
       await db.query("update public.brands set video_template = 'bold_pop' where id = $1", [BRAND_A]);
       await expect(db.query("update public.brands set video_template = 'neon_night' where id = $1", [BRAND_A])).rejects.toThrow(/check constraint/);
     });

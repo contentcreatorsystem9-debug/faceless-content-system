@@ -2,6 +2,7 @@ import { Composition } from "remotion";
 import { GRAPHICS_LAYER, layerFrames, type GraphicsLayerProps } from "../lib/graphics-layer";
 import { CaptionsLayer } from "./CaptionsLayer";
 import { StyleTemplate, TEMPLATE_SIZE, type StyleTemplateProps } from "./StyleTemplate";
+import { StudioReel, STUDIO_SIZE, type StudioReelProps } from "./studio/StudioReel";
 import { TemplateReel, type TemplateReelProps } from "./templates/TemplateReel";
 
 // Remotion entry: one composition, the transparent captions layer. Real props
@@ -88,6 +89,23 @@ const REEL_SAMPLE: TemplateReelProps = {
   handle: "@yourhandle",
 };
 
+// Studio Pop (remotion/studio/StudioReel.tsx); real props come from lib/studio-layout.ts.
+const STUDIO_SAMPLE: StudioReelProps = {
+  duration_s: 4,
+  person: null,
+  face: null,
+  media: {},
+  beats: [{ start: 0, end: 4, els: [{ kind: "big", text: "STUDIO", y: 700, size: 230, tone: "gloss", at: 0.2 }] }],
+  whips: [],
+  washes: [],
+  shots: [{ start: 0, scale: 1 }],
+  zooms: [],
+  words: "Studio Pop jaisa andaaz".split(" ").map((text, i) => ({ text, start_s: 0.3 + i * 0.4, end_s: 0.7 + i * 0.4 })),
+  quiet: [],
+  name: "Zain",
+  role: "Business coach",
+};
+
 export function RemotionRoot() {
   return (
     <>
@@ -100,6 +118,16 @@ export function RemotionRoot() {
       durationInFrames={Math.ceil(TEMPLATE_SAMPLE.duration_s * TEMPLATE_SIZE.fps)}
       defaultProps={TEMPLATE_SAMPLE}
       calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil(props.duration_s * TEMPLATE_SIZE.fps) })}
+    />
+    <Composition
+      id="StudioReel"
+      component={StudioReel}
+      width={STUDIO_SIZE.width}
+      height={STUDIO_SIZE.height}
+      fps={STUDIO_SIZE.fps}
+      durationInFrames={Math.ceil(STUDIO_SAMPLE.duration_s * STUDIO_SIZE.fps)}
+      defaultProps={STUDIO_SAMPLE}
+      calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil(props.duration_s * STUDIO_SIZE.fps) })}
     />
     <Composition
       id="TemplateReel"

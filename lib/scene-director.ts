@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { studioDirectorInput, studioDirectorOutput } from "@/lib/ai-schemas";
 import type { ClaudeBrand, ClaudeImage } from "@/lib/claude";
 import type { RunTask } from "@/lib/qa/script-pipeline";
 import type { ScriptBeat } from "@/lib/scene-timing";
@@ -28,6 +30,8 @@ export type Director = {
   direct: (input: DirectorInput) => Promise<DirectorPlan>;
   /** Which of up to 3 preview pictures fit the line: 1-based, best first; [] = none. */
   pick: (input: { line: string; search: string; images: ClaudeImage[] }) => Promise<number[]>;
+  /** Studio Pop: Claude's block per part (lib/studio-director.ts checks it). Absent in old fakes. */
+  studio?: (input: z.infer<typeof studioDirectorInput>) => Promise<z.infer<typeof studioDirectorOutput>["parts"]>;
 };
 
 /** What each scene puts on screen, for the director. */
@@ -221,6 +225,9 @@ export function createDirector(brand: () => Promise<ClaudeBrand>, run: RunTask):
     async pick({ line, search, images }) {
       const answer = await run("broll_pick", { brand: await context(), input: { line, search }, images });
       return [...new Set(answer.fits)].filter((n) => Number.isInteger(n) && n >= 1 && n <= images.length);
+    },
+    async studio(input) {
+      return (await run("studio_director", { brand: await context(), input })).parts;
     },
   };
 }

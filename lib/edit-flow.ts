@@ -29,10 +29,13 @@ import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
 import type { ScenesMedia } from "@/lib/scenes-render";
 import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat, type SceneType } from "@/lib/style-kits";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
+import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import type { CardDownload } from "@/lib/stock-cards";
 import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
-import { planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
+import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
+import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
+import { layoutStudio, wordsIn } from "@/lib/studio-layout";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -229,6 +232,19 @@ export type EditDeps = {
     outFile: string;
     onProgress?: (fraction: number) => void;
   }) => Promise<{ render_s: number; frames: number }>;
+  /** Renders a Studio Pop video (remotion/studio/StudioReel.tsx). Default: lib/scenes-render.ts renderStudioVideo. */
+  studio?: (input: {
+    props: StudioReelProps;
+    face: { file: string; duration_s: number };
+    person: { file: string } | null;
+    media: Record<string, { file: string; duration_s: number; still?: boolean }>;
+    fontsDir: string;
+    workDir: string;
+    outFile: string;
+    onProgress?: (fraction: number) => void;
+  }) => Promise<{ render_s: number; frames: number }>;
+  /** Studio Pop: the speaker cut out of the background (a transparent video file), or null. Absent = no cut-out. */
+  cutout?: (file: string, durationS: number, workDir: string, onProgress?: (fraction: number) => void) => Promise<string | null>;
   /** Downloads a clip or photo the admin chose. Default: lib/stock-cards.ts downloadCard. */
   cardDownload?: CardDownload;
 };
@@ -776,6 +792,115 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           return 0;
         }
       };
+      if (isStudioTemplate(plan.template)) {
+        // Studio Pop (owner, 16 Dec 2026): the other fitting pictures of each part are downloaded too
+        // (reel cards, wall cards, the phone feed); a failed one is left out.
+        const partMedia: Record<number, string[]> = {};
+        for (const part of plan.parts) {
+          const list = labels[part.n] ? [labels[part.n]!] : [];
+          for (const [k, card] of (part.media ? (part.more_media ?? []) : []).entries()) {
+            if (avoided.has(card.id) || usedClips.has(card.id)) continue;
+            try {
+              const clip = await download(card, workDir);
+              const label = `part-${part.n}-${k + 1}`;
+              media[label] = { file: clip.file, duration_s: clip.duration_s > 0 ? clip.duration_s : 8, ...(card.kind === "photo" ? { still: true } : {}) };
+              idOf[label] = card.id;
+              usedClips.add(card.id);
+              if (!brollCredits.some((c) => c.clip === card.id)) brollCredits.push({ clip: card.id, ...card.credit });
+              list.push(label);
+            } catch (error) {
+              logAdminError("[edit] an extra Studio Pop picture could not be downloaded; left out", { videoId: video.id, clip: card.id }, error);
+            }
+          }
+          partMedia[part.n] = list;
+        }
+        // The saved blocks, checked again against the pictures that really arrived (a block that lost its clips changes).
+        const counts = Object.fromEntries(plan.parts.map((p) => [p.n, partMedia[p.n]?.length ?? 0]));
+        const direction = applyStudioRules(studioInputsOf(plan.parts, counts), plan.studio?.parts ?? null);
+        plan.studio = { by: plan.studio?.by ?? "rules", parts: direction.parts };
+        // The speaker cut out (lib/cutout*.ts); none or a failure = the speaker's own video fills the frame.
+        const personFile = deps.cutout
+          ? await deps.cutout(rawFile, durationS, workDir, (fraction) => deps.progress?.(STAGE_START.scenes! + fraction * (SCENES_SEARCH_END - STAGE_START.scenes!), "cutting out")).catch((error) => {
+              logAdminError("[edit] speaker cut-out failed; Studio Pop uses the full picture", { videoId: video.id }, error);
+              return null;
+            })
+          : null;
+        const askLine = last.line.replace(/\s+/g, " ").trim();
+        const layout = layoutStudio({
+          parts: plan.parts.map((p, i) => ({
+            n: p.n,
+            role: p.role,
+            start_s: p.start_s,
+            end_s: p.end_s,
+            words: wordsIn(words, p.start_s, p.end_s),
+            choice: direction.parts[i]!,
+            media: partMedia[p.n] ?? [],
+          })),
+          face: plan.face_fit ?? null,
+          cutout: personFile !== null,
+          followText: askLine.length <= 28 ? askLine : `${askLine.slice(0, 27).replace(/\s+\S*$/, "")}…`,
+          ...(follow !== undefined ? { followAt: follow } : {}),
+          seed: video.id,
+        });
+        const studioProps: StudioReelProps = {
+          duration_s: Math.round((durationS + cardS) * 1000) / 1000,
+          person: null,
+          face: null,
+          media: {},
+          ...layout,
+          words: words.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })),
+          ...(plan.colour ? { colour: plan.colour } : {}),
+          name: job.scenesBrand?.name ?? "",
+          role: job.scenesBrand?.role_label ?? "",
+          ...(cardS > 0 ? { end_card: { start_s: voiceS, still_s: await stillMoment() } } : {}),
+          ...(plan.face_fit || plan.face_adjust ? { face_place: { fit: plan.face_fit ?? null, adjust: plan.face_adjust ?? null } } : {}),
+        };
+        const studioFile = path.join(workDir, "studio.mp4");
+        const drawStudio = deps.studio ?? (async (input: Parameters<NonNullable<EditDeps["studio"]>>[0]) => (await import("@/lib/scenes-render")).renderStudioVideo(input));
+        deps.progress?.(SCENES_SEARCH_END, "drawing");
+        const drawn = await withTimeout(
+          drawStudio({
+            props: studioProps,
+            face: { file: rawFile, duration_s: durationS },
+            person: personFile ? { file: personFile } : null,
+            media,
+            fontsDir,
+            workDir,
+            outFile: studioFile,
+            onProgress: (fraction: number) => deps.progress?.(SCENES_SEARCH_END + fraction * (SCENES_RENDER_END - SCENES_SEARCH_END), "drawing"),
+          }),
+          Math.max(SCENES.render_timeout_s, durationS * SCENES.render_timeout_per_video_s) * 1000,
+          "studio video",
+        );
+        if ((await stat(studioFile)).size === 0) throw new Error("the Studio Pop video file is empty");
+        console.info(
+          `[edit] studio video=${video.id} frames=${drawn.frames} render=${drawn.render_s}s cutout=${personFile ? "yes" : "no"} blocks=${direction.parts.map((p) => p.block).join(",")}`,
+        );
+        // Picture blocks count as stock scenes (Gate 5 looks at their clips; a whoosh as they come in), the rest as cards (a pop).
+        const PICTURE_BLOCKS = new Set(["reels", "wall", "phone", "photos"]);
+        const clicks = layout.beats
+          .flatMap((b) => b.els.flatMap((el) => (el.kind === "pointer" ? el.clicks : el.kind === "follow" ? [el.clickAt] : [])))
+          .sort((a, b) => a - b);
+        return {
+          file: studioFile,
+          scenes: [
+            ...plan.parts.map((p, i) => {
+              const block = direction.parts[i]!.block;
+              const ids = (partMedia[p.n] ?? []).flatMap((label) => (idOf[label] ? [idOf[label]!] : []));
+              return {
+                type: PICTURE_BLOCKS.has(block) && ids.length > 0 ? ("split" as const) : block === "number" ? ("stat" as const) : i === 0 ? ("full_face" as const) : ("face_card" as const),
+                start_s: p.start_s,
+                end_s: p.end_s,
+                clips: PICTURE_BLOCKS.has(block) ? ids : [],
+              };
+            }),
+            ...(cardS > 0 ? [{ type: "end_card" as const, start_s: voiceS, end_s: studioProps.duration_s, clips: [] }] : []),
+          ],
+          clicks,
+          plan,
+          cardS,
+        };
+      }
       const props: TemplateReelProps = {
         template: plan.template,
         duration_s: Math.round((durationS + cardS) * 1000) / 1000,

@@ -2,6 +2,7 @@
 // network calls, but they follow the brand's rules (offers in the call to
 // action, no banned words, the exact dates and time limit asked for), so the
 // code after them is really tested. Same input → same answer, every time.
+import type { StudioBlock } from "@/lib/studio-blocks";
 import type {
   BrandProfileOutput,
   PlanOutput,
@@ -343,6 +344,33 @@ export function mockSceneDirector(input: { display_text: string }) {
   // A one-sentence script still has a hook and a cta.
   if (beats.length === 1) beats.push({ role: "cta" as const, at_words: beats[0]!.at_words, text: "", broll: "", backup: "" });
   return { beats };
+}
+
+/**
+ * Sample Studio Pop direction: the hook on a big word, the ask on the follow bar, and the middle
+ * parts taking turns by what they have (clips, a number); words copied from each line.
+ */
+export function mockStudioDirector(input: {
+  parts: { n: number; role: "hook" | "point" | "cta"; line: string; clips: number; has_number: boolean; says_follow: boolean }[];
+}) {
+  const turns = ["reels", "wall", "phone"] as const;
+  const plain = ["cards", "search_bar", "kinetic"] as const;
+  let rich = 0;
+  let calm = 0;
+  return {
+    parts: input.parts.map((p) => {
+      const words = p.line.replace(/[.!?,]/g, "").split(/\s+/).filter(Boolean);
+      const longest = [...words].sort((a, b) => b.length - a.length)[0] ?? "";
+      const block: StudioBlock =
+        p.role === "hook" ? "big_word"
+        : p.role === "cta" ? (p.says_follow ? "follow" : "search_bar")
+        : p.has_number ? "number"
+        : p.clips >= 2 ? turns[rich++ % turns.length]!
+        : p.clips === 1 ? "photos"
+        : plain[calm++ % plain.length]!;
+      return { n: p.n, block, big: longest, label: words.slice(0, 3).join(" "), sticker: "", card: "none" as const };
+    }),
+  };
 }
 
 /** Sample reading: "scene 3" in the comment (else the second scene) gets a different clip. */

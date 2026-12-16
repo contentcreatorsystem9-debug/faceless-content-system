@@ -16,6 +16,8 @@ import {
   nativeScriptOutput,
   sceneDirectorInput,
   sceneDirectorOutput,
+  studioDirectorInput,
+  studioDirectorOutput,
   brollPickInput,
   brollPickOutput,
   revisionNotesInput,
@@ -44,6 +46,7 @@ import {
   mockEmailLine,
   mockNativeScript,
   mockSceneDirector,
+  mockStudioDirector,
   mockBrollPick,
   mockRevisionNotes,
   mockRomanWords,
@@ -194,6 +197,17 @@ export const CLAUDE_TASKS = {
     prompt: "scene-director.md",
     input: sceneDirectorInput,
     output: sceneDirectorOutput,
+    stream: false,
+    timeoutMs: 120_000,
+  },
+  /** Studio Pop: the main block and on-screen words of each part (lib/studio-director.ts). */
+  studio_director: {
+    model: "main",
+    effort: "medium",
+    maxTokens: 8_000,
+    prompt: "studio-director.md",
+    input: studioDirectorInput,
+    output: studioDirectorOutput,
     stream: false,
     timeoutMs: 120_000,
   },
@@ -745,6 +759,8 @@ function mockAnswer(task: ClaudeTaskName, brand: ClaudeBrand, input: unknown, sc
       return mockPronunciation(pronunciationInput.parse(input));
     case "scene_director":
       return mockSceneDirector(sceneDirectorInput.parse(input));
+    case "studio_director":
+      return mockStudioDirector(studioDirectorInput.parse(input));
     case "broll_pick":
       return mockBrollPick();
     case "revision_notes":

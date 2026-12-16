@@ -5,6 +5,7 @@ import path from "node:path";
 import { readEnv } from "@/lib/config";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
+import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 import { bundleRemotion } from "@/lib/remotion-bundle";
 
 // Renders the whole PICTURE of a scenes video (remotion/StyleTemplate.tsx): the twin, b-roll,
@@ -126,10 +127,54 @@ export async function renderTemplateVideo(input: {
 
 export const TEMPLATE_COMPOSITION_ID = "TemplateReel";
 
+/**
+ * A Studio Pop video (remotion/studio/StudioReel.tsx): the speaker's video, the cut-out speaker
+ * (a transparent video, when there is one) and every clip or photo are copied into the render's
+ * public folder first. Silent, like the template video.
+ */
+export async function renderStudioVideo(input: {
+  props: StudioReelProps;
+  face: { file: string; duration_s: number };
+  person: { file: string } | null;
+  media: Record<string, { file: string; duration_s: number; still?: boolean }>;
+  fontsDir: string;
+  workDir: string;
+  outFile: string;
+  timeoutMs?: number;
+  onProgress?: (fraction: number) => void;
+}): Promise<RenderScenesResult> {
+  const started = Date.now();
+  const publicDir = path.join(input.workDir, "studio-public");
+  await mkdir(path.join(publicDir, "fonts"), { recursive: true });
+  await mkdir(path.join(publicDir, "media"), { recursive: true });
+  for (const file of (await readdir(input.fontsDir)).filter((f) => f.endsWith(".ttf"))) {
+    await copyFile(path.join(input.fontsDir, file), path.join(publicDir, "fonts", file));
+  }
+  const publish = async (file: string, name: string) => {
+    const target = `${name}${path.extname(file).toLowerCase() || ".mp4"}`;
+    await copyFile(file, path.join(publicDir, "media", target));
+    return `media/${target}`;
+  };
+  const media: StudioReelProps["media"] = {};
+  let i = 0;
+  for (const [label, clip] of Object.entries(input.media)) {
+    media[label] = { src: await publish(clip.file, `clip-${i++}`), duration_s: clip.duration_s, ...(clip.still ? { still: true } : {}) };
+  }
+  const props: StudioReelProps = {
+    ...input.props,
+    face: { src: await publish(input.face.file, "face"), duration_s: input.face.duration_s },
+    person: input.person ? { src: await publish(input.person.file, "person") } : null,
+    media,
+  };
+  return renderComposition({ id: STUDIO_COMPOSITION_ID, props, publicDir, input, started });
+}
+
+export const STUDIO_COMPOSITION_ID = "StudioReel";
+
 /** Bundles, renders `id` with `props` to input.outFile (silent H.264), and always removes the bundle. */
 async function renderComposition(args: {
   id: string;
-  props: StyleTemplateProps | TemplateReelProps;
+  props: StyleTemplateProps | TemplateReelProps | StudioReelProps;
   publicDir: string;
   started: number;
   input: { outFile: string; scale?: number; timeoutMs?: number; concurrency?: number | null; onProgress?: (fraction: number) => void };

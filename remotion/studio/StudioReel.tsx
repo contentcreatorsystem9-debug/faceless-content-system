@@ -1,0 +1,1368 @@
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  AbsoluteFill,
+  continueRender,
+  delayRender,
+  Img,
+  interpolate,
+  Loop as RemotionLoop,
+  OffthreadVideo,
+  random,
+  Sequence,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
+import { EndCard } from "../templates/EndCard";
+import { VIDEO_TEMPLATES, withColour, type FacePlacement } from "../../lib/templates";
+
+// Studio Pop (owner, 16 Dec 2026: "bilkul in videos jaisa", from the 15 Dec sample in
+// remotion/reference-sample/): one 1080x1920 reel like the two reference edits. Light studio, the
+// speaker cut out (a transparent video; without one the speaker's own video fills the frame), huge
+// glossy words BEHIND the head, thin hand-drawn loops, stickers, glass cards, round buttons, + × ○ □
+// marks, pixel bursts, spinning reel cards, a phone feed, wall cards, a search bar typing the line, a
+// follow bar clicked by a pointer, blur-zoom and white-wash cuts, the speaker bigger or smaller per
+// shot (allowed in the new styles only, owner 15 Dec 2026). Every element is a timed block placed by
+// lib/studio-layout.ts from the studio director's choices; every red and pink comes from the
+// brand colour (C below). Silent: FFmpeg adds the voice, music and sounds.
+
+export const STUDIO_SIZE = { width: 1080, height: 1920, fps: 30 } as const;
+
+const INK = "#111114";
+const GREY = "#8C8C93";
+
+// ---------------------------------------------------------------------------
+// The brand colour. Set once per render by StudioReel (all frames of one render use the same props).
+// ---------------------------------------------------------------------------
+
+const hexRgb = (hex: string): [number, number, number] => {
+  const n = parseInt(hex.replace("#", ""), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+/** a → b by t (0..1), as #rrggbb. */
+export function mixHex(a: string, b: string, t: number): string {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  return `#${x.map((v, i) => Math.round(v + (y[i]! - v) * t).toString(16).padStart(2, "0")).join("")}`;
+}
+type Palette = { red: string; deep: string; pink: string; rgb: string; softRgb: string; deepRgb: string };
+export function paletteFor(accent: string): Palette {
+  const deep = mixHex(accent, "#000000", 0.28);
+  const soft = mixHex(accent, "#ffffff", 0.55);
+  return { red: accent, deep, pink: mixHex(accent, "#ffffff", 0.5), rgb: hexRgb(accent).join(","), softRgb: hexRgb(soft).join(","), deepRgb: hexRgb(deep).join(",") };
+}
+export const STUDIO_ACCENT = "#F0213F";
+let C: Palette = paletteFor(STUDIO_ACCENT);
+/** The accent mixed with white (t = 1: white). */
+const tint = (t: number) => mixHex(C.red, "#ffffff", t);
+/** The accent mixed with black (t = 1: black). */
+const shade = (t: number) => mixHex(C.red, "#000000", t);
+
+/** Media label → file in the render's public folder (and its length, so short clips loop). */
+let MEDIA: Record<string, { src: string; duration_s: number; still?: boolean }> = {};
+/**
+ * No cut-out: the text floats over the speaker's own room (often dark), so loose text is white
+ * with a soft dark shadow instead of near-black. Set by StudioReel like C.
+ */
+let ON_PHOTO = false;
+/** Colour + shadow of text that floats with no card behind it. */
+const loose = (): CSSProperties => (ON_PHOTO ? { color: "#fff", textShadow: "0 3px 14px rgba(0,0,0,0.6), 0 1px 3px rgba(0,0,0,0.5)" } : { color: INK });
+
+type At = { at: number; until?: number };
+export type IconName = "house" | "bed" | "wallet" | "hotel" | "pin" | "pencil" | "user" | "play" | "heart" | "plus" | "check" | "calendar";
+export type CardKind = "menu" | "chart" | "doc" | IconName;
+
+export type StudioEl =
+  | ({ kind: "label"; style: "pill" | "cursor" | "plain" | "thin"; text: string; x: number; y: number; size?: number; align?: "left" | "center" } & At)
+  | ({ kind: "big"; text: string; x?: number; y: number; size: number; tone: "gloss" | "ink" | "deep"; italic?: boolean; behind?: boolean } & At)
+  | ({ kind: "sticker"; text: string; x: number; y: number; rotate: number; style: "white" | "grey"; size?: number } & At)
+  | ({ kind: "loop"; x: number; y: number; w: number; h: number; tilt?: number; ghost?: boolean } & At)
+  | ({ kind: "swoosh"; x: number; y: number; w: number } & At)
+  | ({ kind: "scribble"; d: string; out: number } & At)
+  | ({ kind: "card"; card: CardKind; x: number; y: number; w?: number; tilt?: number; tick?: number } & At)
+  | ({ kind: "button"; icon: IconName; x: number; y: number; red?: boolean } & At)
+  | ({ kind: "marks"; items: { x: number; y: number; ch: "+" | "×" | "○" | "□"; red?: boolean }[] } & At)
+  | ({ kind: "people"; x: number; y: number; pill: string } & At)
+  | ({ kind: "kinetic"; words: { text: string; at: number }[]; y: number; size?: number } & At)
+  | ({ kind: "pixels"; x: number; y: number; spread: number; count: number; seed: string } & At)
+  | ({ kind: "ring"; x: number; y: number; r: number } & At)
+  | ({ kind: "alert"; text: string; typeEnd: number; x: number; y: number; w: number } & At)
+  | ({ kind: "follow"; text: string; clickAt: number; y: number } & At)
+  | ({ kind: "pin"; textAt: number; x: number; y: number; text: string; sub: string } & At)
+  | ({ kind: "calendar"; x: number; y: number } & At)
+  | ({ kind: "glow"; x: number; y: number; r: number } & At)
+  | ({ kind: "photos"; items: { src: string; x: number; y: number; w: number; h: number; tilt: number; at: number; from: "left" | "right" | "top" }[] } & At)
+  | ({ kind: "collage"; x: number; y: number; a: { src: string; tag: string; feed?: string[] }; b: { src: string; tag: string; feed?: string[] }; nextAt: number } & At)
+  | ({ kind: "stack"; top: string; main: string; under: string; x: number; y: number; size: number } & At)
+  | ({ kind: "retro"; text: string; x: number; y: number; size: number; mouseAt?: number } & At)
+  | ({ kind: "pointer"; path: [number, number][]; clicks: number[]; dur: number } & At)
+  | ({ kind: "helix"; x: number; top: number; bottom: number; amp: number; out: number } & At)
+  | ({ kind: "pixelRing"; x: number; y: number; r: number; band: number } & At)
+  | ({ kind: "pixelCorners"; dur: number } & At)
+  | ({ kind: "disc"; x: number; y: number; r: number } & At)
+  | ({ kind: "wall"; items: { x: number; y: number; w: number; h: number; at: number; src?: string; swap?: string; swapAt?: number; caption?: string; text?: string[] }[] } & At)
+  | ({ kind: "reels"; w: number; h: number; items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string }[] } & At);
+
+export type StudioBeat = { start: number; end: number; els: StudioEl[] };
+
+export type StudioReelProps = {
+  duration_s: number;
+  /** The speaker cut out (transparent video), or null: then `face` fills the frame. */
+  person: { src: string } | null;
+  /** The speaker's own video (the end card's still picture, and the picture when there is no cut-out). */
+  face: { src: string; duration_s: number } | null;
+  /** Media label → file (stock clips and photos), filled by lib/scenes-render.ts. */
+  media: Record<string, { src: string; duration_s: number; still?: boolean }>;
+  beats: StudioBeat[];
+  /** Blur-zoom cuts (the picture smears and jumps). */
+  whips: number[];
+  /** White-wash cuts (the picture fades to a soft white blur and back). */
+  washes: number[];
+  /** The speaker's size per shot (scaled from the bottom centre); changes happen under a cut. */
+  shots: { start: number; scale: number }[];
+  /** Pushes on the whole picture. */
+  zooms: { start: number; end: number; from: number; to: number; ease?: "slow" | "snap" }[];
+  /** The words as said (captions); hidden in `quiet` (a bar or a big word already says them). */
+  words: { text: string; start_s: number; end_s: number }[];
+  quiet: [number, number][];
+  /** The brand colour (#RRGGBB) in place of the red; absent = the reference red. */
+  colour?: string;
+  name: string;
+  role: string;
+  /** The closing card: from start_s, the face video's still at still_s. */
+  end_card?: { start_s: number; still_s: number };
+  face_place?: FacePlacement;
+};
+
+// ---------------------------------------------------------------------------
+// Fonts and timing helpers
+// ---------------------------------------------------------------------------
+
+const FONTS = [
+  { family: "Wide", file: "ArchivoBlack-Regular.ttf" },
+  { family: "Heavy", file: "ArchivoBlack-Regular.ttf" },
+  { family: "HeavyItalic", file: "Barlow-BlackItalic.ttf" },
+  { family: "Retro", file: "Bungee-Regular.ttf" },
+  { family: "ThinItalic", file: "Poppins-LightItalic.ttf" },
+  { family: "Plain", file: "Poppins-SemiBold.ttf" },
+  { family: "PoppinsXB", file: "Poppins-ExtraBold.ttf" },
+  { family: "PoppinsB", file: "Poppins-Bold.ttf" },
+  { family: "PoppinsSB", file: "Poppins-SemiBold.ttf" },
+  // The end card's names (remotion/templates/EndCard.tsx).
+  { family: "Poppins ExtraBold", file: "Poppins-ExtraBold.ttf" },
+  { family: "Poppins SemiBold", file: "Poppins-SemiBold.ttf" },
+];
+
+function useFonts(): void {
+  const [handle] = useState(() => delayRender("Loading Studio Pop fonts"));
+  useEffect(() => {
+    Promise.all(FONTS.map(({ family, file }) => new FontFace(family, `url(${staticFile(`fonts/${file}`)})`).load().then((f) => document.fonts.add(f))))
+      .catch(() => undefined)
+      .finally(() => continueRender(handle));
+  }, [handle]);
+}
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const easeOut = (v: number) => 1 - Math.pow(1 - clamp01(v), 3);
+
+function useSpring(at: number, stiffness = 190, damping = 13): number {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  return spring({ frame: frame - Math.round(at * fps), fps, config: { stiffness, damping } });
+}
+
+function useT(): number {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  return frame / fps;
+}
+
+const centred = (x: number, y: number, extra: CSSProperties = {}): CSSProperties => ({
+  position: "absolute",
+  left: x,
+  top: y,
+  transform: "translate(-50%, -50%)",
+  ...extra,
+});
+
+/** Pink glass (cards in the pink reel): white to blush, a bright rim, a soft pink glow. */
+const glass = (): CSSProperties => ({
+  background: `linear-gradient(150deg, #ffffff 0%, ${tint(0.95)} 45%, ${tint(0.86)} 100%)`,
+  border: "3px solid rgba(255,255,255,0.95)",
+  boxShadow: `0 22px 44px rgba(${C.rgb},0.16), 0 0 0 1.5px rgba(${C.rgb},0.10), inset 0 2px 0 #fff, inset 0 -8px 16px rgba(${C.softRgb},0.22)`,
+});
+
+/** The comment bar: brighter, with a wide pink glow. */
+const bar = (): CSSProperties => ({
+  background: `linear-gradient(180deg, #ffffff 0%, ${tint(0.95)} 60%, ${tint(0.88)} 100%)`,
+  border: "3px solid #fff",
+  boxShadow: `0 0 0 2px rgba(${C.rgb},0.10), 0 16px 34px rgba(${C.rgb},0.22), 0 0 50px rgba(${C.softRgb},0.25)`,
+});
+
+// ---------------------------------------------------------------------------
+// Icons (own inline drawings)
+// ---------------------------------------------------------------------------
+
+const ICON_PATHS: Record<IconName, ReactNode> = {
+  house: (<><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10v10h13V10" /><path d="M10 20v-5.5h4V20" /></>),
+  bed: (<><path d="M3 6v13" /><path d="M3 14h18v5" /><path d="M21 14v-2.5a2.5 2.5 0 0 0-2.5-2.5H11v5" /><circle cx="7" cy="11" r="1.8" /></>),
+  wallet: (<><rect x="3" y="7" width="18" height="13" rx="2.5" /><path d="M16 13.5h2.5" /><path d="M5 7l9.5-3.5L16.5 7" /></>),
+  hotel: (<><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M9 7h2M13 7h2M9 11h2M13 11h2" /><path d="M10 21v-4.5h4V21" /></>),
+  pin: (<><path d="M12 21.5s-7-6.6-7-12a7 7 0 0 1 14 0c0 5.4-7 12-7 12z" /><circle cx="12" cy="9.5" r="2.6" /></>),
+  pencil: <path d="M4 20l4.2-1L19.5 7.7l-3.2-3.2L5 15.8z" />,
+  user: (<><circle cx="12" cy="8.5" r="4" /><path d="M4.5 20.5c1.2-3.8 4-5.5 7.5-5.5s6.3 1.7 7.5 5.5" /></>),
+  play: <path d="M8 5.5v13l10.5-6.5z" />,
+  heart: <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  calendar: (<><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>),
+};
+
+function IconSvg({ name, size, color = "#fff", stroke = 2.1, fill = "none" }: { name: IconName; size: number; color?: string; stroke?: number; fill?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
+      {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+const Pointer = ({ size = 70 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24">
+    <path d="M4 2.5l15 9-6.6 1.6 3.8 7-2.6 1.4-3.8-7L5 18.5z" fill={INK} stroke="#fff" strokeWidth={1.4} strokeLinejoin="round" />
+  </svg>
+);
+
+// ---------------------------------------------------------------------------
+// Text blocks
+// ---------------------------------------------------------------------------
+
+function Label({ el }: { el: Extract<StudioEl, { kind: "label" }> }) {
+  const t = useT();
+  const size = el.size ?? 46;
+  const s = useSpring(el.at, 230, 16);
+  const align = el.align ?? "left";
+  const pos: CSSProperties = align === "left" ? { position: "absolute", left: el.x, top: el.y, transform: "translateY(-50%)" } : centred(el.x, el.y);
+  if (el.style === "pill") {
+    return (
+      <div style={{ ...pos, transform: `${pos.transform} scale(${s})`, transformOrigin: "left center", background: INK, color: "#fff", fontFamily: "PoppinsSB", fontSize: size, borderRadius: 999, padding: `${size * 0.16}px ${size * 0.55}px`, whiteSpace: "nowrap" }}>
+        {el.text}
+      </div>
+    );
+  }
+  if (el.style === "thin") {
+    const p = easeOut((t - el.at) / 0.3);
+    return (
+      <div style={{ ...pos, fontFamily: "ThinItalic", fontSize: size, color: C.red, ...(ON_PHOTO ? { textShadow: "0 2px 12px rgba(0,0,0,0.75)" } : {}), whiteSpace: "nowrap", opacity: p, filter: p < 1 ? `blur(${(1 - p) * 10}px)` : undefined }}>
+        {el.text}
+      </div>
+    );
+  }
+  // Typed: a red caret, then the letters appear one by one.
+  const shown = el.style === "cursor" ? Math.round(el.text.length * clamp01((t - el.at) / Math.max(0.2, el.text.length * 0.035))) : el.text.length;
+  return (
+    <div style={{ ...pos, display: "flex", alignItems: "center", gap: size * 0.35, fontFamily: "PoppinsSB", fontSize: size, ...loose(), whiteSpace: "nowrap", opacity: Math.min(1, s * 2) }}>
+      {el.style === "cursor" ? <div style={{ width: size * 0.12, height: size * 1.05, background: C.red, borderRadius: 3 }} /> : null}
+      <span>{el.text.slice(0, shown)}</span>
+    </div>
+  );
+}
+
+/** The big word's looks, made when drawn (the palette is the video's colour, set per render). */
+const tones = (): Record<"gloss" | "ink" | "deep", { fill: CSSProperties; filter: string }> => ({
+  gloss: {
+    fill: { backgroundImage: `linear-gradient(180deg, ${tint(0.7)} 0%, ${tint(0.28)} 38%, ${C.red} 62%, ${shade(0.13)} 100%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" },
+    filter: `drop-shadow(0 4px 0 rgba(${C.deepRgb},0.18)) drop-shadow(0 18px 26px rgba(${C.rgb},0.30))`,
+  },
+  ink: ON_PHOTO
+    ? { fill: { color: "#fff" }, filter: "drop-shadow(0 4px 0 rgba(0,0,0,0.35)) drop-shadow(0 14px 22px rgba(0,0,0,0.45))" }
+    : { fill: { color: INK }, filter: "drop-shadow(0 14px 22px rgba(0,0,0,0.18))" },
+  deep: {
+    fill: { backgroundImage: `linear-gradient(180deg, ${tint(0.12)} 0%, ${shade(0.15)} 55%, ${C.deep} 100%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" },
+    filter: `drop-shadow(1.5px 1.5px 0 ${shade(0.43)}) drop-shadow(1.5px 1.5px 0 ${shade(0.5)}) drop-shadow(1.5px 1.5px 0 ${shade(0.56)}) drop-shadow(1.5px 1.5px 0 ${shade(0.62)}) drop-shadow(0 18px 22px rgba(${C.deepRgb},0.35))`,
+  },
+});
+
+/** Huge word: each letter arrives blurred and too big, then settles (like the references). */
+function Big({ el }: { el: Extract<StudioEl, { kind: "big" }> }) {
+  const t = useT();
+  const tone = tones()[el.tone];
+  const letters = [...el.text];
+  const shownAll = easeOut((t - el.at - letters.length * 0.035) / 0.3);
+  return (
+    <>
+    {el.tone === "gloss" ? (
+      <div style={{ position: "absolute", left: (el.x ?? 540) - 600, width: 1200, top: el.y - el.size * 0.6, textAlign: "center", fontFamily: "Wide", fontSize: el.size, lineHeight: `${el.size * 1.2}px`, letterSpacing: -el.size * 0.04, whiteSpace: "nowrap", color: `${tint(0.42)}`, filter: "blur(26px)", opacity: 0.55 * shownAll }}>
+        {el.text}
+      </div>
+    ) : null}
+    <div
+      style={{
+        position: "absolute",
+        left: (el.x ?? 540) - 600,
+        width: 1200,
+        top: el.y - el.size * 0.6,
+        textAlign: "center",
+        fontFamily: el.tone === "deep" ? (el.italic ? "HeavyItalic" : "Heavy") : "Wide",
+        fontStyle: el.italic ? "italic" : "normal",
+        fontSize: el.size,
+        lineHeight: `${el.size * 1.2}px`,
+        letterSpacing: el.tone === "deep" ? -el.size * 0.02 : -el.size * 0.04,
+        whiteSpace: "nowrap",
+        filter: tone.filter,
+        transform: undefined,
+      }}
+    >
+      {letters.map((ch, i) => {
+        const p = easeOut((t - el.at - i * 0.035) / 0.22);
+        return (
+          <span
+            key={i}
+            style={{
+              ...tone.fill,
+              display: "inline-block",
+              opacity: p,
+              transform: `scale(${1.5 - 0.5 * p}) translateY(${(1 - p) * -30}px)`,
+              filter: p < 1 ? `blur(${(1 - p) * 14}px)` : undefined,
+            }}
+          >
+            {ch === " " ? " " : ch}
+          </span>
+        );
+      })}
+    </div>
+    </>
+  );
+}
+
+function Sticker({ el }: { el: Extract<StudioEl, { kind: "sticker" }> }) {
+  const s = useSpring(el.at, 240, 12);
+  const size = el.size ?? 56;
+  const style: CSSProperties =
+    el.style === "white"
+      ? { background: "#fff", color: INK, borderRadius: 18, padding: `${size * 0.12}px ${size * 0.4}px`, boxShadow: "0 14px 28px rgba(0,0,0,0.18)", fontFamily: "Wide" }
+      : ON_PHOTO
+        ? { color: "#fff", fontFamily: "Wide", textShadow: "4px 5px 0 rgba(0,0,0,0.45)" }
+        : { color: INK, fontFamily: "Wide", textShadow: "4px 5px 0 #cfcfd6" };
+  const t = useT();
+  const u = easeOut((t - el.at - 0.2) / 0.35);
+  return (
+    <div style={centred(el.x, el.y, { ...style, fontSize: size, whiteSpace: "nowrap", transform: `translate(-50%, -50%) rotate(${el.rotate * s}deg) scale(${s})` })}>
+      {el.text}
+      {el.style === "grey" ? (
+        <svg style={{ position: "absolute", left: "8%", bottom: -size * 0.32 }} width="84%" height={size * 0.4} viewBox="0 0 100 20" preserveAspectRatio="none">
+          <path d="M2 12 C 12 4, 20 18, 30 10 S 48 4, 58 11 S 78 16, 98 8" fill="none" stroke={C.red} strokeWidth={4} strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - u} />
+        </svg>
+      ) : null}
+    </div>
+  );
+}
+
+/** Words fly in from all over, in different sizes, and settle into one line. */
+function Kinetic({ el }: { el: Extract<StudioEl, { kind: "kinetic" }> }) {
+  const t = useT();
+  const size = el.size ?? 48;
+  return (
+    <div style={{ position: "absolute", left: 60, right: 60, top: el.y - size * 0.6, textAlign: "center", fontFamily: "PoppinsSB", fontSize: size, ...loose(), lineHeight: 1.2 }}>
+      {el.words.map((w, i) => {
+        const p = easeOut((t - w.at) / 0.38);
+        const dx = (random(`kx${el.at}-${i}`) - 0.5) * 520;
+        const dy = (random(`ky${el.at}-${i}`) - 0.5) * 300;
+        const rot = (random(`kr${el.at}-${i}`) - 0.5) * 40;
+        const grow = 0.5 + random(`ks${el.at}-${i}`) * 1.4;
+        return (
+          <span
+            key={i}
+            style={{
+              display: "inline-block",
+              margin: `0 ${size * 0.13}px`,
+              opacity: Math.min(1, p * 2.5),
+              transform: `translate(${(1 - p) * dx}px, ${(1 - p) * dy}px) rotate(${(1 - p) * rot}deg) scale(${grow + (1 - grow) * p})`,
+              color: p < 0.9 ? GREY : ON_PHOTO ? "#fff" : INK,
+            }}
+          >
+            {w.text}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Drawn marks
+// ---------------------------------------------------------------------------
+
+/** A thin hand-drawn loop with a tail, plus a faint grey twin (as in the references). */
+function Loop({ el }: { el: Extract<StudioEl, { kind: "loop" }> }) {
+  const t = useT();
+  const p = easeOut((t - el.at) / 0.45);
+  const { w, h } = el;
+  const d = `M ${w * 0.62} ${h * 0.04} C ${w * 1.02} ${h * 0.02}, ${w * 1.04} ${h * 0.84}, ${w * 0.5} ${h * 0.95} C ${w * 0.02} ${h * 1.03}, ${-w * 0.03} ${h * 0.22}, ${w * 0.38} ${h * 0.07} C ${w * 0.56} ${h * 0.02}, ${w * 0.82} ${h * 0.06}, ${w * 0.96} ${h * 0.2}`;
+  return (
+    <svg style={centred(el.x, el.y, { transform: `translate(-50%, -50%) rotate(${el.tilt ?? -4}deg)` })} width={w} height={h} viewBox={`-20 -20 ${w + 40} ${h + 40}`} overflow="visible">
+      {el.ghost ? <path d={d} transform={`translate(18 -14) scale(0.97)`} fill="none" stroke="#9b9ba3" strokeWidth={3} strokeLinecap="round" opacity={0.55} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} /> : null}
+      <path d={d} fill="none" stroke={C.red} strokeWidth={5.5} strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} />
+    </svg>
+  );
+}
+
+function Swoosh({ el }: { el: Extract<StudioEl, { kind: "swoosh" }> }) {
+  const t = useT();
+  const p = easeOut((t - el.at) / 0.3);
+  const w = el.w;
+  const d = `M 0 30 C ${w * 0.35} 12, ${w * 0.7} 4, ${w} 0`;
+  return (
+    <svg style={centred(el.x, el.y)} width={w} height={40} viewBox={`-6 -6 ${w + 12} 50`} overflow="visible">
+      <path d={d} fill="none" stroke={C.red} strokeWidth={9} strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} />
+    </svg>
+  );
+}
+
+/** A red freehand line over the speaker that draws itself, then draws away. */
+function Scribble({ el }: { el: Extract<StudioEl, { kind: "scribble" }> }) {
+  const t = useT();
+  const p = easeOut((t - el.at) / 0.5);
+  const q = easeOut((t - el.out) / 0.35);
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0 }} width={1080} height={1920} viewBox="0 0 1080 1920">
+      <path d={el.d} fill="none" stroke={C.red} strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray={`${p - q} 1`} strokeDashoffset={-q} />
+    </svg>
+  );
+}
+
+/** Four-point sparkle, bold ×, outlined circle and rounded square (the references' little marks). */
+function MarkShape({ ch, red }: { ch: "+" | "×" | "○" | "□"; red?: boolean }) {
+  const c = red ? C.red : ON_PHOTO ? "#fff" : INK;
+  if (ch === "+")
+    return (
+      <svg width={52} height={52} viewBox="0 0 24 24"><path d="M12 1.5c.7 6 3.8 9.3 10.5 10.5C15.8 13.2 12.7 16.3 12 22.5 11.3 16.3 8.2 13.2 1.5 12 8.2 10.8 11.3 7.5 12 1.5z" fill={c} /></svg>
+    );
+  if (ch === "×")
+    return <svg width={40} height={40} viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke={c} strokeWidth={4.2} strokeLinecap="round" /></svg>;
+  if (ch === "○") return <div style={{ width: 40, height: 40, borderRadius: 999, border: `4.5px solid ${c}` }} />;
+  return <div style={{ width: 34, height: 34, borderRadius: 8, border: `4px solid ${red ? C.red : "#9d9da5"}`, transform: "rotate(18deg)" }} />;
+}
+
+function Marks({ el }: { el: Extract<StudioEl, { kind: "marks" }> }) {
+  const t = useT();
+  return (
+    <>
+      {el.items.map((it, i) => {
+        const p = easeOut((t - el.at - i * 0.05) / 0.3);
+        const spin = it.ch === "+" ? Math.sin((t - el.at) * 2 + i) * 12 : (t - el.at) * 14;
+        return (
+          <div key={i} style={centred(it.x, it.y + Math.sin(t * 2 + i) * 6, { opacity: p, transform: `translate(-50%, -50%) scale(${p}) rotate(${spin}deg)` })}>
+            <MarkShape ch={it.ch} red={it.red} />
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cards and buttons (pink glass, as in the pink reel)
+// ---------------------------------------------------------------------------
+
+/** Notebook lines inside a card. */
+const Lines = ({ w, h, n = 4 }: { w: number; h: number; n?: number }) => (
+  <svg width={w} height={h} style={{ position: "absolute", left: 0, top: 0 }}>
+    {Array.from({ length: n }, (_, i) => <line key={i} x1={w * 0.1} x2={w * 0.9} y1={h * (0.22 + i * (0.62 / (n - 1)))} y2={h * (0.22 + i * (0.62 / (n - 1)))} stroke={`${mixHex('#d9d9de', C.red, 0.12)}`} strokeWidth={2.5} />)}
+  </svg>
+);
+
+/** A folded paper sheet with grey lines, slightly 3D. */
+const Paper = ({ w }: { w: number }) => (
+  <svg width={w} height={w * 1.25} viewBox="0 0 40 50" style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,0.18))" }}>
+    <path d="M3 3h24l10 10v34H3z" fill="#fff" stroke="#c9c9d0" strokeWidth="1.6" strokeLinejoin="round" />
+    <path d="M27 3v10h10" fill="#eceef2" stroke="#c9c9d0" strokeWidth="1.6" strokeLinejoin="round" />
+    <path d="M9 20h18M9 26h22M9 32h14" stroke="#9fa3ad" strokeWidth="2.6" strokeLinecap="round" />
+  </svg>
+);
+
+function CardBody({ card, w, h, tick, t }: { card: CardKind; w: number; h: number; tick?: number; t: number }) {
+  if (card === "chart") {
+    const p = easeOut((t - (tick ?? 0)) / 0.7);
+    return (
+      <>
+        <Lines w={w} h={h} />
+        <svg width={w} height={h} viewBox="0 0 100 70" style={{ position: "absolute", left: 0, top: 0 }}>
+          <defs>
+            <linearGradient id="chartRed" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor={`${shade(0.07)}`} /><stop offset="1" stopColor={`${tint(0.22)}`} /></linearGradient>
+          </defs>
+          <path d="M14 58 L36 42 L50 48 L82 18" fill="none" stroke="url(#chartRed)" strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} />
+          <path d="M70 15.5 L84 16.5 L82.5 30" fill="none" stroke={`${tint(0.12)}`} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" opacity={p > 0.9 ? 1 : 0} />
+        </svg>
+      </>
+    );
+  }
+  if (card === "menu") {
+    return (
+      <div style={{ padding: w * 0.12 }}>
+        <div style={{ display: "flex", gap: 7, marginBottom: w * 0.1 }}>{[0, 1, 2].map((i) => <div key={i} style={{ width: 11, height: 11, borderRadius: 99, background: `${mixHex('#c9c9d0', C.red, 0.12)}` }} />)}</div>
+        {[[0.9, C.red], [0.75, INK], [0.55, C.red]].map(([f, c], i) => <div key={i} style={{ height: w * 0.075, width: `${(f as number) * 100}%`, borderRadius: 99, background: c as string, marginBottom: w * 0.06 }} />)}
+      </div>
+    );
+  }
+  if (card === "doc") {
+    const done = tick !== undefined && t >= tick;
+    return (
+      <div style={{ padding: w * 0.1, display: "flex", flexDirection: "column", gap: w * 0.07, height: "100%" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: w * 0.08 }}>
+          <Paper w={w * 0.34} />
+          <div style={{ flex: 1 }}>{[[0.85, C.red], [0.6, C.red], [0.75, INK]].map(([f, c], i) => <div key={i} style={{ height: 10, width: `${(f as number) * 100}%`, borderRadius: 99, background: c as string, marginBottom: 11 }} />)}</div>
+        </div>
+        <div style={{ height: 12, borderRadius: 99, background: `${tint(0.8)}`, overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${(done ? 1 : 0.55) * 100}%`, background: `linear-gradient(90deg, ${C.red}, ${tint(0.28)})`, borderRadius: 99 }} />
+        </div>
+      </div>
+    );
+  }
+  const done = tick !== undefined && t >= tick;
+  return (
+    <div style={{ display: "grid", placeItems: "center", height: "100%", position: "relative" }}>
+      <div style={{ width: w * 0.5, height: w * 0.5, borderRadius: w * 0.15, background: `linear-gradient(160deg, ${tint(0.38)}, ${shade(0.04)})`, display: "grid", placeItems: "center", boxShadow: `0 12px 22px rgba(${C.rgb},0.35), inset 0 3px 0 rgba(255,255,255,0.35)` }}>
+        <IconSvg name={card} size={w * 0.3} stroke={2.3} />
+      </div>
+      {done ? (
+        <div style={{ position: "absolute", right: w * 0.08, top: w * 0.08, width: w * 0.22, height: w * 0.22, borderRadius: 99, background: C.red, border: "4px solid #fff", display: "grid", placeItems: "center", boxShadow: `0 6px 12px rgba(${C.rgb},0.4)`, transform: `scale(${easeOut((t - tick!) / 0.15)})` }}>
+          <IconSvg name="check" size={w * 0.13} stroke={3.4} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Card({ el }: { el: Extract<StudioEl, { kind: "card" }> }) {
+  const t = useT();
+  const s = useSpring(el.at, 220, 13);
+  const w = el.w ?? 260;
+  const h = el.card === "chart" || el.card === "doc" || el.card === "menu" ? w * 0.72 : w;
+  const bob = Math.sin((t - el.at) * 2.6) * 8;
+  return (
+    <div style={centred(el.x, el.y + bob, { ...glass(), width: w, height: h, borderRadius: w * 0.13, transform: `translate(-50%, -50%) perspective(900px) rotateY(${Math.sin((t - el.at) * 1.4) * 8}deg) rotate(${el.tilt ?? 0}deg) scale(${s})`, overflow: "hidden" })}>
+      <CardBody card={el.card} w={w} h={h} tick={el.tick} t={t} />
+    </div>
+  );
+}
+
+/** The heart of the pink reel: a red gradient heart with a small white heart inside. */
+const HeartIcon = ({ size }: { size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24">
+    <defs><linearGradient id="heartRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={`${tint(0.33)}`} /><stop offset="1" stopColor={`${shade(0.1)}`} /></linearGradient></defs>
+    <path d="M12 21s-8.5-5.2-8.5-11.4A4.8 4.8 0 0 1 12 6.6a4.8 4.8 0 0 1 8.5 3C20.5 15.8 12 21 12 21z" fill="url(#heartRed)" />
+    <path d="M12 16.2s-3.6-2.2-3.6-4.8A2 2 0 0 1 12 10.2a2 2 0 0 1 3.6 1.2c0 2.6-3.6 4.8-3.6 4.8z" fill="#fff" />
+  </svg>
+);
+
+function Button({ el }: { el: Extract<StudioEl, { kind: "button" }> }) {
+  const t = useT();
+  const s = useSpring(el.at, 260, 12);
+  const inner =
+    el.icon === "heart" ? <HeartIcon size={50} />
+    : el.icon === "play" ? <svg width={40} height={40} viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill={INK} stroke={INK} strokeWidth={1.6} strokeLinejoin="round" /></svg>
+    : el.icon === "plus" ? <MarkShape ch="+" red />
+    : <IconSvg name={el.icon} size={44} color={C.red} stroke={2.6} />;
+  return (
+    <div style={centred(el.x, el.y + Math.sin((t - el.at) * 3) * 6, { width: 100, height: 100, borderRadius: 999, background: `linear-gradient(160deg, #ffffff, ${tint(0.93)})`, border: "3px solid #fff", boxShadow: `0 14px 28px rgba(${C.rgb},0.20), 0 4px 10px rgba(0,0,0,0.08)`, display: "grid", placeItems: "center", transform: `translate(-50%, -50%) scale(${s})` })}>
+      {inner}
+    </div>
+  );
+}
+
+function People({ el }: { el: Extract<StudioEl, { kind: "people" }> }) {
+  const a = useSpring(el.at, 220, 14);
+  const b = useSpring(el.at + 0.25, 220, 13);
+  const tones = ["#2b2b30", "#7a4b3a", "#c48a6a"];
+  return (
+    <>
+      <div style={centred(el.x - 150, el.y, { ...glass(), display: "flex", padding: 8, borderRadius: 999, transform: `translate(-50%, -50%) scale(${a})` })}>
+        {tones.map((c, i) => (
+          <div key={i} style={{ width: 66, height: 66, borderRadius: 999, background: c, marginLeft: i ? -14 : 0, border: "4px solid #fff", display: "grid", placeItems: "center" }}>
+            <IconSvg name="user" size={36} />
+          </div>
+        ))}
+        <div style={{ width: 66, height: 66, borderRadius: 999, marginLeft: -14, border: `4px solid ${C.red}`, background: "#fff", display: "grid", placeItems: "center" }}>
+          <IconSvg name="plus" size={34} color={C.red} stroke={3} />
+        </div>
+      </div>
+      <div style={centred(el.x + 170, el.y, { background: C.red, color: "#fff", fontFamily: "PoppinsB", fontSize: 40, padding: "10px 30px", borderRadius: 999, whiteSpace: "nowrap", transform: `translate(-50%, -50%) rotate(-3deg) scale(${b})`, boxShadow: `0 12px 24px rgba(${C.rgb},0.35)` })}>
+        {el.pill}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Bursts (from the red intro reel)
+// ---------------------------------------------------------------------------
+
+/** Glowing red pixel squares that flicker on and off. */
+function Pixels({ el }: { el: Extract<StudioEl, { kind: "pixels" }> }) {
+  const t = useT();
+  const items = Array.from({ length: el.count }, (_, i) => {
+    const on = el.at + random(`${el.seed}o${i}`) * 0.25;
+    const len = 0.12 + random(`${el.seed}l${i}`) * 0.25;
+    const size = 50 + Math.round(random(`${el.seed}s${i}`) * 3) * 25;
+    const x = el.x + (random(`${el.seed}x${i}`) - 0.5) * el.spread * 2;
+    const y = el.y + (random(`${el.seed}y${i}`) - 0.5) * el.spread * 1.4;
+    return { on, len, size, x: Math.round(x / 25) * 25, y: Math.round(y / 25) * 25 };
+  });
+  return (
+    <>
+      {items.map((it, i) => {
+        if (t < it.on || t > it.on + it.len) return null;
+        const f = 1 - (t - it.on) / it.len;
+        return <div key={i} style={centred(it.x, it.y, { width: it.size, height: it.size, background: `${tint(0.03)}`, opacity: 0.35 + 0.6 * f, boxShadow: `0 0 40px 14px rgba(${C.rgb},0.55)`, filter: "blur(1.5px)" })} />;
+      })}
+    </>
+  );
+}
+
+/** A ring of red dots that grows and fades. */
+function Ring({ el }: { el: Extract<StudioEl, { kind: "ring" }> }) {
+  const t = useT();
+  const p = clamp01((t - el.at) / 0.55);
+  if (p <= 0 || p >= 1) return null;
+  const rings = [0.82, 0.91, 1.0, 1.09];
+  const r0 = el.r * (0.7 + 0.45 * easeOut(p));
+  return (
+    <>
+      {rings.flatMap((k, ri) =>
+        Array.from({ length: 64 }, (_, i) => {
+          const a = (i / 64) * Math.PI * 2 + ri * 0.05;
+          const size = 13 - Math.abs(ri - 1.5) * 3;
+          return (
+            <div key={`${ri}-${i}`} style={centred(el.x + Math.cos(a) * r0 * k, el.y + Math.sin(a) * r0 * k, { width: size, height: size, borderRadius: 3, background: `${tint(0.04)}`, opacity: (1 - p) * 0.9, boxShadow: `0 0 10px rgba(${C.rgb},0.6)` })} />
+          );
+        }),
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Bigger UI pieces
+// ---------------------------------------------------------------------------
+
+/** The pink reel's comment bar: glowing pink-white pill, red avatar, text, red round button. */
+function Bar({ text, width, button, pressed }: { text: ReactNode; width: number; button: ReactNode; pressed?: number }) {
+  return (
+    <div style={{ ...bar(), width, height: 132, borderRadius: 999, display: "flex", alignItems: "center", gap: 22, padding: "0 20px" }}>
+      <div style={{ width: 88, height: 88, flex: "none", borderRadius: 999, background: `linear-gradient(160deg, ${tint(0.28)}, ${shade(0.1)})`, border: `5px solid ${tint(0.8)}`, display: "grid", placeItems: "center" }}>
+        <IconSvg name="user" size={50} stroke={2.4} />
+      </div>
+      <div style={{ flex: 1, fontFamily: "PoppinsSB", fontSize: 46, color: INK, whiteSpace: "nowrap", overflow: "hidden" }}>{text}</div>
+      <div style={{ width: 92, height: 92, flex: "none", borderRadius: 999, background: `linear-gradient(160deg, ${tint(0.12)}, ${shade(0.1)})`, display: "grid", placeItems: "center", boxShadow: `0 8px 16px rgba(${C.deepRgb},0.35)`, transform: `scale(${pressed ?? 1})` }}>{button}</div>
+    </div>
+  );
+}
+
+const SendIcon = () => (
+  <svg width={46} height={46} viewBox="0 0 24 24"><path d="M3.5 11.5 20.5 4 14 20.5l-2.6-6.9z" fill="#fff" stroke="#fff" strokeWidth={1.4} strokeLinejoin="round" /></svg>
+);
+
+/** A small glass bubble with a red check badge ("I'll send it to you"). */
+function Bubble({ text, s, x, y }: { text: string; s: number; x: number; y: number }) {
+  return (
+    <div style={centred(x, y, { display: "flex", alignItems: "center", gap: 14, transform: `translate(-50%, -50%) scale(${s})` })}>
+      <div style={{ ...bar(), borderRadius: 999, padding: "16px 34px", fontFamily: "PoppinsSB", fontSize: 38, color: INK, whiteSpace: "nowrap" }}>{text}</div>
+      <div style={{ width: 62, height: 62, borderRadius: 999, background: `linear-gradient(160deg, ${tint(0.12)}, ${shade(0.1)})`, border: "4px solid #fff", boxShadow: `0 8px 16px rgba(${C.deepRgb},0.35)`, display: "grid", placeItems: "center" }}>
+        <IconSvg name="check" size={36} stroke={3.4} />
+      </div>
+    </div>
+  );
+}
+
+function Alert({ el }: { el: Extract<StudioEl, { kind: "alert" }> }) {
+  const t = useT();
+  const s = useSpring(el.at, 200, 15);
+  const shown = Math.round(el.text.length * clamp01((t - el.at) / Math.max(0.1, el.typeEnd - el.at)));
+  const caret = Math.floor(t * 3) % 2 === 0 && shown < el.text.length;
+  return (
+    <div style={centred(el.x, el.y, { transform: `translate(-50%, -50%) translateY(${(1 - s) * 80}px)`, opacity: Math.min(1, s * 1.5) })}>
+      <Bar
+        width={el.w}
+        text={<>{el.text.slice(0, shown)}<span style={{ color: C.red, opacity: caret ? 1 : 0 }}>|</span></>}
+        button={<svg width={40} height={40} viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="#fff" strokeWidth={3.6} strokeLinecap="round" /></svg>}
+      />
+    </div>
+  );
+}
+
+/** The comment-bar ending of the pink reel, used as a follow bar: typed, clicked, then a bubble. */
+function Follow({ el }: { el: Extract<StudioEl, { kind: "follow" }> }) {
+  const t = useT();
+  const s = useSpring(el.at, 190, 16);
+  const text = el.text;
+  const shown = Math.round(text.length * clamp01((t - el.at - 0.15) / 0.5));
+  const done = t >= el.clickAt;
+  const press = t >= el.clickAt && t < el.clickAt + 0.12 ? 0.82 : 1;
+  const travel = easeOut((t - (el.clickAt - 0.5)) / 0.45);
+  const btnX = 540 + 400;
+  const bubble = useSpring(el.clickAt + 0.12, 230, 14);
+  return (
+    <>
+      {done ? <Bubble text="Following!" s={bubble} x={430} y={el.y - 140} /> : null}
+      <div style={centred(540, el.y, { transform: `translate(-50%, -50%) translateY(${(1 - s) * 90}px)`, opacity: Math.min(1, s * 1.4) })}>
+        <Bar
+          width={920}
+          text={<>{text.slice(0, shown)}<span style={{ color: C.red, opacity: !done && Math.floor(t * 3) % 2 === 0 ? 1 : 0 }}>|</span></>}
+          button={done ? <IconSvg name="check" size={46} stroke={3.4} /> : <SendIcon />}
+          pressed={press}
+        />
+      </div>
+      {t >= el.clickAt - 0.5 && t < el.clickAt + 0.6 ? (
+        <svg style={{ position: "absolute", left: interpolate(travel, [0, 1], [btnX + 200, btnX - 6]), top: interpolate(travel, [0, 1], [el.y - 260, el.y - 6]), transform: `scale(${press})`, filter: `drop-shadow(0 6px 8px rgba(${C.deepRgb},0.35))` }} width={64} height={64} viewBox="0 0 24 24">
+          <path d="M3 3l17 6.5-7.2 2.3L10.5 19z" fill={C.red} stroke="#fff" strokeWidth={1.5} strokeLinejoin="round" />
+        </svg>
+      ) : null}
+    </>
+  );
+}
+
+function Pin({ el }: { el: Extract<StudioEl, { kind: "pin" }> }) {
+  const t = useT();
+  const s = useSpring(el.at, 170, 15);
+  const drop = useSpring(el.at + 0.1, 260, 9);
+  const p = easeOut((t - el.textAt) / 0.35);
+  return (
+    <div style={centred(el.x, el.y, { ...glass(), width: 760, height: 168, borderRadius: 999, display: "flex", alignItems: "center", gap: 26, padding: "0 26px", transform: `translate(-50%, -50%) scale(${0.8 + 0.2 * s})`, opacity: Math.min(1, s * 1.5) })}>
+      <div style={{ width: 118, height: 118, flex: "none", borderRadius: 999, background: C.red, display: "grid", placeItems: "center", transform: `translateY(${(1 - drop) * -160}px)` }}>
+        <IconSvg name="pin" size={70} />
+      </div>
+      <div style={{ clipPath: `inset(-20% ${(1 - p) * 100}% -20% 0)` }}>
+        <div style={{ fontFamily: "Wide", fontSize: 50, color: INK, lineHeight: 1.05 }}>{el.text}</div>
+        <div style={{ fontFamily: "PoppinsSB", fontSize: 32, color: GREY }}>{el.sub}</div>
+      </div>
+    </div>
+  );
+}
+
+function Calendar({ el }: { el: Extract<StudioEl, { kind: "calendar" }> }) {
+  const t = useT();
+  const s = useSpring(el.at, 180, 16);
+  const days = ["M", "T", "W", "T", "F", "S", "S"];
+  return (
+    <div style={centred(el.x, el.y, { ...glass(), width: 920, padding: 20, borderRadius: 40, display: "flex", justifyContent: "space-between", transform: `translate(-50%, -50%) translateY(${(1 - s) * 70}px)`, opacity: Math.min(1, s * 1.4) })}>
+      {days.map((d, i) => {
+        const on = t >= el.at + 0.25 + i * 0.07;
+        return <div key={i} style={{ width: 108, height: 112, borderRadius: 26, display: "grid", placeItems: "center", background: on ? C.red : "#f1f1f4", color: on ? "#fff" : INK, fontFamily: "PoppinsB", fontSize: 40 }}>{d}</div>;
+      })}
+    </div>
+  );
+}
+
+
+
+
+function Glow({ el }: { el: Extract<StudioEl, { kind: "glow" }> }) {
+  const t = useT();
+  const p = easeOut((t - el.at) / 0.5);
+  return (
+    <div style={centred(el.x, el.y, { width: el.r * 2, height: el.r * 2, borderRadius: 999, background: `radial-gradient(circle, rgba(${C.softRgb},0.42) 0%, rgba(${C.softRgb},0.18) 45%, rgba(${C.softRgb},0) 70%)`, opacity: p, transform: `translate(-50%, -50%) scale(${0.7 + 0.3 * p})` })} />
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// Pieces copied from the two reference reels
+// ---------------------------------------------------------------------------
+
+/** A stock clip or photo by its label; a clip shorter than the block loops. */
+function Media({ src, style }: { src: string; style: CSSProperties }) {
+  const { fps } = useVideoConfig();
+  const m = MEDIA[src] ?? { src, duration_s: 0 };
+  if (m.still || /\.(jpe?g|png|webp)$/i.test(m.src)) return <Img src={staticFile(m.src)} style={style} />;
+  const video = <OffthreadVideo src={staticFile(m.src)} muted style={style} />;
+  return m.duration_s > 0.5 ? <RemotionLoop durationInFrames={Math.max(1, Math.floor(m.duration_s * fps) - 1)} layout="none">{video}</RemotionLoop> : video;
+}
+
+/** Real pictures that fly in and keep turning slowly in 3D around the speaker (pink reel). */
+function Photos({ el }: { el: Extract<StudioEl, { kind: "photos" }> }) {
+  const { fps } = useVideoConfig();
+  return (
+    <>
+      {el.items.map((it, i) => (
+        <Sequence key={i} from={Math.round(it.at * fps)} layout="none">
+          <Photo it={it} i={i} at={it.at} />
+        </Sequence>
+      ))}
+    </>
+  );
+}
+
+function Photo({ it, i, at }: { it: Extract<StudioEl, { kind: "photos" }>["items"][number]; i: number; at: number }) {
+  const t = useT() + at; // inside the Sequence the clock starts at 0
+  const s = useSpring(0, 150, 14);
+  const dir = it.from === "left" ? -1 : it.from === "right" ? 1 : 0;
+  const life = t - at;
+  const sway = Math.sin(life * 1.7 + i * 1.3);
+  const rotY = (1 - s) * dir * 160 + sway * 16;
+  const rotX = Math.cos(life * 1.3 + i) * 7;
+  return (
+    <div
+      style={centred(it.x + (1 - s) * dir * 700, it.y + (it.from === "top" ? (1 - s) * -900 : 0) + Math.sin(life * 2 + i) * 9, {
+        width: it.w,
+        height: it.h,
+        padding: 8,
+        borderRadius: 30,
+        background: "#fff",
+        boxShadow: "0 30px 50px rgba(0,0,0,0.28), 0 8px 16px rgba(0,0,0,0.12)",
+        transform: `translate(-50%, -50%) perspective(1100px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotate(${it.tilt + sway * 2}deg)`,
+        opacity: Math.min(1, s * 1.5),
+      })}
+    >
+      <Media src={it.src} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 23 }} />
+    </div>
+  );
+}
+
+/** Two tilted phone screens on a grid, with tags and a red 3D "? next" key (red reel). */
+function Collage({ el }: { el: Extract<StudioEl, { kind: "collage" }> }) {
+  const { fps } = useVideoConfig();
+  return (
+    <Sequence from={Math.round(el.at * fps)} layout="none">
+      <CollageInner el={el} />
+    </Sequence>
+  );
+}
+
+function CollageInner({ el }: { el: Extract<StudioEl, { kind: "collage" }> }) {
+  const life = useT();
+  const s = useSpring(0, 120, 15);
+  const s2 = useSpring(0.15, 120, 15);
+  const nk = useSpring(el.nextAt - el.at, 260, 10);
+  const grid: CSSProperties = {
+    backgroundColor: "#fafafa",
+    backgroundImage: "linear-gradient(#d9d9de 2px, transparent 2px), linear-gradient(90deg, #d9d9de 2px, transparent 2px)",
+    backgroundSize: "56px 56px",
+  };
+  const phone = (k: number, side: -1 | 1, m: { src: string; tag: string; feed?: string[] }, w: number, h: number, dx: number, dy: number) => (
+    <div
+      style={centred(el.x + dx, el.y + dy + (1 - k) * -700, {
+        width: w,
+        height: h,
+        borderRadius: 34,
+        padding: 14,
+        background: "linear-gradient(160deg, #f4f4f6, #cfcfd5)",
+        boxShadow: "0 40px 60px rgba(0,0,0,0.30), inset 0 0 0 3px #fff",
+        transform: `translate(-50%, -50%) perspective(1300px) rotateY(${side * 20 + Math.sin(life * 1.2) * 4}deg) rotateX(14deg) rotate(${side * -4}deg)`,
+      })}
+    >
+      <div style={{ ...grid, width: "100%", height: "100%", borderRadius: 24, overflow: "hidden", position: "relative", display: "grid", placeItems: "center" }}>
+        {m.feed ? (
+          // A reels feed: tall tiles that keep scrolling up inside the phone.
+          <div style={{ position: "absolute", left: "13%", width: "74%", top: 0, transform: `translateY(${-((life * 150) % ((h * 0.5 + 24) * m.feed.length))}px)` }}>
+            {[...m.feed, ...m.feed].map((src, j) => (
+              <div key={j} style={{ width: "100%", height: h * 0.5, marginTop: 24, borderRadius: 18, overflow: "hidden", boxShadow: "0 14px 26px rgba(0,0,0,0.22)" }}>
+                <Media src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ width: "74%", height: "58%", borderRadius: 18, overflow: "hidden", boxShadow: "0 14px 26px rgba(0,0,0,0.22)" }}>
+            <Media src={m.src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.03 + life * 0.03})` }} />
+          </div>
+        )}
+        <div style={{ position: "absolute", top: 20, left: side === -1 ? 20 : undefined, right: side === 1 ? 20 : undefined, background: C.red, color: "#fff", fontFamily: "Heavy", fontSize: 30, padding: "4px 14px", borderRadius: 6, border: "3px solid #fff", boxShadow: "0 6px 12px rgba(0,0,0,0.25)" }}>
+          {m.tag}
+        </div>
+      </div>
+    </div>
+  );
+  return (
+    <>
+      {phone(s, -1, el.a, 330, 470, -170, 60)}
+      {phone(s2, 1, el.b, 380, 560, 120, -20)}
+      <div
+        style={centred(el.x + 340, el.y + 170, {
+          width: 130,
+          height: 130,
+          borderRadius: 20,
+          background: `linear-gradient(160deg, ${tint(0.18)}, ${C.deep})`,
+          boxShadow: `0 10px 0 ${shade(0.55)}, 0 24px 34px rgba(0,0,0,0.35), inset 0 3px 0 rgba(255,255,255,0.35)`,
+          color: "#fff",
+          textAlign: "center",
+          transform: `translate(-50%, -50%) rotate(-8deg) scale(${nk})`,
+        })}
+      >
+        <div style={{ fontFamily: "Heavy", fontSize: 72, lineHeight: "84px" }}>?</div>
+        <div style={{ fontFamily: "Heavy", fontSize: 30, lineHeight: "28px" }}>next</div>
+      </div>
+    </>
+  );
+}
+
+/** "a motion / graphics / video editor": small plain words around one big deep-red word (red reel). */
+function Stack({ el }: { el: Extract<StudioEl, { kind: "stack" }> }) {
+  const t = useT();
+  const a = easeOut((t - el.at) / 0.3);
+  const b = easeOut((t - el.at - 0.15) / 0.3);
+  const c = easeOut((t - el.at - 0.35) / 0.3);
+  const fill: CSSProperties = { backgroundImage: `linear-gradient(180deg, ${tint(0.02)} 0%, ${shade(0.28)} 60%, ${shade(0.42)} 100%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" };
+  return (
+    <div style={centred(el.x, el.y, { textAlign: "center", whiteSpace: "nowrap" })}>
+      <div style={{ fontFamily: "Plain", fontSize: el.size * 0.3, ...loose(), opacity: a, transform: `translateY(${(1 - a) * 20}px)`, marginBottom: -el.size * 0.12 }}>{el.top}</div>
+      <div style={{ fontFamily: "Heavy", fontSize: el.size, lineHeight: 1, letterSpacing: -el.size * 0.02, opacity: b, transform: `scale(${1.3 - 0.3 * b})`, filter: `blur(${(1 - b) * 12}px) drop-shadow(1.5px 1.5px 0 ${shade(0.56)}) drop-shadow(1.5px 1.5px 0 ${shade(0.62)}) drop-shadow(0 14px 18px rgba(${C.deepRgb},0.3))` }}>
+        <span style={fill}>{el.main}</span>
+      </div>
+      <div style={{ fontFamily: "Plain", fontSize: el.size * 0.24, ...loose(), opacity: c, marginTop: -el.size * 0.06 }}>{el.under}</div>
+    </div>
+  );
+}
+
+/** Retro red title with a dark outline and glow; a computer mouse on a red cable (red reel). */
+function Retro({ el }: { el: Extract<StudioEl, { kind: "retro" }> }) {
+  const t = useT();
+  const letters = [...el.text];
+  const m = el.mouseAt === undefined ? 0 : easeOut((t - el.mouseAt) / 0.45);
+  return (
+    <>
+      <div style={centred(el.x, el.y, { fontFamily: "Retro", fontSize: el.size, letterSpacing: 2, whiteSpace: "nowrap", filter: `drop-shadow(0 0 2px #fff) drop-shadow(3px 4px 0 ${shade(0.62)}) drop-shadow(0 0 18px rgba(${C.rgb},0.45))` })}>
+        {letters.map((ch, i) => {
+          const on = el.at + i * 0.03;
+          const flick = t < on + 0.12 ? (Math.floor((t - on) * 40) % 2 === 0 ? 0.25 : 1) : 1;
+          return (
+            <span key={i} style={{ display: "inline-block", opacity: t < on ? 0 : flick, backgroundImage: `linear-gradient(180deg, ${tint(0.3)}, ${shade(0.05)} 55%, ${shade(0.28)})`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", WebkitTextStroke: `2px ${shade(0.5)}` }}>
+              {ch === " " ? " " : ch}
+            </span>
+          );
+        })}
+      </div>
+      {el.mouseAt !== undefined && t >= el.mouseAt ? (
+        <>
+          <svg style={{ position: "absolute", left: 0, top: 0 }} width={1080} height={1920}>
+            <path d={`M ${el.x + 60} ${el.y + 70} C ${el.x + 200} ${el.y + 150}, ${el.x + 300} ${el.y + 60}, ${el.x + 380} ${el.y + 110}`} fill="none" stroke={C.red} strokeWidth={9} strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - m} style={{ filter: `drop-shadow(0 0 8px rgba(${C.rgb},0.6))` }} />
+          </svg>
+          <svg style={{ position: "absolute", left: el.x + 360, top: el.y + 70, transform: `rotate(-35deg) scale(${m})`, filter: "drop-shadow(0 10px 12px rgba(0,0,0,0.35))" }} width={92} height={130} viewBox="0 0 46 65">
+            <defs>
+              <linearGradient id="mouseBody" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#f2f2f4" />
+                <stop offset="1" stopColor="#9c9ca4" />
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="42" height="61" rx="21" fill="url(#mouseBody)" stroke="#3a3a40" strokeWidth="2.5" />
+            <path d="M23 2 V26 M2 26 H44" stroke="#3a3a40" strokeWidth="2.5" />
+            <rect x="20" y="9" width="6" height="11" rx="3" fill={C.red} />
+          </svg>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** An arrow pointer that glides along a path and clicks (a ripple and a press). */
+function PointerMove({ el }: { el: Extract<StudioEl, { kind: "pointer" }> }) {
+  const t = useT();
+  const life = t - el.at;
+  if (life < 0 || life > el.dur) return null;
+  const legs = el.path.length - 1;
+  const pos = clamp01(life / Math.max(0.1, el.dur * 0.85)) * legs;
+  const leg = Math.min(legs - 1, Math.floor(pos));
+  const k = easeOut(pos - leg);
+  const [x0, y0] = el.path[leg]!;
+  const [x1, y1] = el.path[leg + 1]!;
+  const x = x0 + (x1 - x0) * k;
+  const y = y0 + (y1 - y0) * k;
+  const click = el.clicks.find((c) => t >= c && t < c + 0.35);
+  const press = click !== undefined && t < click + 0.1 ? 0.8 : 1;
+  const ripple = click === undefined ? 0 : (t - click) / 0.35;
+  return (
+    <>
+      {click !== undefined ? <div style={centred(x + 6, y + 6, { width: 40 + ripple * 120, height: 40 + ripple * 120, borderRadius: 999, border: `5px solid ${C.red}`, opacity: 1 - ripple })} /> : null}
+      <div style={{ position: "absolute", left: x, top: y, transform: `scale(${press})`, transformOrigin: "10% 5%", opacity: Math.min(1, life * 6), filter: "drop-shadow(0 8px 10px rgba(0,0,0,0.3))" }}>
+        <Pointer size={84} />
+      </div>
+    </>
+  );
+}
+
+/** Two glowing red strands that twist down over the speaker, then draw away (red reel). */
+function Helix({ el }: { el: Extract<StudioEl, { kind: "helix" }> }) {
+  const t = useT();
+  const p = easeOut((t - el.at) / 0.6);
+  const q = easeOut((t - el.out) / 0.4);
+  const strand = (phase: number) => {
+    const pts: string[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const f = i / 60;
+      const y = el.top + (el.bottom - el.top) * f;
+      const x = el.x + Math.sin(f * Math.PI * 2.2 + phase) * el.amp * (0.6 + 0.4 * Math.sin(f * Math.PI));
+      pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0, filter: `drop-shadow(0 0 6px rgba(${C.rgb},0.9)) drop-shadow(0 0 16px rgba(${C.rgb},0.6))` }} width={1080} height={1920}>
+      {[0, Math.PI].map((ph, i) => (
+        <path key={i} d={strand(ph)} fill="none" stroke={`${tint(0.04)}`} strokeWidth={7} strokeLinecap="round" pathLength={1} strokeDasharray={`${Math.max(0, p - q)} 1`} strokeDashoffset={-q} />
+      ))}
+    </svg>
+  );
+}
+
+/** A ring made of glowing pixel squares on a grid (red reel). */
+function PixelRing({ el }: { el: Extract<StudioEl, { kind: "pixelRing" }> }) {
+  const t = useT();
+  const life = t - el.at;
+  if (life < 0 || life > 1.1) return null;
+  const grow = 0.75 + 0.3 * easeOut(life / 0.5);
+  const fade = life < 0.7 ? 1 : 1 - (life - 0.7) / 0.4;
+  const cell = 26;
+  const cells: ReactNode[] = [];
+  const R = el.r * grow;
+  for (let gx = -R - el.band; gx <= R + el.band; gx += cell)
+    for (let gy = -R - el.band; gy <= R + el.band; gy += cell) {
+      const d = Math.hypot(gx, gy);
+      const k = 1 - Math.abs(d - R) / el.band;
+      if (k <= 0) continue;
+      const size = cell * (0.35 + 0.6 * k);
+      cells.push(<div key={`${gx}-${gy}`} style={centred(el.x + gx, el.y + gy, { width: size, height: size, background: `${tint(0.04)}`, opacity: fade * (0.25 + 0.5 * k), borderRadius: 2 })} />);
+    }
+  return <div style={{ position: "absolute", inset: 0, filter: `drop-shadow(0 0 10px rgba(${C.rgb},0.7))` }}>{cells}</div>;
+}
+
+/** Red pixel grids rising from the bottom corners, as a cut (red reel). */
+function PixelCorners({ el }: { el: Extract<StudioEl, { kind: "pixelCorners" }> }) {
+  const t = useT();
+  const life = t - el.at;
+  if (life < 0 || life > el.dur) return null;
+  const h = Math.sin((life / el.dur) * Math.PI);
+  const cell = 22;
+  const cells: ReactNode[] = [];
+  for (const side of [-1, 1])
+    for (let cx = 0; cx < 260; cx += cell)
+      for (let cy = 0; cy < 520 * h; cy += cell) {
+        const k = 1 - cy / (520 * h) - cx / 300;
+        if (k <= 0.05) continue;
+        const x = side === -1 ? cx : 1080 - cx;
+        cells.push(<div key={`${side}-${cx}-${cy}`} style={{ position: "absolute", left: x - cell / 2, top: 1920 - cy - cell, width: cell - 4, height: cell - 4, background: `${shade(0.05)}`, opacity: Math.min(1, k * 1.4) }} />);
+      }
+  return <div style={{ position: "absolute", inset: 0, filter: `drop-shadow(0 0 6px rgba(${C.rgb},0.6))` }}>{cells}</div>;
+}
+
+
+/** A soft flat pink disc behind the speaker's head (pink reel, "EVERYONE'S"). */
+function Disc({ el }: { el: Extract<StudioEl, { kind: "disc" }> }) {
+  const t = useT();
+  const s = easeOut((t - el.at) / 0.4);
+  return <div style={centred(el.x, el.y, { width: el.r * 2, height: el.r * 2, borderRadius: 999, background: `radial-gradient(circle, ${tint(0.75)} 0%, ${tint(0.8)} 55%, rgba(${C.softRgb},0) 72%)`, transform: `translate(-50%, -50%) scale(${0.6 + 0.4 * s})`, opacity: s })} />;
+}
+
+/** Four reel cards around the speaker: each spins in on the spot (blurred while turning), then rocks gently. */
+function Reels({ el }: { el: Extract<StudioEl, { kind: "reels" }> }) {
+  const { fps } = useVideoConfig();
+  return (
+    <>
+      {el.items.map((it, i) => (
+        <Sequence key={i} from={Math.round(it.at * fps)} layout="none">
+          <ReelCard it={it} i={i} w={el.w} h={el.h} />
+        </Sequence>
+      ))}
+    </>
+  );
+}
+
+function ReelCard({ it, i, w, h }: { it: Extract<StudioEl, { kind: "reels" }>["items"][number]; i: number; w: number; h: number }) {
+  const life = useT();
+  const SPIN = 0.5;
+  const p = clamp01(life / SPIN);
+  const k = 1 - Math.pow(1 - p, 3); // fast start, soft landing
+  const turn = (1 - k) * (it.dir ?? 1) * 540; // one and a half turns
+  const speed = p < 1 ? 3 * Math.pow(1 - p, 2) : 0; // how fast it is turning now
+  const rockY = p < 1 ? 0 : Math.sin((life - SPIN) * 1.6 + i * 1.7) * 14;
+  const rockX = p < 1 ? 0 : Math.cos((life - SPIN) * 1.2 + i) * 6;
+  const scale = 0.55 + 0.45 * k;
+  // Which face of the card shows: the back (plain pink-white) when turned away.
+  const ang = ((turn % 360) + 360) % 360;
+  const back = ang > 90 && ang < 270;
+  return (
+    <div
+      style={centred(it.x, it.y + Math.sin(life * 2 + i) * 6, {
+        width: w,
+        height: h,
+        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${turn + rockY}deg) rotateX(${rockX}deg) rotate(${it.tilt}deg) scale(${scale})`,
+        filter: speed > 0.05 ? `blur(${Math.min(9, speed * 5)}px)` : undefined,
+        opacity: Math.min(1, life * 8),
+      })}
+    >
+      <div style={{ position: "absolute", inset: 0, borderRadius: w * 0.11, background: "#fff", padding: 7, boxShadow: "0 26px 44px rgba(0,0,0,0.30), 0 6px 12px rgba(0,0,0,0.15)" }}>
+        {back ? (
+          <div style={{ width: "100%", height: "100%", borderRadius: w * 0.09, background: `linear-gradient(160deg, ${tint(0.86)}, #ffffff)` }} />
+        ) : (
+          <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: w * 0.09, overflow: "hidden", background: "#111" }}>
+            <Media src={it.src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.02 + life * 0.04})` }} />
+            <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)" }} />
+            <div style={{ position: "absolute", left: 12, top: 12, display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ width: 30, height: 30, borderRadius: 99, background: `linear-gradient(160deg, ${tint(0.28)}, ${shade(0.1)})`, border: "2.5px solid #fff" }} />
+              <div style={{ width: w * 0.32, height: 9, borderRadius: 99, background: "rgba(255,255,255,0.85)" }} />
+            </div>
+            {it.caption ? (
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: h * 0.12, textAlign: "center", fontFamily: "Wide", fontSize: w * 0.17, color: "#fff", textShadow: "0 3px 8px rgba(0,0,0,0.6)", }}>
+                {it.caption.split(" ").map((word, j) => {
+                  const q = easeOut((life - 0.6 - j * 0.18) / 0.18);
+                  return <span key={j} style={{ display: "inline-block", marginRight: 8, opacity: q, transform: `scale(${1.6 - 0.6 * q})`, color: word.startsWith("*") ? `${tint(0.12)}` : "#fff" }}>{word.replace(/^\*/, "")}</span>;
+                })}
+              </div>
+            ) : null}
+            <div style={{ position: "absolute", left: 12, right: 12, bottom: 8, height: 5, borderRadius: 9, background: "rgba(255,255,255,0.3)" }}>
+              <div style={{ width: `${clamp01(life / 3) * 100}%`, height: "100%", borderRadius: 9, background: "#fff" }} />
+            </div>
+            {life > 1.1 && life < 2.1 ? (
+              <div style={{ position: "absolute", right: 20, bottom: 60 + (life - 1.1) * 160, opacity: 1 - (life - 1.1), transform: `scale(${0.6 + easeOut((life - 1.1) / 0.2) * 0.6})` }}>
+                <HeartIcon size={42} />
+              </div>
+            ) : null}
+            <div style={{ position: "absolute", right: 12, bottom: 22, display: "flex", flexDirection: "column", gap: 8 }}>
+              {[0, 1, 2].map((d) => <div key={d} style={{ width: 16, height: 16, borderRadius: 99, background: "rgba(255,255,255,0.85)" }} />)}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+/** Cards hung on the wall around the speaker (red reel ending): each comes into focus, long soft shadow,
+ *  a video plays inside; a "text" card types its lines; a card may swap to a second clip. */
+function Wall({ el }: { el: Extract<StudioEl, { kind: "wall" }> }) {
+  const { fps } = useVideoConfig();
+  return (
+    <>
+      {el.items.map((it, i) => (
+        <Sequence key={i} from={Math.round(it.at * fps)} layout="none">
+          <WallCard it={it} i={i} at={it.at} />
+        </Sequence>
+      ))}
+    </>
+  );
+}
+
+function WallCard({ it, i, at }: { it: Extract<StudioEl, { kind: "wall" }>["items"][number]; i: number; at: number }) {
+  const life = useT();
+  const p = easeOut(life / 0.45);
+  const swap = it.swapAt === undefined ? 0 : clamp01((life - (it.swapAt - at)) / 0.3);
+  const media = (src: string, o: number) => (
+    <div style={{ position: "absolute", inset: 0, opacity: o }}>
+      <Media src={src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.04 + life * 0.025})` }} />
+    </div>
+  );
+  return (
+    <div
+      style={centred(it.x, it.y + Math.sin(life * 1.4 + i) * 4, {
+        width: it.w,
+        height: it.h,
+        borderRadius: 18,
+        overflow: "hidden",
+        background: it.text ? "#fff" : "#222",
+        boxShadow: "26px 34px 34px rgba(0,0,0,0.22), 6px 8px 10px rgba(0,0,0,0.12)",
+        transform: `translate(-50%, -50%) scale(${0.9 + 0.1 * p})`,
+        filter: p < 1 ? `blur(${(1 - p) * 16}px)` : undefined,
+        opacity: Math.min(1, p * 1.6),
+      })}
+    >
+      {it.text ? (
+        <WallText lines={it.text} life={life} w={it.w} h={it.h} />
+      ) : (
+        <>
+          {media(it.src!, 1 - swap)}
+          {it.swap ? media(it.swap, swap) : null}
+          <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 60%, rgba(0,0,0,0.5) 100%)" }} />
+          {it.caption ? (
+            <div style={{ position: "absolute", left: 10, right: 10, bottom: 18, textAlign: "center", fontFamily: "PoppinsB", fontSize: it.w * 0.075, color: "#fff", lineHeight: 1.15 }}>
+              {it.caption.split(" ").map((word, j) => {
+                const q = easeOut((life - 0.4 - j * 0.12) / 0.15);
+                return <span key={j} style={{ display: "inline-block", marginRight: 6, opacity: q, transform: `translateY(${(1 - q) * 8}px)`, color: word.startsWith("*") ? "#FFD233" : "#fff" }}>{word.replace(/^\*/, "")}</span>;
+              })}
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** White card: lines type in big bold blue, a blue blob in the corner, little sparkles. */
+function WallText({ lines, life, w, h }: { lines: string[]; life: number; w: number; h: number }) {
+  const all = lines.join("\n");
+  const shown = Math.floor(clamp01((life - 0.3) / 1.1) * all.length);
+  // How many letters each line shows: the letters typed so far, line by line.
+  const typed = lines.map((line, j) => {
+    const before = lines.slice(0, j).reduce((n, l) => n + l.length + 1, 0);
+    return line.slice(0, Math.max(0, shown - before));
+  });
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "linear-gradient(170deg, #ffffff, #f1f5ff)" }}>
+      <div style={{ position: "absolute", left: -w * 0.18, bottom: -w * 0.18, width: w * 0.55, height: w * 0.55, borderRadius: 999, background: "linear-gradient(160deg, #3B82F6, #1D4ED8)", transform: `scale(${easeOut((life - 0.2) / 0.4)})` }} />
+      <svg style={{ position: "absolute", right: w * 0.14, bottom: h * 0.22, opacity: easeOut((life - 0.8) / 0.3) }} width={34} height={34} viewBox="0 0 24 24"><path d="M12 2c.6 5 3 7.4 10 10-7 2.6-9.4 5-10 10-.6-5-3-7.4-10-10 7-2.6 9.4-5 10-10z" fill="#93C5FD" /></svg>
+      <div style={{ position: "absolute", left: 0, right: 0, top: h * 0.3, textAlign: "center", fontFamily: "Heavy", color: "#1D4ED8", lineHeight: 1.05 }}>
+        {typed.map((part, j) => (
+          <div key={j} style={{ fontSize: j === 0 ? w * 0.12 : w * 0.16, minHeight: w * 0.17 }}>{part}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Block({ el }: { el: StudioEl }) {
+  switch (el.kind) {
+    case "label": return <Label el={el} />;
+    case "big": return <Big el={el} />;
+    case "sticker": return <Sticker el={el} />;
+    case "kinetic": return <Kinetic el={el} />;
+    case "loop": return <Loop el={el} />;
+    case "swoosh": return <Swoosh el={el} />;
+    case "scribble": return <Scribble el={el} />;
+    case "marks": return <Marks el={el} />;
+    case "card": return <Card el={el} />;
+    case "button": return <Button el={el} />;
+    case "people": return <People el={el} />;
+    case "pixels": return <Pixels el={el} />;
+    case "ring": return <Ring el={el} />;
+    case "alert": return <Alert el={el} />;
+    case "follow": return <Follow el={el} />;
+    case "pin": return <Pin el={el} />;
+    case "calendar": return <Calendar el={el} />;
+    case "glow": return <Glow el={el} />;
+    case "photos": return <Photos el={el} />;
+    case "collage": return <Collage el={el} />;
+    case "stack": return <Stack el={el} />;
+    case "retro": return <Retro el={el} />;
+    case "pointer": return <PointerMove el={el} />;
+    case "helix": return <Helix el={el} />;
+    case "pixelRing": return <PixelRing el={el} />;
+    case "pixelCorners": return <PixelCorners el={el} />;
+    case "disc": return <Disc el={el} />;
+    case "reels": return <Reels el={el} />;
+    case "wall": return <Wall el={el} />;
+  }
+}
+
+const isBehind = (el: StudioEl) => el.kind === "glow" || el.kind === "disc" || el.kind === "ring" || el.kind === "pixelRing" || ("behind" in el && el.behind === true);
+
+function Layer({ beats, behind }: { beats: StudioBeat[]; behind: boolean }) {
+  const t = useT();
+  return (
+    <AbsoluteFill>
+      {beats
+        .filter((b) => t >= b.start && t < b.end)
+        .flatMap((b, bi) =>
+          b.els
+            .filter((el) => isBehind(el) === behind && t >= el.at - 0.001 && (el.until === undefined || t < el.until))
+            .map((el, i) => <Block key={`${bi}-${i}-${b.start}`} el={el} />),
+        )}
+    </AbsoluteFill>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The reel
+// ---------------------------------------------------------------------------
+
+/** The words as said, two or three at a time (the word being said in the brand colour). */
+function Captions({ words, quiet, until }: { words: StudioReelProps["words"]; quiet: [number, number][]; until: number }) {
+  const t = useT();
+  if (t >= until || quiet.some(([a, b]) => t >= a && t < b)) return null;
+  const i = words.findIndex((w) => t >= w.start_s - 0.05 && t < w.end_s + 0.25);
+  if (i < 0) return null;
+  const from = i - (i % 3);
+  const group = words.slice(from, from + 3);
+  return (
+    <div style={centred(540, 1640, { display: "flex", gap: 14, background: "rgba(255,255,255,0.94)", padding: "12px 30px", borderRadius: 999, boxShadow: `0 14px 30px rgba(${C.rgb},0.18), 0 2px 0 #fff inset`, whiteSpace: "nowrap" })}>
+      {group.map((w, j) => (
+        <span key={j} style={{ fontFamily: "PoppinsB", fontSize: 54, color: from + j === i ? C.red : INK }}>{w.text}</span>
+      ))}
+    </div>
+  );
+}
+
+export function StudioReel(props: StudioReelProps) {
+  useFonts();
+  const t = useT();
+  const { fps } = useVideoConfig();
+  // One render = one set of props (every frame of a video has the same colour and clips), so the
+  // palette and the clip list are set here once for all the blocks instead of passed to each.
+  // eslint-disable-next-line react-hooks/globals
+  C = paletteFor(props.colour ?? STUDIO_ACCENT);
+  // eslint-disable-next-line react-hooks/globals
+  MEDIA = props.media;
+  // eslint-disable-next-line react-hooks/globals
+  ON_PHOTO = !props.person;
+  const cardAt = props.end_card?.start_s ?? props.duration_s + 1;
+
+  // Blur-zoom cut: heavy blur, a jump in size and a sideways smear for 0.15 s either side.
+  let blur = 0;
+  let cutScale = 1;
+  let cutX = 0;
+  for (const w of props.whips) {
+    const d = Math.abs(t - w);
+    if (d < 0.15) {
+      const k = Math.pow(1 - d / 0.15, 1.5);
+      blur = Math.max(blur, 34 * k);
+      cutScale = Math.max(cutScale, 1 + 0.16 * k);
+      cutX = (t < w ? -1 : 1) * 30 * k;
+    }
+  }
+  // White-wash cut: everything goes soft and pale, then comes back.
+  let wash = 0;
+  for (const w of props.washes) {
+    const d = Math.abs(t - w);
+    if (d < 0.2) {
+      const k = 1 - d / 0.2;
+      wash = Math.max(wash, k);
+      blur = Math.max(blur, 26 * k);
+    }
+  }
+  let zoom = 1;
+  for (const z of props.zooms) {
+    if (t >= z.start && t < z.end) {
+      const p = z.ease === "snap" ? easeOut((t - z.start) / 0.18) : clamp01((t - z.start) / (z.end - z.start));
+      zoom = z.from + (z.to - z.from) * p;
+    }
+  }
+  const shot = [...props.shots].reverse().find((s) => t >= s.start) ?? { scale: 1 };
+
+  return (
+    <AbsoluteFill style={{ background: "#e6e6ea", overflow: "hidden" }}>
+      <AbsoluteFill style={{ transform: `translateX(${cutX}px) scale(${zoom * cutScale})`, transformOrigin: "50% 40%", filter: blur > 0.5 ? `blur(${blur}px)` : undefined }}>
+        {props.person ? (
+          <>
+            {/* Light studio: brighter in the middle, soft grey at the edges. */}
+            <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 55% at 50% 35%, #fbfbfc 0%, #efeff2 50%, #dedee3 100%)" }} />
+            <Layer beats={props.beats} behind />
+            <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
+              <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
+            </AbsoluteFill>
+            {/* Soft floor: hides the hard bottom edge of the table under the speaker. */}
+            <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(230,230,234,0) 88%, #e6e6ea 97%)" }} />
+          </>
+        ) : props.face ? (
+          // No cut-out: the speaker's own video fills the frame (never made smaller: the edges would show).
+          <AbsoluteFill style={{ transform: `scale(${Math.max(1, shot.scale)})`, transformOrigin: "50% 40%" }}>
+            <OffthreadVideo src={staticFile(props.face.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          </AbsoluteFill>
+        ) : null}
+        {props.person ? null : <Layer beats={props.beats} behind />}
+        <Layer beats={props.beats} behind={false} />
+        <Captions words={props.words} quiet={props.quiet} until={cardAt} />
+      </AbsoluteFill>
+      {wash > 0 ? <AbsoluteFill style={{ background: "#f7f7f9", opacity: wash * 0.75 }} /> : null}
+      {props.end_card ? (
+        <Sequence from={Math.round(props.end_card.start_s * fps)}>
+          <EndCard
+            tpl={withColour(VIDEO_TEMPLATES.studio_pop, props.colour)}
+            face={props.face}
+            stillS={props.end_card.still_s}
+            {...(props.face_place ? { place: props.face_place } : {})}
+            name={props.name}
+            role={props.role}
+            handle=""
+          />
+        </Sequence>
+      ) : null}
+    </AbsoluteFill>
+  );
+}

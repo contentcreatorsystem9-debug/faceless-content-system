@@ -178,6 +178,7 @@ export const TEMPLATE_IDS = [
   "notebook",
   "split_story",
   "podcast_clip",
+  "studio_pop",
 ] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
@@ -328,7 +329,21 @@ export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
     heading: "Anton", caption: "big_center", icons: "neon", keyword: "tag", transition: "cut", frame: "waveform", seam: 5,
     splits: ["corner_circle", "slant", "diagonal"],
   },
+  // Studio Pop (owner, 16 Dec 2026): NOT drawn by TemplateReel. The speaker stands cut out on a light
+  // studio backdrop and animated blocks (spinning reel cards, a phone feed, wall cards, glossy words
+  // behind the head...) are placed per sentence by the studio director (lib/studio-director.ts) and
+  // lib/studio-layout.ts; remotion/studio/StudioReel.tsx draws it. The split shapes are never used.
+  studio_pop: {
+    id: "studio_pop", name: "Studio Pop", feel: "Studio jaisa: kata hua speaker, ghoomte cards, phone feed, bare chamakte lafz",
+    colours: { bg: "#E6E6EA", accent: "#F0213F", accent2: "#111114", text: "#111114" },
+    heading: "Poppins ExtraBold", caption: "clean", icons: "line", keyword: "tag", transition: "cut", frame: "none", seam: 0,
+    splits: ["slant", "corner_window", "diagonal"],
+  },
 };
+
+/** Templates drawn by their own composition instead of TemplateReel (no split scenes). */
+export const STUDIO_TEMPLATES: readonly TemplateId[] = ["studio_pop"];
+export const isStudioTemplate = (id: TemplateId): boolean => STUDIO_TEMPLATES.includes(id);
 
 export const ICON_NAMES = ["home", "users", "bed", "money", "pin", "calendar", "briefcase", "rocket"] as const;
 export type IconName = (typeof ICON_NAMES)[number];
@@ -480,4 +495,5 @@ export const TEMPLATE_ABOUT: Record<TemplateId, string> = {
   notebook: "Diary style: paper, marker lines, hand-drawn icons.",
   split_story: "A new shape every scene: three parts, V shape, slanted band.",
   podcast_clip: "Podcast style: sound waves, big words in the middle.",
+  studio_pop: "Studio style: the speaker cut out on a light studio, spinning cards, a phone feed, big glossy words.",
 };

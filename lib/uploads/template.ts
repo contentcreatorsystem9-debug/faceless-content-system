@@ -9,7 +9,8 @@ import { timeBeats } from "@/lib/scene-timing";
 import type { CardSearch } from "@/lib/stock-cards";
 import { kitNameForBrand } from "@/lib/style-kits";
 import { draftParts, type TemplatePlan } from "@/lib/template-edit";
-import { normaliseHex, type TemplateId } from "@/lib/templates";
+import { directStudio, studioInputsOf } from "@/lib/studio-director";
+import { isStudioTemplate, normaliseHex, type TemplateId } from "@/lib/templates";
 import type { UploadMeta } from "@/lib/uploads/meta";
 import { ctaOf, hookOf } from "@/lib/uploads/script";
 
@@ -60,8 +61,14 @@ export async function uploadTemplatePlan(
   for (const draft of draftParts({ beats, words, emphasis: [], backups })) {
     scenes.push({ ...draft, candidates: draft.search ? await offersFor(deps.search, draft.search, draft.backup) : [] });
   }
-  const picks = await autoPicks({ scenes }, { director: deps.director, loadPreview: deps.loadPreview });
-  return planFromChoices({ template, scenes }, choicesFrom({ scenes }, picks));
+  const studio = isStudioTemplate(template);
+  const extras: Record<string, string[]> = {};
+  const picks = await autoPicks({ scenes }, { director: deps.director, loadPreview: deps.loadPreview }, undefined, studio ? extras : undefined);
+  const plan = planFromChoices({ template, scenes }, choicesFrom({ scenes }, picks), extras);
+  if (!studio) return plan;
+  // Studio Pop: Claude chooses the block of each part (the rules check it; on any failure the rules choose).
+  const direction = await directStudio({ parts: studioInputsOf(plan.parts), durationS, ...(deps.director.studio ? { ask: deps.director.studio } : {}) });
+  return { ...plan, studio: direction };
 }
 
 /** The edit job of an upload on a template: the old-style job plus the plan. */

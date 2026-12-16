@@ -1,0 +1,370 @@
+import type { TimedWord } from "@/lib/broll";
+import { normalizeToken } from "@/lib/captions";
+import type { StudioChoice } from "@/lib/studio-director";
+import { FACE_REF, type FaceFit } from "@/lib/templates";
+import type { StudioBeat, StudioEl, StudioReelProps } from "@/remotion/studio/StudioReel";
+
+// Studio Pop layout (owner, 16 Dec 2026). Pure: the director's choice for each part (lib/studio-
+// director.ts) → the timed blocks StudioReel draws, in pixels. The recipes are the approved sample
+// (remotion/reference-sample/render.mjs, v6), anchored to the speaker's head: the measured face
+// (lib/face-find.ts) is scaled with the shot, so a big word sits just behind the head and the
+// cards stay beside it. Words appear when they are said. Without a cut-out the speaker fills the
+// frame: nothing is drawn behind the head, big words go above it, the shot never shrinks and the
+// blocks that need the studio (phone, wall) become side cards.
+
+export type StudioLayoutPart = {
+  n: number;
+  role: "hook" | "point" | "cta";
+  start_s: number;
+  end_s: number;
+  /** The words said in this part, with their times. */
+  words: TimedWord[];
+  choice: StudioChoice;
+  /** Media labels (stock clips / photos) for this part, best first. */
+  media: string[];
+};
+
+export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet">;
+
+const W = 1080;
+const H_FRAME = 1920;
+
+/** The speaker's size in each block (scaled from the bottom centre), as in the sample. */
+const SHOT: Record<StudioChoice["block"], number> = {
+  big_word: 0.92,
+  kinetic: 0.86,
+  reels: 0.8,
+  wall: 0.72,
+  phone: 0.6,
+  photos: 0.92,
+  number: 0.86,
+  cards: 0.85,
+  search_bar: 0.9,
+  follow: 0.85,
+};
+
+/** Where the top of the head is on the raw picture: the face centre minus 0.78 face heights (hair). */
+const HEAD_TOP = 0.78;
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** A tiny seeded random (same video → same marks). */
+function seeded(seed: string): () => number {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+/** When `text` is said among `words` (its first word), else `fallback`. */
+function saidAt(text: string | undefined, words: TimedWord[], fallback: number): number {
+  const want = (text ?? "").split(/\s+/).map(normalizeToken).filter(Boolean);
+  if (want.length === 0) return fallback;
+  const have = words.map((w) => normalizeToken(w.text));
+  for (let i = 0; i + want.length <= have.length; i++) if (want.every((w, j) => have[i + j] === w)) return words[i]!.start_s;
+  return fallback;
+}
+
+/** The big word's size so it fits the frame (Archivo Black is about 0.66 em a letter). */
+const fit = (text: string, max: number, width = 960, letter = 0.66) => Math.round(Math.min(max, width / Math.max(1, text.length * letter)));
+
+/** The line, cut at a word so a search bar can type it (about 26 letters). */
+function short(line: string, max = 26): string {
+  const words = line.replace(/\s+/g, " ").trim().split(" ");
+  let out = "";
+  for (const w of words) {
+    if ((out + " " + w).trim().length > max) break;
+    out = (out + " " + w).trim();
+  }
+  return (out || line.slice(0, max)).replace(/[,;:]+$/, "");
+}
+
+/** Up to `n` longer words of the line for the small captions on cards (never one already used). */
+function cardWords(words: TimedWord[], n: number, skip: string[]): string[] {
+  const seen = new Set(skip.map(normalizeToken));
+  const out: string[] = [];
+  for (const w of [...words].sort((a, b) => b.text.length - a.text.length)) {
+    const text = w.text.replace(/[^\p{L}\p{N}%$']+/gu, "");
+    const key = normalizeToken(text);
+    if (text.length < 3 || text.length > 12 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+/** Scattered + × ○ □ marks at the edges (3 to 5, seeded). */
+function marks(at: number, rand: () => number): StudioEl {
+  const spots: [number, number][] = [
+    [110, 330], [970, 300], [80, 700], [1000, 650], [100, 1000], [990, 1050], [540, 180], [960, 1250], [90, 1300],
+  ];
+  const chars = ["+", "×", "○", "□"] as const;
+  const count = 3 + Math.floor(rand() * 3);
+  const picked = [...spots].sort(() => rand() - 0.5).slice(0, count);
+  return { kind: "marks", at, items: picked.map(([x, y], i) => ({ x, y, ch: chars[(i + Math.floor(rand() * 4)) % 4]!, red: rand() > 0.5 })) };
+}
+
+/** The words said between two times, for the fly-in line (at most 5). */
+function flyWords(words: TimedWord[], from: number, to: number, max = 5): { text: string; at: number }[] {
+  return words
+    .filter((w) => w.start_s >= from - 0.05 && w.start_s < to)
+    .slice(0, max)
+    .map((w) => ({ text: w.text.replace(/[.,!?;:]+$/, ""), at: round(w.start_s) }));
+}
+
+/** The timed blocks, cuts, shot sizes and pushes for the whole video. */
+export function layoutStudio(input: {
+  parts: StudioLayoutPart[];
+  face: FaceFit | null;
+  cutout: boolean;
+  /** What the follow bar types ("follow @handle", or the ask). */
+  followText: string;
+  /** When "follow" is said (the bar is clicked just after). */
+  followAt?: number;
+  seed: string;
+}): StudioLayout {
+  const face = input.face ?? FACE_REF;
+  const rand = seeded(input.seed);
+  const beats: StudioBeat[] = [];
+  const whips: number[] = [];
+  const washes: number[] = [];
+  const shots: StudioLayout["shots"] = [];
+  const zooms: StudioLayout["zooms"] = [];
+  const quiet: [number, number][] = [];
+
+  input.parts.forEach((part, index) => {
+    const s = round(part.start_s);
+    const e = round(Math.max(part.end_s, part.start_s + 0.4));
+    const dur = e - s;
+    const c = part.choice;
+    // The studio blocks need the cut-out speaker; without one they become side cards.
+    const block = !input.cutout && (c.block === "phone" || c.block === "wall") ? (part.media.length >= 2 ? "reels" : "photos") : c.block;
+    const scale = input.cutout ? SHOT[block] : 1;
+    // The head at this shot size.
+    const H = round(H_FRAME - (H_FRAME - (face.y - HEAD_TOP * face.size)) * scale);
+    const X = round(clamp(540 + (face.x - 540) * scale, 420, 660));
+    /** A time inside the part (never later than just before it ends). */
+    const at = (offset: number) => round(clamp(s + offset, s, e - 0.25));
+    const behind = input.cutout;
+    const big = c.big ?? "";
+    const bigAt = round(clamp(saidAt(big, part.words, s + Math.min(0.6, dur * 0.3)), s, e - 0.25));
+    const labelAt = round(clamp(saidAt(c.label, part.words, s + 0.1), s, e - 0.25));
+    const stickerAt = round(clamp(saidAt(c.sticker, part.words, bigAt + 0.4), s, e - 0.25));
+    /** A big word: behind the head with a cut-out, above it without one. */
+    const bigY = (y: number, size: number) => (behind ? round(y) : round(Math.max(230, H - size * 0.62)));
+    const els: StudioEl[] = [];
+    const card = c.card !== "none" ? c.card : undefined;
+
+    if (index > 0) (block === "wall" || block === "photos" ? washes : whips).push(s);
+    shots.push({ start: s, scale });
+
+    switch (block) {
+      case "big_word": {
+        const size = fit(big.toUpperCase(), 230);
+        els.push({ kind: "pixels", at: s, x: X, y: H + 170, spread: 360, count: 16, seed: `p${part.n}` });
+        if (behind) els.push({ kind: "glow", at: at(0.1), x: X, y: H + 170, r: 560 });
+        if (c.label) els.push({ kind: "label", at: labelAt, style: "thin", text: c.label, x: 150, y: bigY(H - 160, size) - (behind ? 0 : size * 0.75), size: 64 });
+        if (big) {
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 12, size), size, tone: "gloss", behind });
+          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.5, e - 0.25)), x: X, y: bigY(H + 2, size), w: 990, h: 330, ghost: true });
+        }
+        if (c.sticker) els.push({ kind: "sticker", at: stickerAt, text: c.sticker, x: 230, y: H + 210, rotate: -9, style: "white" });
+        if (card) els.push({ kind: "card", at: at(bigAt - s + 0.25), card, x: 885, y: H + 250, w: 230, tilt: 6, tick: at(bigAt - s + 0.35) });
+        els.push({ kind: "button", at: at(bigAt - s + 0.8), icon: "heart", x: 940, y: H + 490 });
+        els.push(marks(at(0.3), rand));
+        if (index === 0) zooms.push({ start: s, end: e, from: 1, to: 1.04 });
+        else zooms.push({ start: bigAt, end: e, from: 1, to: 1.06, ease: "snap" });
+        break;
+      }
+      case "kinetic": {
+        const size = fit(big.toUpperCase(), 150, 900, 0.78);
+        els.push({ kind: "kinetic", at: s, until: big ? bigAt : e, y: H - 120, size: 50, words: flyWords(part.words, s, big ? bigAt : e) });
+        if (big) {
+          els.push({ kind: "retro", at: bigAt, text: big.toUpperCase(), x: X - 20, y: bigY(H + 20, size), size, mouseAt: round(Math.min(bigAt + 0.2, e - 0.25)) });
+          els.push({ kind: "pixels", at: bigAt, x: X, y: H + 120, spread: 420, count: 10, seed: `k${part.n}` });
+        }
+        els.push({ kind: "pointer", at: at(0.1), dur: 0.6, path: [[300, H - 260], [420, H - 150]], clicks: [] });
+        break;
+      }
+      case "reels": {
+        const size = fit(big.toUpperCase(), 250);
+        if (behind) els.push({ kind: "disc", at: at(0.02), x: X, y: H + 60, r: 380 });
+        const flyUntil = big ? bigAt : at(dur * 0.4);
+        els.push({ kind: "kinetic", at: s, until: flyUntil, y: H - 200, size: 52, words: flyWords(part.words, s, flyUntil, 3) });
+        if (big) {
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H - 20, size), size, tone: "ink", behind });
+          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.25, e - 0.25)), x: X, y: bigY(H - 25, size), w: 740, h: 290, ghost: true, tilt: 3 });
+        }
+        const slots = [
+          { x: 185, y: H + 200, tilt: -7, dir: 1 as const, off: 0.2 },
+          { x: 895, y: H + 180, tilt: 7, dir: -1 as const, off: 0.4 },
+          { x: 170, y: H + 610, tilt: 6, dir: -1 as const, off: Math.min(1.6, dur * 0.45) },
+          { x: 910, y: H + 590, tilt: -6, dir: 1 as const, off: Math.min(1.8, dur * 0.5) },
+        ];
+        const count = Math.min(4, Math.max(2, part.media.length >= 3 ? 4 : 2));
+        const captions = [big ? `*${big}` : undefined, ...cardWords(part.words, 3, [big])];
+        els.push({
+          kind: "reels",
+          at: at(0.2),
+          w: 250,
+          h: 390,
+          items: slots.slice(0, count).map((slot, i) => ({
+            src: part.media[i % part.media.length]!,
+            x: slot.x,
+            y: round(Math.min(slot.y, 1400)),
+            tilt: slot.tilt,
+            at: at(slot.off),
+            dir: slot.dir,
+            ...(captions[i] ? { caption: captions[i] } : {}),
+          })),
+        });
+        if (c.sticker) els.push({ kind: "sticker", at: stickerAt, text: c.sticker, x: 840, y: H - 170, rotate: 10, style: "grey", size: 70 });
+        const barAt = at(Math.max(dur - 1.1, dur * 0.55));
+        els.push({ kind: "alert", at: barAt, typeEnd: round(Math.max(barAt + 0.3, e - 0.15)), text: short(part.words.map((w) => w.text).join(" ")), x: 540, y: 1720, w: 900 });
+        els.push({ kind: "pointer", at: at(barAt - s + 0.3), dur: 0.8, path: [[700, 1900], [880, 1740]], clicks: [round(Math.max(barAt + 0.4, e - 0.15))] });
+        quiet.push([barAt, e]);
+        els.push(marks(at(0.02), rand));
+        break;
+      }
+      case "wall": {
+        const dy = clamp(H - 877, -160, 160);
+        const media = part.media.slice(0, 3);
+        const textLines = (c.label ?? big).toUpperCase().split(" ");
+        const half = Math.ceil(textLines.length / 2);
+        const text = [textLines.slice(0, half).join(" "), textLines.slice(half).join(" ")].filter(Boolean);
+        const captions = [big ? `*${big}` : undefined, ...cardWords(part.words, 3, [big, c.label ?? ""])];
+        const slots = [
+          { x: 255, y: 330 + dy, w: 250, h: 330, off: 0.08 },
+          { x: 830, y: 300 + dy, w: 240, h: 310, off: 0.33 },
+          { x: 240, y: 690 + dy, w: 250, h: 300, off: 0.68 },
+          { x: 850, y: 660 + dy, w: 250, h: 300, off: 0.98 },
+        ];
+        // Media cards first, the typing text card in the third place (or last when there are fewer clips).
+        const order: ({ src: string; caption?: string } | { text: string[] })[] = [];
+        media.forEach((src, i) => order.push({ src, ...(captions[i] ? { caption: captions[i] } : {}) }));
+        order.splice(Math.min(2, order.length), 0, { text });
+        const swapTo = part.media[3];
+        els.push({
+          kind: "wall",
+          at: at(0.08),
+          items: order.slice(0, 4).map((item, i) => ({
+            ...slots[i]!,
+            at: at(slots[i]!.off),
+            ...item,
+            ...(i === 1 && swapTo && "src" in item ? { swap: swapTo, swapAt: at(dur * 0.55) } : {}),
+          })),
+        });
+        if (big) els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 23, fit(big, 170)), size: fit(big.toUpperCase(), 170), tone: "gloss", behind });
+        els.push({ kind: "helix", at: at(dur * 0.35), out: at(dur * 0.7), x: X + 20, top: H + 143, bottom: 1600, amp: 100 });
+        const tail = at(dur * 0.55);
+        els.push({ kind: "kinetic", at: tail, until: at(dur * 0.8), y: 1760, words: flyWords(part.words, tail, at(dur * 0.8), 4) });
+        const barAt = at(dur * 0.8);
+        els.push({ kind: "alert", at: barAt, typeEnd: round(Math.max(barAt + 0.3, e - 0.15)), text: short(part.words.map((w) => w.text).join(" ")), x: 540, y: 1760, w: 820 });
+        quiet.push([tail, e]);
+        els.push(marks(at(0.08), rand));
+        break;
+      }
+      case "phone": {
+        const size = fit((big || "").toUpperCase(), 150, 900);
+        const [a, ...rest] = part.media;
+        els.push({
+          kind: "collage",
+          at: at(0.05),
+          x: 540,
+          y: 470,
+          a: { src: a!, tag: (big || c.label || "").toUpperCase().slice(0, 16) },
+          b: { src: rest[0] ?? a!, tag: (c.label ?? "").toUpperCase().slice(0, 16), ...(rest.length >= 2 ? { feed: rest } : {}) },
+          nextAt: at(Math.min(1.2, dur * 0.5)),
+        });
+        if (big) els.push({ kind: "stack", at: at(0.12), top: c.label && c.label !== big ? c.label : "", main: big, under: "", x: 540, y: round(H - 146), size });
+        els.push({ kind: "pointer", at: at(0.8), dur: 0.75, path: [[1060, 900], [880, 650]], clicks: [at(1.4)] });
+        break;
+      }
+      case "photos": {
+        const size = fit(big.toUpperCase(), 200);
+        if (c.label) els.push({ kind: "label", at: labelAt, style: "cursor", text: c.label, x: 140, y: round(behind ? H - 168 : Math.max(160, H - size * 1.4)) });
+        if (big) {
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 22, size), size, tone: "gloss", behind });
+          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.4, e - 0.25)), x: X, y: bigY(H + 17, size), w: 1010, h: 290, ghost: true });
+        }
+        const items: Extract<StudioEl, { kind: "photos" }>["items"] = [
+          { src: part.media[0]!, x: 170, y: round(H + 402), w: 280, h: 390, tilt: -7, at: at(0.8), from: "left" },
+        ];
+        if (part.media[1]) items.push({ src: part.media[1], x: 905, y: round(H + 372), w: 290, h: 390, tilt: 7, at: at(Math.min(1.5, dur * 0.5)), from: "right" });
+        els.push({ kind: "photos", at: at(0.8), items });
+        if (card) {
+          els.push({ kind: "card", at: at(1.9), card, x: 900, y: round(Math.min(H + 742, 1450)), w: 170, tilt: 6, tick: at(2.6) });
+          els.push({ kind: "pointer", at: at(1.95), dur: 0.75, path: [[1060, 1650], [920, round(Math.min(H + 762, 1470))]], clicks: [at(2.6)] });
+        }
+        els.push({ kind: "button", at: at(1.9), icon: "play", x: 150, y: round(Math.min(H + 672, 1450)) });
+        els.push(marks(at(0.1), rand));
+        break;
+      }
+      case "number": {
+        const size = fit(big, 280, 900, 0.62);
+        if (c.label && c.label !== big) els.push({ kind: "label", at: labelAt, style: "thin", text: c.label, x: 200, y: round(behind ? H - 150 : Math.max(160, H - size * 1.3)), size: 76 });
+        if (behind) els.push({ kind: "pixelRing", at: at(0.03), x: X, y: H + 40, r: 400, band: 70 });
+        if (big) els.push({ kind: "big", at: bigAt, text: big, y: bigY(H + 40, size), size, tone: "deep", italic: true, behind });
+        els.push({ kind: "swoosh", at: at(bigAt - s + 0.2), x: X + 100, y: round(behind ? H + 190 : bigY(0, size) + size * 0.55), w: 420 });
+        els.push({ kind: "pixels", at: bigAt, x: X, y: H, spread: 380, count: 12, seed: `n${part.n}` });
+        zooms.push({ start: bigAt, end: e, from: 1, to: 1.06, ease: "snap" });
+        break;
+      }
+      case "cards": {
+        const size = fit(big.toUpperCase(), 220);
+        if (behind) els.push({ kind: "glow", at: at(0.05), x: X, y: H + 150, r: 520 });
+        if (c.label) els.push({ kind: "label", at: labelAt, style: "cursor", text: c.label, x: 140, y: round(behind ? H - 170 : Math.max(160, H - size * 1.4)) });
+        if (big) els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 40, size), size, tone: "ink", behind });
+        els.push({ kind: "card", at: at(0.4), card: card ?? "chart", x: 190, y: round(Math.min(H + 330, 1400)), w: 230, tilt: -6, tick: at(0.9) });
+        els.push({ kind: "card", at: at(0.75), card: card === "doc" ? "menu" : "doc", x: 890, y: round(Math.min(H + 300, 1380)), w: 230, tilt: 6, tick: at(1.4) });
+        els.push({ kind: "button", at: at(1.2), icon: "heart", x: 930, y: round(Math.min(H + 640, 1500)) });
+        els.push(marks(at(0.2), rand));
+        break;
+      }
+      case "search_bar": {
+        const size = fit(big.toUpperCase(), 190);
+        if (big) {
+          const y = round(Math.max(300, H - 170));
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y, size, tone: "ink" });
+          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.3, e - 0.25)), x: 540, y, w: 960, h: 290, ghost: true, tilt: -3 });
+        }
+        const barAt = at(0.3);
+        els.push({ kind: "alert", at: barAt, typeEnd: round(Math.max(barAt + 0.4, e - 0.3)), text: short(part.words.map((w) => w.text).join(" ")), x: 540, y: 1720, w: 900 });
+        els.push({ kind: "pointer", at: at(dur - 0.9), dur: 0.7, path: [[700, 1900], [880, 1740]], clicks: [at(dur - 0.2)] });
+        quiet.push([barAt, e]);
+        els.push(marks(at(0.2), rand));
+        break;
+      }
+      case "follow": {
+        const size = fit(big.toUpperCase(), 190);
+        const y = round(Math.max(320, H - 260));
+        if (big) {
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y, size, tone: "ink" });
+          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.3, e - 0.25)), x: 540, y, w: 960, h: 290, ghost: true, tilt: -3 });
+        }
+        if (c.sticker) els.push({ kind: "sticker", at: stickerAt, text: c.sticker, x: 820, y: y + 190, rotate: 7, style: "white", size: 54 });
+        const click = round(clamp((input.followAt ?? s + dur * 0.5) + 0.5, s + 0.6, e - 0.1));
+        els.push({ kind: "follow", at: at(0.1), text: input.followText, clickAt: click, y: 1650 });
+        els.push({ kind: "pixelCorners", at: round(Math.min(click + 0.35, e - 0.1)), dur: 0.6 });
+        els.push(marks(at(0.1), rand));
+        quiet.push([s, e]);
+        break;
+      }
+    }
+    beats.push({ start: s, end: e, els });
+  });
+
+  return { beats, whips, washes, shots, zooms, quiet };
+}
+
+/** Part words: the caption words whose start falls inside [start, end). */
+export function wordsIn(words: TimedWord[], start: number, end: number): TimedWord[] {
+  return words.filter((w) => w.start_s >= start - 0.05 && w.start_s < end);
+}
+
+export { W as STUDIO_W };

@@ -35,6 +35,7 @@ const LOOKS: Record<TemplateId, Look> = {
   notebook: { light: true, ring: "marker", pill: "marker", font: "Poppins ExtraBold", upper: false, nameColour: "#1D1D1D" },
   split_story: { light: false, ring: "double", pill: "bubble", font: "Poppins ExtraBold", upper: false },
   podcast_clip: { light: false, ring: "glow", pill: "solid", font: "Anton", upper: true },
+  studio_pop: { light: true, ring: "thin", pill: "solid", font: "Poppins ExtraBold", upper: false, nameColour: "#111114" },
 };
 
 /** The circle: centre and radius (px on the 1080x1920 frame). */

@@ -1,6 +1,6 @@
 import { logger, schemaTask, tasks } from "@trigger.dev/sdk";
 import { z } from "zod";
-import { autoPicks, prepareBrollReview, startTemplateEdit } from "../lib/broll-review";
+import { autoPicks, choicesFrom, planFromChoices, prepareBrollReview, startTemplateEdit } from "../lib/broll-review";
 import { createBrollReviewStore } from "../lib/broll-review-store";
 import { percentForGain } from "../lib/music-levels";
 import { editManifestSchema } from "../lib/qa/edit-manifest";
@@ -9,6 +9,8 @@ import { gateCrashed } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
 import { createDirector } from "../lib/scene-director";
 import { getCardSearch, loadCardPreview } from "../lib/stock-cards";
+import { directStudio, studioInputsOf } from "../lib/studio-director";
+import { isStudioTemplate } from "../lib/templates";
 import type { editVideoTask } from "./edit-video";
 
 // Template B-roll (lib/broll-review.ts), for a client with a template, after Gate 3 passed:
@@ -55,15 +57,28 @@ export const brollSearchTask = schemaTask({
 
     const review = await reviews.get(videoId);
     if (!review) throw new Error("the B-roll list was not saved");
-    const picks = await autoPicks(review, { director, loadPreview: loadCardPreview }, avoid);
+    // Studio Pop also keeps the other pictures that fitted (reel cards, wall cards, a phone feed).
+    const studio = isStudioTemplate(review.template);
+    const extras: Record<string, string[]> = {};
+    const picks = await autoPicks(review, { director, loadPreview: loadCardPreview }, avoid, studio ? extras : undefined);
     const chosen = Object.values(picks).filter(Boolean).length;
     logger.log("B-roll picked", { videoId, parts: Object.keys(picks).length, chosen });
+    // ...and Claude chooses the block of each part (the rules check it; on any failure the rules choose).
+    const direction = studio
+      ? await directStudio({
+          parts: studioInputsOf(planFromChoices(review, choicesFrom(review, picks), extras).parts),
+          durationS: Math.max(...review.scenes.map((s) => s.end_s)),
+          ...(director.studio ? { ask: director.studio } : {}),
+        })
+      : undefined;
+    if (direction) logger.log("Studio blocks", { videoId, by: direction.by, blocks: direction.parts.map((p) => p.block).join(",") });
 
     await startTemplateEdit(
       {
         videoId,
         picks,
         admin: "auto",
+        ...(direction ? { extras, studio: direction } : {}),
         ...(music ? { music: music.bed_id.slice("storage:".length), volume: percentForGain(music.gain_db) } : {}),
       },
       {

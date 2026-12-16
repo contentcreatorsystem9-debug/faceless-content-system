@@ -1,6 +1,25 @@
 import { additionalFiles, additionalPackages, ffmpeg } from "@trigger.dev/build/extensions/core";
 import { puppeteer } from "@trigger.dev/build/extensions/puppeteer";
 import { defineConfig } from "@trigger.dev/sdk";
+import type { BuildExtension } from "@trigger.dev/build";
+
+/**
+ * onnxruntime-node's install script downloads its large CUDA (GPU) files on Linux x64. The worker
+ * has no GPU and the CPU files are already in the package, so the download is switched off
+ * (ONNXRUNTIME_NODE_INSTALL=skip, read by node_modules/onnxruntime-node/script/install.js). Check on
+ * the first deploy that the image log shows no CUDA download.
+ */
+const onnxruntimeWithoutCuda: BuildExtension = {
+  name: "onnxruntimeWithoutCuda",
+  onBuildComplete(context) {
+    if (context.target === "dev") return;
+    context.addLayer({
+      id: "onnxruntime-without-cuda",
+      image: { instructions: ["ENV ONNXRUNTIME_NODE_INSTALL=skip"] },
+      build: { env: { ONNXRUNTIME_NODE_INSTALL: "skip" } },
+    });
+  },
+};
 
 // Background jobs (renders, edits, QA, schedules) run on Trigger.dev.
 // Replace the project ref below with yours: Trigger.dev dashboard > your
@@ -67,11 +86,15 @@ export default defineConfig({
           "@vladmandic/face-api@1.7.15",
           "@tensorflow/tfjs@4.22.0",
           "@tensorflow/tfjs-backend-wasm@4.22.0",
+          // Studio Pop speaker cut-out (lib/cutout.ts, 16 Dec 2026): MODNet on the CPU. Native
+          // binaries, so installed and kept external; its model is assets/models/modnet.
+          "onnxruntime-node@1.31.1",
         ],
       }),
+      onnxruntimeWithoutCuda,
       puppeteer(),
     ],
-    external: ["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom", "@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm"],
+    external: ["remotion", "@remotion/bundler", "@remotion/renderer", "react", "react-dom", "@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm", "onnxruntime-node"],
     // Our lib/ files start with `import "server-only"`, which throws unless the
     // "react-server" condition is on (server-only/package.json maps it to an
     // empty file). BuildConfig.conditions: "Add custom conditions to the esbuild

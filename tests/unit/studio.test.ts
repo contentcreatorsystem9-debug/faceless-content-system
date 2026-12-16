@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import { studioDirectorInput, studioDirectorOutput } from "@/lib/ai-schemas";
+import { mockStudioDirector } from "@/lib/claude-mocks";
+import { applyStudioRules, directStudio, numberIn, saidIn, studioDirectorInputFor, type StudioPartInput } from "@/lib/studio-director";
+import { layoutStudio, type StudioLayoutPart } from "@/lib/studio-layout";
+import { FACE_REF } from "@/lib/templates";
+
+const PARTS: StudioPartInput[] = [
+  { n: 1, role: "hook", line: "Ye kahani hai Airbnb ki", clips: 0, keyword: "Airbnb" },
+  { n: 2, role: "point", line: "Do doston ke paas rent nahi tha", clips: 3 },
+  { n: 3, role: "point", line: "Saal 2007 mein San Francisco", clips: 2 },
+  { n: 4, role: "point", line: "Unhon ne air mattress bichaye", clips: 1 },
+  { n: 5, role: "point", line: "Aur pehle guest aa gaye", clips: 0 },
+  { n: 6, role: "cta", line: "Follow kar lo aur seekho", clips: 0 },
+];
+
+const words = (line: string, start: number, step = 0.4) =>
+  line.split(" ").map((text, i) => ({ text, start_s: start + i * step, end_s: start + i * step + 0.35 }));
+
+describe("studio director rules", () => {
+  it("knows which words are said and finds the number", () => {
+    expect(saidIn("rent nahi", "Do doston ke paas rent nahi tha")).toBe(true);
+    expect(saidIn("rent paise", "Do doston ke paas rent nahi tha")).toBe(false);
+    expect(numberIn("Saal 2007 mein")).toBe("2007");
+    expect(numberIn("koi number nahi")).toBeUndefined();
+  });
+
+  it("opens on a big word, ends on the follow bar, gives numbers their screen and media blocks their clips", () => {
+    const d = applyStudioRules(PARTS, null);
+    expect(d.by).toBe("rules");
+    expect(d.parts.map((p) => p.block)).toEqual(["big_word", "reels", "number", "photos", "cards", "follow"]);
+    expect(d.parts[2]!.big).toBe("2007");
+    for (let i = 1; i < d.parts.length; i++) expect(d.parts[i]!.block).not.toBe(d.parts[i - 1]!.block);
+  });
+
+  it("keeps Claude's block when allowed and replaces it when not", () => {
+    const d = applyStudioRules(PARTS, [
+      { n: 1, block: "reels", big: "Airbnb" }, // the hook may not show reels
+      { n: 2, block: "wall", big: "rent", label: "do doston", sticker: "nahi" },
+      { n: 3, block: "wall", big: "San Francisco" }, // twice in a row: changed
+      { n: 4, block: "reels", big: "mattress" }, // one clip only: no reels
+      { n: 5, block: "number", big: "guest" }, // no number said
+      { n: 6, block: "follow", big: "Follow", sticker: "kar lo" },
+    ]);
+    expect(d.by).toBe("ai");
+    expect(d.parts[0]!.block).toBe("big_word");
+    expect(d.parts[1]).toMatchObject({ block: "wall", big: "rent", label: "do doston", sticker: "nahi" });
+    expect(d.parts[2]!.block).not.toBe("wall");
+    expect(d.parts[3]!.block).toBe("photos");
+    expect(d.parts[4]!.block).not.toBe("number");
+    expect(d.parts[5]).toMatchObject({ block: "follow", big: "Follow", sticker: "kar lo" });
+  });
+
+  it("never shows words that are not said in the part", () => {
+    const d = applyStudioRules(PARTS, [
+      { n: 1, block: "big_word", big: "Uber", label: "a famous startup", sticker: "wow" },
+      { n: 2, block: "reels", big: "rent nahi tha bilkul" }, // too long and not said
+    ]);
+    expect(d.parts[0]!.big).toBe("Airbnb"); // the planner's keyword instead
+    expect(d.parts[0]!.label).toBe("Ye kahani hai"); // the first words instead
+    expect(d.parts[0]!.sticker).toBeUndefined();
+    for (const [i, p] of d.parts.entries()) {
+      for (const text of [p.big, p.label, p.sticker]) if (text) expect(saidIn(text, PARTS[i]!.line)).toBe(true);
+    }
+  });
+
+  it("falls back to the rules when Claude fails, and the mock answer passes the schema", async () => {
+    const failing = async () => {
+      throw new Error("no key");
+    };
+    expect((await directStudio({ parts: PARTS, durationS: 20, ask: failing })).by).toBe("rules");
+    expect((await directStudio({ parts: PARTS, durationS: 20 })).by).toBe("rules");
+    const asked = await directStudio({ parts: PARTS, durationS: 20, ask: async (input) => mockStudioDirector(input).parts });
+    expect(asked.by).toBe("ai");
+    const input = studioDirectorInput.parse(studioDirectorInputFor(PARTS, 20));
+    expect(input.parts[5]!.says_follow).toBe(true);
+    expect(input.parts[2]!.has_number).toBe(true);
+    const answer = studioDirectorOutput.parse(mockStudioDirector(input));
+    expect(applyStudioRules(PARTS, answer.parts).parts.map((p) => p.block)[0]).toBe("big_word");
+  });
+});
+
+function layoutParts(): StudioLayoutPart[] {
+  const d = applyStudioRules(PARTS, [
+    { n: 1, block: "big_word", big: "Airbnb", label: "Ye kahani hai" },
+    { n: 2, block: "reels", big: "rent" },
+    { n: 3, block: "phone", big: "2007" },
+    { n: 4, block: "photos", big: "mattress", label: "Unhon ne air" },
+    { n: 5, block: "search_bar", big: "guest" },
+    { n: 6, block: "follow", big: "Follow", sticker: "kar lo" },
+  ]);
+  let t = 0;
+  return PARTS.map((p, i) => {
+    const w = words(p.line, t);
+    const part: StudioLayoutPart = {
+      n: p.n,
+      role: p.role,
+      start_s: t,
+      end_s: t + w.length * 0.4 + 0.2,
+      words: w,
+      choice: d.parts[i]!,
+      media: Array.from({ length: p.clips }, (_, k) => `part-${p.n}-${k}`),
+    };
+    t = part.end_s;
+    return part;
+  });
+}
+
+describe("studio layout", () => {
+  it("puts the big words behind the head with a cut-out, timed when they are said", () => {
+    const parts = layoutParts();
+    const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow @test", followAt: parts[5]!.words[0]!.start_s, seed: "v1" });
+    expect(out.beats).toHaveLength(parts.length);
+    expect(out.whips.length + out.washes.length).toBe(parts.length - 1);
+    const hookBig = out.beats[0]!.els.find((e) => e.kind === "big");
+    expect(hookBig).toMatchObject({ text: "AIRBNB", behind: true });
+    // "Airbnb" is the 4th word of the hook.
+    expect(hookBig!.at).toBeCloseTo(parts[0]!.words[3]!.start_s, 3);
+    // Every block starts inside its part.
+    out.beats.forEach((beat, i) => {
+      for (const el of beat.els) {
+        expect(el.at).toBeGreaterThanOrEqual(parts[i]!.start_s - 0.001);
+        expect(el.at).toBeLessThan(parts[i]!.end_s);
+      }
+    });
+    // The speaker is smaller for the phone, and the bars hide the captions.
+    expect(out.shots[2]!.scale).toBeLessThan(out.shots[0]!.scale);
+    expect(out.quiet.length).toBeGreaterThanOrEqual(3);
+    const follow = out.beats[5]!.els.find((e) => e.kind === "follow");
+    expect(follow).toMatchObject({ text: "follow @test" });
+  });
+
+  it("without a cut-out draws nothing behind the head, keeps the speaker full size and turns the phone into side cards", () => {
+    const out = layoutStudio({ parts: layoutParts(), face: null, cutout: false, followText: "follow", seed: "v1" });
+    for (const beat of out.beats) {
+      for (const el of beat.els) {
+        expect(["glow", "disc", "ring", "pixelRing"]).not.toContain(el.kind);
+        if ("behind" in el) expect(el.behind).toBeFalsy();
+      }
+    }
+    expect(out.shots.every((s) => s.scale === 1)).toBe(true);
+    expect(out.beats[2]!.els.some((e) => e.kind === "collage")).toBe(false);
+    expect(out.beats[2]!.els.some((e) => e.kind === "reels")).toBe(true);
+  });
+
+  it("shows only the part's own clips and script words on its cards", () => {
+    const parts = layoutParts();
+    const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const reels = out.beats[1]!.els.find((e) => e.kind === "reels");
+    if (reels?.kind !== "reels") throw new Error("no reels");
+    expect(reels.items).toHaveLength(4);
+    for (const item of reels.items) {
+      expect(item.src.startsWith("part-2-")).toBe(true);
+      if (item.caption) expect(saidIn(item.caption.replace("*", ""), PARTS[1]!.line)).toBe(true);
+    }
+  });
+});

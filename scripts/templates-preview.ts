@@ -6,7 +6,7 @@ import { test } from "vitest";
 import { bundleRemotion } from "@/lib/remotion-bundle";
 import { EDIT } from "@/lib/qa/config";
 import { buildSfxArgs, type SfxCue } from "@/lib/sfx";
-import { planTemplateScenes, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId, type TemplatePart } from "@/lib/templates";
+import { isStudioTemplate, planTemplateScenes, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId, type TemplatePart } from "@/lib/templates";
 import type { TemplateReelProps, TemplateWord } from "@/remotion/templates/TemplateReel";
 
 // `npm run templates:preview` (by hand, on the laptop; spends nothing): the 9 templates as 15 s
@@ -85,7 +85,8 @@ test("9 template previews", async () => {
   }
 
   const wanted = (process.env.TEMPLATES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const ids = TEMPLATE_IDS.filter((id) => wanted.length === 0 || wanted.includes(id));
+  // Studio Pop has its own preview (npm run studio:preview).
+  const ids = TEMPLATE_IDS.filter((id) => !isStudioTemplate(id) && (wanted.length === 0 || wanted.includes(id)));
   const scale = Number(process.env.TEMPLATE_SCALE ?? "1");
 
   const { renderMedia, selectComposition } = await import("@remotion/renderer");

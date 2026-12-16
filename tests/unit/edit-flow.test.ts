@@ -145,7 +145,9 @@ describe("captionFontsDir (the ffmpeg fontsdir)", () => {
     const files = entries.filter((e) => e.isFile()).map((e) => e.name);
     expect(files.filter((name) => !name.endsWith(".ttf"))).toEqual([]);
     const licences = await readdir(path.join(captionFontsDir(), "licenses"), { recursive: true });
-    expect(licences.map(String).map((name) => name.replaceAll("\\", "/")).sort()).toEqual(["README.md", "anton", "anton/OFL.txt", "poppins", "poppins/OFL.txt"]);
+    expect(licences.map(String).map((name) => name.replaceAll("\\", "/")).sort()).toEqual([
+      "README.md", "anton", "anton/OFL.txt", "archivoblack", "archivoblack/OFL.txt", "barlow", "barlow/OFL.txt", "bungee", "bungee/OFL.txt", "poppins", "poppins/OFL.txt",
+    ]);
   });
 });
 

@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { TimedWord } from "@/lib/broll";
 import { normalizeToken } from "@/lib/captions";
 import type { Beat } from "@/lib/style-kits";
+import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
+import { studioDirectionSchema } from "@/lib/studio-director";
 import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
@@ -62,7 +64,18 @@ export const faceAdjustSchema = z.object({
 
 export const templatePlanSchema = z.object({
   template: z.enum(TEMPLATE_IDS),
-  parts: z.array(templatePartSchema.extend({ media: stockCardSchema.nullable() })).min(1).max(40),
+  parts: z
+    .array(
+      templatePartSchema.extend({
+        media: stockCardSchema.nullable(),
+        /** Studio Pop: the other pictures that also fitted this part (reel cards, wall cards, a phone feed). */
+        more_media: z.array(stockCardSchema).max(STUDIO_MAX_MEDIA - 1).optional(),
+      }),
+    )
+    .min(1)
+    .max(40),
+  /** Studio Pop: the block and words of each part (lib/studio-director.ts). Kept for re-edits. */
+  studio: studioDirectionSchema.optional(),
   /** When the word "follow" is said (the Follow button is pressed then). */
   follow_at_s: z.number().min(0).optional(),
   /** Where the face is on the face picture (lib/face-find.ts); null = looked, none found. Kept for re-edits. */
