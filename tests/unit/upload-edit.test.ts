@@ -5,7 +5,7 @@ import { editJobSchema } from "@/lib/edit-flow";
 import { runRetention } from "@/lib/retention";
 import { planScenes, type Beat } from "@/lib/style-kits";
 import { convertArgs, daysLeft, downloadName, extensionOf, isBusy, isExpired, uploadMetaSchema, type UploadMeta } from "@/lib/uploads/meta";
-import { correctedPlan, ctaOf, displayTextOf, hookOf, NOT_ROMAN, romanTranscript, stretchesOf, stretchingDirector, uploadJob } from "@/lib/uploads/script";
+import { correctedPlan, ctaOf, displayTextOf, hookOf, NOT_ROMAN, ROMAN_MAX_CALLS, romanTranscript, stretchesOf, stretchingDirector, uploadJob } from "@/lib/uploads/script";
 
 const ID = "30000000-0000-4000-8000-000000000003";
 const DAY = 86_400_000;
@@ -48,10 +48,30 @@ describe("the heard words become the script", () => {
     expect(english).not.toHaveBeenCalled();
   });
 
-  it("stops with a plain message when the count comes back wrong twice", async () => {
-    const run = vi.fn(async () => ({ words: ["aap"] }));
-    await expect(romanTranscript(heard(["آپ", "کریں"]), run as never)).rejects.toThrow(NOT_ROMAN);
-    expect(run).toHaveBeenCalledTimes(2);
+  it("a wrong count is asked again in smaller pieces, so the words still come back one for one", async () => {
+    // The AI always drops a word from pieces longer than 2 words (the 17 Dec 2026 failure).
+    const ROMAN: Record<string, string> = { "آپ": "aap", "کو": "ko", "یہ": "yeh", "بات": "baat", "سمجھنی": "samajhni", "ہے۔": "hai." };
+    const run = vi.fn(async (_task: string, ctx: { input: { words: string[] } }) => {
+      const out = ctx.input.words.map((w) => ROMAN[w] ?? w);
+      return { words: out.length > 2 ? out.slice(1) : out };
+    });
+    const out = await romanTranscript(heard(["آپ", "کو", "یہ", "بات", "سمجھنی", "ہے۔"]), run as never);
+    expect(out.words.map((w) => w.text)).toEqual(["aap", "ko", "yeh", "baat", "samajhni", "hai."]);
+    expect(out.words[5]).toMatchObject({ start_s: 2.5 });
+    expect(run.mock.calls.length).toBeLessThanOrEqual(ROMAN_MAX_CALLS);
+    // One word said as two ("2000" → "do hazaar") stays one caption word.
+    const two = vi.fn(async () => ({ words: ["do", "hazaar"] }));
+    expect((await romanTranscript(heard(["۲۰۰۰"]), two as never)).words.map((w) => w.text)).toEqual(["do hazaar"]);
+  });
+
+  it("stops with a plain message when even single words cannot be written, and never runs past the call limit", async () => {
+    const empty = vi.fn(async () => ({ words: [] as string[] }));
+    await expect(romanTranscript(heard(["آپ", "کریں"]), empty as never)).rejects.toThrow(NOT_ROMAN);
+    expect(empty.mock.calls.length).toBeLessThanOrEqual(6);
+    // Every piece longer than one word comes back short: halving would need far more calls than allowed.
+    const many = vi.fn(async (_task: string, ctx: { input: { words: string[] } }) => ({ words: ctx.input.words.length > 1 ? ["x"] : ["aap"] }));
+    await expect(romanTranscript(heard(Array.from({ length: 60 }, () => "آپ")), many as never)).rejects.toThrow(NOT_ROMAN);
+    expect(many.mock.calls.length).toBe(ROMAN_MAX_CALLS);
     expect(() => displayTextOf(heard([]))).toThrow(/No words/);
   });
 

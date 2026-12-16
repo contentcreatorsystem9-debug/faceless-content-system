@@ -35,25 +35,43 @@ export const NOT_ROMAN = "The words could not be written in Roman letters. Press
 
 const NOT_LATIN = /[\p{Script=Arabic}\p{Script=Devanagari}]/u;
 const ROMAN_CHUNK = 60;
+/** At most this many AI calls for one video's words (a wrong count makes the pieces smaller). */
+export const ROMAN_MAX_CALLS = 40;
 
-/** The same words with the same times, in Latin letters (so the caption fonts can draw them). */
+/**
+ * The same words with the same times, in Latin letters (so the caption fonts can draw them).
+ * One word for one word is what keeps the timings. A wrong count (the AI merged or split a word)
+ * is asked once more; still wrong, the piece is halved and each half asked again, down to single
+ * words (17 Dec 2026: a 60-word piece came back with the wrong count twice and the whole edit
+ * stopped). A single word that comes back as two ("2000" → "do hazaar") stays one caption word.
+ */
 export async function romanTranscript(transcript: Transcript, run: RunTask, brand: ClaudeBrand = UPLOAD_CONTEXT): Promise<Transcript> {
   if (!transcript.words.some((w) => NOT_LATIN.test(w.text))) return transcript;
   const words = transcript.words.map((w) => ({ ...w }));
+  let calls = 0;
+  const ask = async (texts: string[]): Promise<string[]> => {
+    if (++calls > ROMAN_MAX_CALLS) throw new PlainError(NOT_ROMAN);
+    return (await run("roman_words", { brand, input: { words: texts.map((t) => t.slice(0, 80)) } })).words;
+  };
+  const roman = async (texts: string[]): Promise<string[]> => {
+    if (!texts.some((t) => NOT_LATIN.test(t))) return texts;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const answer = await ask(texts);
+      if (answer.length === texts.length) return answer;
+      if (texts.length === 1 && answer.length > 1) return [answer.join(" ")];
+    }
+    if (texts.length === 1) throw new PlainError(NOT_ROMAN);
+    const half = Math.ceil(texts.length / 2);
+    return [...(await roman(texts.slice(0, half))), ...(await roman(texts.slice(half)))];
+  };
   for (let from = 0; from < words.length; from += ROMAN_CHUNK) {
     const part = words.slice(from, from + ROMAN_CHUNK);
-    if (!part.some((w) => NOT_LATIN.test(w.text))) continue;
-    let out: string[] | null = null;
-    // One word for one word is what keeps the timings: a wrong count is asked once more.
-    for (let attempt = 0; attempt < 2 && !out; attempt++) {
-      const answer = await run("roman_words", { brand, input: { words: part.map((w) => w.text.slice(0, 80)) } });
-      if (answer.words.length === part.length) out = answer.words;
-    }
-    if (!out) throw new PlainError(NOT_ROMAN);
+    const out = await roman(part.map((w) => w.text));
     out.forEach((text, i) => {
       if (text.trim() && !NOT_LATIN.test(text)) words[from + i]!.text = text.trim();
     });
   }
+  console.info(`[upload] roman words: ${words.length} words, ${calls} AI call${calls === 1 ? "" : "s"}`);
   return { ...transcript, words };
 }
 
