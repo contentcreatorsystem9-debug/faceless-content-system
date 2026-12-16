@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { studioDirectorInput, studioDirectorOutput } from "@/lib/ai-schemas";
 import { mockStudioDirector } from "@/lib/claude-mocks";
 import { applyStudioRules, directStudio, numberIn, saidIn, studioDirectorInputFor, type StudioPartInput } from "@/lib/studio-director";
-import { layoutStudio, type StudioLayoutPart } from "@/lib/studio-layout";
+import { fit, layoutStudio, wideWordEm, type StudioLayoutPart } from "@/lib/studio-layout";
 import { FACE_REF } from "@/lib/templates";
 
 const PARTS: StudioPartInput[] = [
@@ -107,6 +107,24 @@ function layoutParts(): StudioLayoutPart[] {
 }
 
 describe("studio layout", () => {
+  it("a big word always fits the 1080 px frame, however long or wide its letters (17 Dec 2026: POHANCHANE was cut off)", () => {
+    // The real width of the word that was cut: about 7.5 em, so at most ~130 px tall.
+    expect(wideWordEm("POHANCHANE")).toBeCloseTo(7.54, 1);
+    expect(fit("POHANCHANE", 230) * wideWordEm("POHANCHANE")).toBeLessThanOrEqual(980);
+    // Narrow letters may still be big: "BILLIONS" keeps a big size.
+    expect(fit("BILLIONS", 230)).toBeGreaterThan(fit("POHANCHANE", 230));
+    for (const word of ["POHANCHANE", "MWMWMWMWMWMW", "Entrepreneurship", "Airbnb"]) {
+      const parts = layoutParts().map((p) => ({ ...p, choice: { ...p.choice, big: word } }));
+      for (const cutout of [true, false]) {
+        const out = layoutStudio({ parts, face: cutout ? FACE_REF : null, cutout, followText: "follow", seed: "v1" });
+        for (const el of out.beats.flatMap((b) => b.els)) {
+          if (el.kind !== "big" || el.italic) continue;
+          expect(el.size * wideWordEm(el.text), `${el.text} at ${el.size}px`).toBeLessThanOrEqual(1000);
+        }
+      }
+    }
+  });
+
   it("puts the big words behind the head with a cut-out, timed when they are said", () => {
     const parts = layoutParts();
     const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow @test", followAt: parts[5]!.words[0]!.start_s, seed: "v1" });
@@ -128,6 +146,17 @@ describe("studio layout", () => {
     expect(out.quiet.length).toBeGreaterThanOrEqual(3);
     const follow = out.beats[5]!.els.find((e) => e.kind === "follow");
     expect(follow).toMatchObject({ text: "follow @test" });
+  });
+
+  it("the wall's typing card never shows a lone filler word", () => {
+    const wallText = (label: string | undefined, big: string) => {
+      const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block: "wall" as const, label, big } } : p));
+      const wall = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" }).beats[1]!.els.find((e) => e.kind === "wall");
+      return wall && wall.kind === "wall" ? wall.items.filter((i) => i.text).map((i) => i.text!.join(" ")) : [];
+    };
+    expect(wallText("ke", "ke")).toEqual([]);
+    expect(wallText("ke", "kiraya")).toEqual(["KIRAYA"]);
+    expect(wallText("ghar ka kiraya", "kiraya")).toEqual(["GHAR KA KIRAYA"]);
   });
 
   it("without a cut-out draws nothing behind the head, keeps the speaker full size and turns the phone into side cards", () => {

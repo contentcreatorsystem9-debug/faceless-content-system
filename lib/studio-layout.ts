@@ -70,7 +70,29 @@ function saidAt(text: string | undefined, words: TimedWord[], fallback: number):
 }
 
 /** The big word's size so it fits the frame (Archivo Black is about 0.66 em a letter). */
-const fit = (text: string, max: number, width = 960, letter = 0.66) => Math.round(Math.min(max, width / Math.max(1, text.length * letter)));
+/**
+ * Advance widths (em) of the big-word font, Archivo Black (assets/fonts/ArchivoBlack-Regular.ttf,
+ * read from its hmtx table 17 Dec 2026). The old flat 0.66 em per letter was far too narrow for
+ * wide letters (H N O 0.83, M 0.94, W 1.0): "POHANCHANE" came out 1094 px on a 1080 px frame and
+ * was cut at both edges.
+ */
+const WIDE_EM: Record<string, number> = {
+  A: 0.778, B: 0.778, C: 0.778, D: 0.778, E: 0.722, F: 0.667, G: 0.833, H: 0.833, I: 0.389, J: 0.667, K: 0.833, L: 0.667, M: 0.944,
+  N: 0.833, O: 0.833, P: 0.722, Q: 0.833, R: 0.778, S: 0.722, T: 0.722, U: 0.833, V: 0.778, W: 1, X: 0.778, Y: 0.778, Z: 0.722,
+  " ": 0.333, "%": 1, $: 0.667, "!": 0.333, "?": 0.611, ".": 0.333, ",": 0.333, "'": 0.278, "-": 0.333, "&": 0.889,
+};
+/** How wide a big word is in em, with the -0.04 em letter spacing StudioReel draws it with. */
+export function wideWordEm(text: string): number {
+  const letters = [...text.toUpperCase()];
+  return letters.reduce((sum, ch) => sum + (WIDE_EM[ch] ?? (/\d/.test(ch) ? 0.667 : 0.85)), 0) - 0.04 * letters.length;
+}
+/**
+ * The biggest font size (at most `max`) at which the word fits `width` px. Without `letter` the
+ * real Archivo Black widths are used (every Wide / Heavy big word); `letter` = a flat em per letter
+ * for the other fonts.
+ */
+export const fit = (text: string, max: number, width = 980, letter?: number) =>
+  Math.floor(Math.min(max, width / Math.max(1, letter === undefined ? wideWordEm(text) : text.length * letter)));
 
 /** The line, cut at a word so a search bar can type it (about 26 letters). */
 function short(line: string, max = 26): string {
@@ -182,7 +204,7 @@ export function layoutStudio(input: {
         break;
       }
       case "kinetic": {
-        const size = fit(big.toUpperCase(), 150, 900, 0.78);
+        const size = fit(big.toUpperCase(), 150, 900);
         els.push({ kind: "kinetic", at: s, until: big ? bigAt : e, y: H - 120, size: 50, words: flyWords(part.words, s, big ? bigAt : e) });
         if (big) {
           els.push({ kind: "retro", at: bigAt, text: big.toUpperCase(), x: X - 20, y: bigY(H + 20, size), size, mouseAt: round(Math.min(bigAt + 0.2, e - 0.25)) });
@@ -234,7 +256,11 @@ export function layoutStudio(input: {
       case "wall": {
         const dy = clamp(H - 877, -160, 160);
         const media = part.media.slice(0, 3);
-        const textLines = (c.label ?? big).toUpperCase().split(" ");
+        // The typing card needs words worth reading: two words or one of 5+ letters. A lone filler
+        // like "ke" (17 Dec 2026: a card typed only "KE") falls back to the big word, else no card.
+        const worth = (t?: string) => !!t && (t.trim().split(/\s+/).length >= 2 || t.trim().length >= 5);
+        const cardText = [c.label, big].find(worth);
+        const textLines = (cardText ?? "").toUpperCase().split(" ").filter(Boolean);
         const half = Math.ceil(textLines.length / 2);
         const text = [textLines.slice(0, half).join(" "), textLines.slice(half).join(" ")].filter(Boolean);
         const captions = [big ? `*${big}` : undefined, ...cardWords(part.words, 3, [big, c.label ?? ""])];
@@ -247,7 +273,7 @@ export function layoutStudio(input: {
         // Media cards first, the typing text card in the third place (or last when there are fewer clips).
         const order: ({ src: string; caption?: string } | { text: string[] })[] = [];
         media.forEach((src, i) => order.push({ src, ...(captions[i] ? { caption: captions[i] } : {}) }));
-        order.splice(Math.min(2, order.length), 0, { text });
+        if (text.length) order.splice(Math.min(2, order.length), 0, { text });
         const swapTo = part.media[3];
         els.push({
           kind: "wall",
