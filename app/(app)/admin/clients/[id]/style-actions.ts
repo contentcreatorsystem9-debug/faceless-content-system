@@ -8,6 +8,15 @@ import type { ActionState } from "@/lib/plain-error";
 import { STYLE_KIT_NAMES, STYLE_KITS } from "@/lib/style-kits";
 import { BAD_COLOUR, colourFromForm, TEMPLATE_IDS, VIDEO_TEMPLATES } from "@/lib/templates";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { backgroundFromSave, backgroundPhotoUploadLink } from "@/lib/background-photo";
+import { BACKGROUND_ABOUT, type PhotoLinkResult } from "@/lib/studio-background";
+
+/** Admin → client → Video template → Studio Pop → "Your photo": an upload link into that brand's folder. */
+export async function backgroundPhotoLinkAction(brandId: string, input: { type: string; size: number }): Promise<PhotoLinkResult> {
+  await requireAdmin();
+  if (!z.string().uuid().safeParse(brandId).success) return { ok: false, message: "Client not found." };
+  return backgroundPhotoUploadLink(brandId, String(input?.type ?? ""), Number(input?.size));
+}
 
 const input = z.object({
   brandId: z.string().uuid(),
@@ -46,19 +55,29 @@ export async function saveVideoTemplateAction(brandId: string, _previous: Action
   const colourGiven = formData.has("colour");
   const colour = colourFromForm(formData.get("colour"));
   if (colour === "bad") return { status: "error", message: BAD_COLOUR };
+  const background = await backgroundFromSave(formData, parsed.data.brandId);
+  if ("error" in background) return { status: "error", message: background.error };
   const { error } = await createAdminClient()
     .from("brands")
-    .update(colourGiven ? { video_template: template, video_colour: colour } : { video_template: template })
+    .update({
+      video_template: template,
+      ...(colourGiven ? { video_colour: colour } : {}),
+      ...(background.given ? { video_background: background.value } : {}),
+    })
     .eq("id", parsed.data.brandId);
   if (error) {
     logAdminError("[video-template] save failed", { brandId: parsed.data.brandId }, error);
-    const missing = error.code === "42703" || /video_template|video_colour/.test(error.message);
+    const missing = error.code === "42703" || /video_template|video_colour|video_background/.test(error.message);
     return {
       status: "error",
-      message: missing ? "The database update for templates or colours has not been run yet (migrations 20261207010000, 20261211010000)." : "Could not save the template. Try again.",
+      message: missing
+        ? "The database update for templates, colours or backgrounds has not been run yet (migrations 20261207010000, 20261211010000, 20261216020000)."
+        : "Could not save the template. Try again.",
     };
   }
   revalidatePath(`/admin/clients/${parsed.data.brandId}`);
-  const colourNote = colourGiven && template ? (colour ? ` in ${colour}` : " in its own colours") : "";
+  const colourNote =
+    (colourGiven && template ? (colour ? ` in ${colour}` : " in its own colours") : "") +
+    (background.given ? `, background: ${background.value ? BACKGROUND_ABOUT[background.value.kind].name : "the template's own"}` : "");
   return { status: "ok", message: template ? `Saved: ${VIDEO_TEMPLATES[template].name}${colourNote}. New videos use it.` : "Saved: old style, no template." };
 }

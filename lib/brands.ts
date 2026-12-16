@@ -34,6 +34,8 @@ export type BrandRow = {
   video_template?: string | null;
   /** #RRGGBB in place of the template's accent (migration 20261211010000; absent before it). */
   video_colour?: string | null;
+  /** Studio Pop background (lib/studio-background.ts; migration 20261216020000; absent before it). */
+  video_background?: unknown;
   /** Client onboarding (migration 20261201020000; older rows/demo may not have them). */
   client_form_requested_at?: string | null;
   client_form_submitted_at?: string | null;

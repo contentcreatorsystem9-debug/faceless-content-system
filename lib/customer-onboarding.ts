@@ -6,6 +6,7 @@ import { isReadOnlyPortal } from "@/lib/customer-access";
 import { isPreviewBrandId, previewBrandId } from "@/lib/customer-preview";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { parseBackground, type StudioBackground } from "@/lib/studio-background";
 import { isHexColour, isTemplateId, type TemplateId } from "@/lib/templates";
 
 // The client's "Your brand" screen (/dashboard/brand): the brand form the client fills in
@@ -97,16 +98,33 @@ export async function getClientBrand(): Promise<{ brand: ClientBrand | null; pre
  */
 export async function getClientVideoTemplate(
   brandId: string,
-): Promise<{ available: boolean; template: TemplateId | null; colourAvailable: boolean; colour: string | null }> {
-  // The colour column (migration 20261211010000) may not exist yet: then the look alone.
-  const withColour = await createAdminClient().from("brands").select("video_template, video_colour").eq("id", brandId).maybeSingle();
+): Promise<{
+  available: boolean;
+  template: TemplateId | null;
+  colourAvailable: boolean;
+  colour: string | null;
+  backgroundAvailable: boolean;
+  background: StudioBackground | null;
+}> {
+  // Newer columns may not exist yet (background 20261216020000, colour 20261211010000): then fewer.
+  const db = createAdminClient();
+  const withBackground = await db.from("brands").select("video_template, video_colour, video_background").eq("id", brandId).maybeSingle();
+  const backgroundAvailable = !withBackground.error;
+  const withColour = backgroundAvailable ? withBackground : await db.from("brands").select("video_template, video_colour").eq("id", brandId).maybeSingle();
   const colourAvailable = !withColour.error;
-  const { data, error } = colourAvailable ? withColour : await createAdminClient().from("brands").select("video_template").eq("id", brandId).maybeSingle();
+  const { data, error } = colourAvailable ? withColour : await db.from("brands").select("video_template").eq("id", brandId).maybeSingle();
   if (error) {
     console.error("[dashboard] video template not loaded:", error.message);
-    return { available: false, template: null, colourAvailable: false, colour: null };
+    return { available: false, template: null, colourAvailable: false, colour: null, backgroundAvailable: false, background: null };
   }
-  const row = data as { video_template?: unknown; video_colour?: unknown } | null;
+  const row = data as { video_template?: unknown; video_colour?: unknown; video_background?: unknown } | null;
   const value = row?.video_template;
-  return { available: true, template: isTemplateId(value) ? value : null, colourAvailable, colour: isHexColour(row?.video_colour) ? row.video_colour : null };
+  return {
+    available: true,
+    template: isTemplateId(value) ? value : null,
+    colourAvailable,
+    colour: isHexColour(row?.video_colour) ? row.video_colour : null,
+    backgroundAvailable,
+    background: parseBackground(row?.video_background),
+  };
 }

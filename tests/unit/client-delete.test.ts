@@ -65,7 +65,7 @@ describe("delete client forever", () => {
       "hg:group:group_1",
       "hg:voice:voice_1",
       `files:consent-clips:${BRAND}/`,
-      `files:videos:raw/${BRAND}/,final/${BRAND}/,progress/${BRAND}/`,
+      `files:videos:raw/${BRAND}/,final/${BRAND}/,progress/${BRAND}/,backgrounds/${BRAND}/`,
       "cancel:run_1",
       "email",
       "outbox",
@@ -146,7 +146,7 @@ describe("delete client forever", () => {
     expect(sameClientName("", "")).toBe(false);
     expect(sameClientName("Test", "Test Clinic")).toBe(false);
     expect(() => clientFilePrefixes("../x")).toThrow();
-    expect(clientFilePrefixes(BRAND).videos).toEqual([`raw/${BRAND}/`, `final/${BRAND}/`, `progress/${BRAND}/`]);
+    expect(clientFilePrefixes(BRAND).videos).toEqual([`raw/${BRAND}/`, `final/${BRAND}/`, `progress/${BRAND}/`, `backgrounds/${BRAND}/`]);
   });
 });
 

@@ -16,6 +16,7 @@ import {
 } from "remotion";
 import { EndCard } from "../templates/EndCard";
 import { VIDEO_TEMPLATES, withColour, type FacePlacement } from "../../lib/templates";
+import { backgroundLook, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
 
 // Studio Pop (owner, 16 Dec 2026: "bilkul in videos jaisa", from the 15 Dec sample in
 // remotion/reference-sample/): one 1080x1920 reel like the two reference edits. Light studio, the
@@ -133,6 +134,12 @@ export type StudioReelProps = {
   /** The closing card: from start_s, the face video's still at still_s. */
   end_card?: { start_s: number; still_s: number };
   face_place?: FacePlacement;
+  /**
+   * What stands behind the cut-out speaker (lib/studio-background.ts); absent = the soft grey
+   * studio. A photo comes in `media.background`. Without a cut-out the speaker's own video fills
+   * the frame, as before.
+   */
+  background?: StudioBackground | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -1279,18 +1286,90 @@ function Captions({ words, quiet, until }: { words: StudioReelProps["words"]; qu
   );
 }
 
+/**
+ * What stands behind the cut-out speaker (owner, 16 Dec 2026). Colour kinds are drawn here; "blur"
+ * and "room" use the speaker's own video (scaled like the speaker so the two line up), "photo" the
+ * uploaded picture with a slow push.
+ */
+function Backdrop({ look, face, t, scale, durationS }: { look: BackgroundLook; face: StudioReelProps["face"]; t: number; scale: number; durationS: number }) {
+  const [a, b, c] = look.stops;
+  const cover: CSSProperties = { width: "100%", height: "100%", objectFit: "cover" };
+  const likeSpeaker: CSSProperties = { transform: `scale(${scale})`, transformOrigin: "50% 100%" };
+  switch (look.kind) {
+    case "studio":
+      return <AbsoluteFill style={{ background: `radial-gradient(ellipse 75% 55% at 50% 35%, ${a} 0%, ${b} 50%, ${c} 100%)` }} />;
+    case "solid":
+      return <AbsoluteFill style={{ background: b }} />;
+    case "gradient":
+      return <AbsoluteFill style={{ background: `linear-gradient(180deg, ${a} 0%, ${b} 55%, ${c} 100%)` }} />;
+    case "moving": {
+      const angle = 160 + 30 * Math.sin(t / 3.2);
+      const x = 50 + 24 * Math.sin(t / 2.7);
+      const y = 32 + 14 * Math.cos(t / 3.4);
+      const glow = mix(a, "#ffffff", 0.4);
+      return (
+        <AbsoluteFill
+          style={{ background: `radial-gradient(circle at ${x}% ${y}%, ${glow}cc 0%, ${glow}00 42%), linear-gradient(${angle}deg, ${a} 0%, ${b} 50%, ${c} 100%)` }}
+        />
+      );
+    }
+    case "pattern": {
+      const ink = look.lightText ? "rgba(255,255,255,0.16)" : "rgba(17,17,20,0.10)";
+      const layer: CSSProperties =
+        look.pattern === "dots"
+          ? { backgroundImage: `radial-gradient(${ink} 3px, transparent 3.5px)`, backgroundSize: "44px 44px" }
+          : look.pattern === "grid"
+            ? { backgroundImage: `linear-gradient(${ink} 2px, transparent 2px), linear-gradient(90deg, ${ink} 2px, transparent 2px)`, backgroundSize: "72px 72px" }
+            : { backgroundImage: `repeating-linear-gradient(135deg, ${ink} 0 3px, transparent 3px 34px)` };
+      return (
+        <AbsoluteFill style={{ background: b }}>
+          <AbsoluteFill style={layer} />
+          <AbsoluteFill style={{ background: `radial-gradient(ellipse 80% 60% at 50% 35%, ${b}00 0%, ${b}00 55%, ${mix(b, "#000000", 0.18)} 100%)` }} />
+        </AbsoluteFill>
+      );
+    }
+    case "blur":
+    case "room":
+      if (!face) return <AbsoluteFill style={{ background: look.base }} />;
+      return (
+        <AbsoluteFill>
+          {/* The room soft and out of focus; it also fills the edges when the speaker is made smaller. */}
+          <OffthreadVideo src={staticFile(face.src)} muted style={{ ...cover, filter: "blur(36px) brightness(0.82) saturate(1.1)", transform: "scale(1.2)" }} />
+          {look.kind === "room" ? (
+            <AbsoluteFill style={likeSpeaker}>
+              <OffthreadVideo src={staticFile(face.src)} muted style={cover} />
+            </AbsoluteFill>
+          ) : null}
+        </AbsoluteFill>
+      );
+    case "photo": {
+      const photo = MEDIA.background;
+      if (!photo) return <AbsoluteFill style={{ background: look.base }} />;
+      const push = 1.03 + 0.05 * clamp01(t / Math.max(1, durationS));
+      return (
+        <AbsoluteFill>
+          <Img src={staticFile(photo.src)} style={{ ...cover, transform: `scale(${push})`, filter: "blur(3px) brightness(0.9)" }} />
+          <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.10) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.25) 100%)" }} />
+        </AbsoluteFill>
+      );
+    }
+  }
+}
+
 export function StudioReel(props: StudioReelProps) {
   useFonts();
   const t = useT();
   const { fps } = useVideoConfig();
   // One render = one set of props (every frame of a video has the same colour and clips), so the
   // palette and the clip list are set here once for all the blocks instead of passed to each.
+  const look = backgroundLook(props.background, props.colour ?? STUDIO_ACCENT);
   // eslint-disable-next-line react-hooks/globals
-  C = paletteFor(props.colour ?? STUDIO_ACCENT);
+  C = paletteFor(props.person ? look.accent : (props.colour ?? STUDIO_ACCENT));
   // eslint-disable-next-line react-hooks/globals
   MEDIA = props.media;
+  // Light text on dark backgrounds and on every picture (owner, 16 Dec 2026: text colour by itself).
   // eslint-disable-next-line react-hooks/globals
-  ON_PHOTO = !props.person;
+  ON_PHOTO = !props.person || look.lightText;
   const cardAt = props.end_card?.start_s ?? props.duration_s + 1;
 
   // Blur-zoom cut: heavy blur, a jump in size and a sideways smear for 0.15 s either side.
@@ -1326,18 +1405,17 @@ export function StudioReel(props: StudioReelProps) {
   const shot = [...props.shots].reverse().find((s) => t >= s.start) ?? { scale: 1 };
 
   return (
-    <AbsoluteFill style={{ background: "#e6e6ea", overflow: "hidden" }}>
+    <AbsoluteFill style={{ background: props.person ? look.base : "#e6e6ea", overflow: "hidden" }}>
       <AbsoluteFill style={{ transform: `translateX(${cutX}px) scale(${zoom * cutScale})`, transformOrigin: "50% 40%", filter: blur > 0.5 ? `blur(${blur}px)` : undefined }}>
         {props.person ? (
           <>
-            {/* Light studio: brighter in the middle, soft grey at the edges. */}
-            <AbsoluteFill style={{ background: "radial-gradient(ellipse 75% 55% at 50% 35%, #fbfbfc 0%, #efeff2 50%, #dedee3 100%)" }} />
+            <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
             <Layer beats={props.beats} behind />
             <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
               <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
             </AbsoluteFill>
-            {/* Soft floor: hides the hard bottom edge of the table under the speaker. */}
-            <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(230,230,234,0) 88%, #e6e6ea 97%)" }} />
+            {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). */}
+            {look.floor ? <AbsoluteFill style={{ background: `linear-gradient(180deg, ${look.floor}00 88%, ${look.floor} 97%)` }} /> : null}
           </>
         ) : props.face ? (
           // No cut-out: the speaker's own video fills the frame (never made smaller: the edges would show).

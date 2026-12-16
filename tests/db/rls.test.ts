@@ -275,6 +275,13 @@ describe("isolation for consents, twins, names, videos, usage and payments", () 
     );
     expect(bucket.rows).toEqual([{ limit: "52428800" }]);
   });
+
+  it("Studio Pop: the videos bucket takes the transparent twin (webm) and background photos", async () => {
+    const bucket = await db.query<{ mime: string[] }>("select allowed_mime_types as mime from storage.buckets where id = 'videos'");
+    expect([...bucket.rows[0]!.mime].sort()).toEqual(
+      ["application/json", "application/x-subrip", "image/jpeg", "image/png", "image/webp", "text/vtt", "video/mp4", "video/webm"].sort(),
+    );
+  });
 });
 
 // Email delivery is server-only. Mocked rows remain supported for tests/local
@@ -397,6 +404,25 @@ describe("avatars (Phase 3 twin creation)", () => {
     });
     await asRole("service_role", null, async () => {
       await db.query("update public.brands set video_colour = null where id = $1", [BRAND_A]);
+    });
+  });
+
+  it("Studio Pop background: brands.video_background takes an object with a kind; customers read it but never write it", async () => {
+    const studio = JSON.stringify({ kind: "solid", colour: "#1E2A5A", pattern: "dots", photo: null });
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set video_background = $2::jsonb where id = $1", [BRAND_A, studio]);
+      for (const bad of ['"solid"', "[1,2]", '{"colour":"#000000"}']) {
+        await expect(db.query("update public.brands set video_background = $2::jsonb where id = $1", [BRAND_A, bad])).rejects.toThrow(/check constraint/);
+      }
+    });
+    await asUser(USER_A, async () => {
+      const own = await db.query<{ video_background: { kind: string } }>("select video_background from public.brands where id = $1", [BRAND_A]);
+      expect(own.rows[0]?.video_background.kind).toBe("solid");
+      expect((await db.query("select video_background from public.brands where id = $1", [BRAND_B])).rows).toEqual([]);
+      await expect(db.query("update public.brands set video_background = null where id = $1", [BRAND_A])).rejects.toThrow(/permission denied/);
+    });
+    await asRole("service_role", null, async () => {
+      await db.query("update public.brands set video_background = null where id = $1", [BRAND_A]);
     });
   });
 
@@ -740,7 +766,7 @@ describe("audit fix 9: customer-safe columns on brands, posts, scripts, consents
         "language", "pillars", "posting_days", "posts_per_week", "audience_countries", "posting_times_override",
         "autopilot_level", "profile_md", "current_version", "contact_email", "created_at",
         "client_form_requested_at", "client_form_submitted_at", "profile_sent_at", "profile_approved_at",
-        "video_template", "video_colour",
+        "video_template", "video_colour", "video_background",
       ],
       internal: ["engine", "words_per_second", "is_managed", "paused", "style_kit"],
     },

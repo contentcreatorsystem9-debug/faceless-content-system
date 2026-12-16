@@ -13,8 +13,16 @@ export function ColourChoice({
   value,
   onChange,
   disabled = false,
+  legend = "Colour",
+  emptyLabel = "Template colours",
+  hint = "The colour goes on the lines, icons, highlighted words, boxes and buttons. Text on it turns dark or light so it stays easy to read.",
 }: {
-  name?: string;
+  /** null = no form field (the caller saves the value itself). */
+  name?: string | null;
+  legend?: string;
+  /** The button for "" (no colour of its own). */
+  emptyLabel?: string;
+  hint?: string;
   /** "" = the template's own colours. */
   value: string;
   onChange: (value: string) => void;
@@ -27,8 +35,8 @@ export function ColourChoice({
 
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-sm font-medium">Colour</legend>
-      <input type="hidden" name={name} value={value} />
+      <legend className="text-sm font-medium">{legend}</legend>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -36,7 +44,7 @@ export function ColourChoice({
           aria-pressed={value === ""}
           className={`h-9 rounded-full border-2 px-3 text-xs font-medium ${value === "" ? "border-primary" : "border-border"}`}
         >
-          Template colours
+          {emptyLabel}
         </button>
         {COLOUR_PRESETS.map((p) => (
           <button
@@ -84,7 +92,7 @@ export function ColourChoice({
         {value ? <span className="inline-block size-5 rounded-full border" style={{ background: value }} aria-hidden /> : null}
       </div>
       {typedBad ? <p className="text-destructive text-xs">Use # and 6 letters or numbers, like #1F6FEB.</p> : null}
-      <p className="text-muted-foreground text-xs">The colour goes on the lines, icons, highlighted words, boxes and buttons. Text on it turns dark or light so it stays easy to read.</p>
+      {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
     </fieldset>
   );
 }

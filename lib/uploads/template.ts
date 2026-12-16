@@ -81,12 +81,18 @@ export function templateJob(base: EditJob, plan: TemplatePlan): EditJob {
  * chose. Applied to every edit of the upload (first edit, music change, word fixes), since re-edits
  * are built from the saved manifest, which has no name.
  */
-export function withPerson(job: EditJob, meta: Pick<UploadMeta, "person_name" | "person_role"> & { colour?: string | null }): EditJob {
+export function withPerson(
+  job: EditJob,
+  meta: Pick<UploadMeta, "person_name" | "person_role"> & { colour?: string | null; background?: UploadMeta["background"] },
+): EditJob {
   if (!job.templatePlan) return job;
   const colour = normaliseHex(meta.colour);
-  const { colour: _old, ...plan } = job.templatePlan;
+  const { colour: _old, background: _oldBackground, ...plan } = job.templatePlan;
   void _old;
-  let out: EditJob = { ...job, templatePlan: colour ? { ...plan, colour } : plan };
+  void _oldBackground;
+  // The background only means something on Studio Pop (the one template that cuts the speaker out).
+  const background = isStudioTemplate(plan.template) ? (meta.background ?? null) : null;
+  let out: EditJob = { ...job, templatePlan: { ...plan, ...(colour ? { colour } : {}), ...(background ? { background } : {}) } };
   const name = meta.person_name?.trim();
   if (!name) return out;
   const role = meta.person_role?.trim() ?? "";

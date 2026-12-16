@@ -37,6 +37,7 @@ import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDE
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
 import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
+import { DEFAULT_BACKGROUND, type StudioBackground } from "@/lib/studio-background";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -869,8 +870,22 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           ...(follow !== undefined ? { followAt: follow } : {}),
           seed: video.id,
         });
+        // What stands behind the cut-out speaker (owner, 16 Dec 2026). A photo is fetched from
+        // storage; if it cannot be, the soft studio is used instead (the edit goes on).
+        let background: StudioBackground | null = plan.background ?? null;
+        if (background?.kind === "photo" && background.photo) {
+          try {
+            const file = path.join(workDir, `background${path.extname(background.photo)}`);
+            await writeFile(file, await deps.files.download(background.photo));
+            media.background = { file, duration_s: 1, still: true };
+          } catch (error) {
+            logAdminError("[edit] the background photo could not be fetched; the studio background is used", { videoId: video.id }, error);
+            background = DEFAULT_BACKGROUND;
+          }
+        }
         const studioProps: StudioReelProps = {
           duration_s: Math.round((durationS + cardS) * 1000) / 1000,
+          ...(background ? { background } : {}),
           person: null,
           face: null,
           media: {},

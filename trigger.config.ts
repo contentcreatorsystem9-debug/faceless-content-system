@@ -67,6 +67,7 @@ export default defineConfig({
           "./lib/plain-error.ts",
           "./lib/style-kits.ts",
           "./lib/templates.ts",
+          "./lib/studio-background.ts",
           "./lib/qa/script-letters.ts",
           "./tsconfig.json",
         ],

@@ -9,7 +9,8 @@ import { ProfileText } from "@/components/profile-text";
 import { TemplatePicker } from "@/components/template-picker";
 import { brandStep, getClientBrand, getClientVideoTemplate, type ClientBrand } from "@/lib/customer-onboarding";
 import { submitClientBrandAction } from "./actions";
-import { saveClientTemplateAction } from "./template-actions";
+import { clientBackgroundPhotoLinkAction, saveClientTemplateAction } from "./template-actions";
+import { backgroundPhotoPreview } from "@/lib/background-photo";
 
 export const metadata: Metadata = { title: "Your brand · Creator Tool" };
 
@@ -83,8 +84,9 @@ async function BrandContent() {
 
 /** "Your video look": the 9 templates; the saved one is ticked. Hidden until the database has the column. */
 async function VideoLook({ brandId, preview }: { brandId: string; preview: boolean }) {
-  const { available, template, colourAvailable, colour } = await getClientVideoTemplate(brandId);
+  const { available, template, colourAvailable, colour, backgroundAvailable, background } = await getClientVideoTemplate(brandId);
   if (!available) return null;
+  const photoPreview = await backgroundPhotoPreview(background?.photo);
   return (
     <Card>
       <CardHeader>
@@ -94,7 +96,15 @@ async function VideoLook({ brandId, preview }: { brandId: string; preview: boole
         </p>
       </CardHeader>
       <CardContent>
-        <TemplatePicker action={saveClientTemplateAction} saved={template} disabled={preview} savedColour={colour} colourAvailable={colourAvailable} />
+        <TemplatePicker
+          action={saveClientTemplateAction}
+          saved={template}
+          disabled={preview}
+          savedColour={colour}
+          colourAvailable={colourAvailable}
+          savedBackground={background}
+          {...(backgroundAvailable ? { photoLink: clientBackgroundPhotoLinkAction, photoPreview } : {})}
+        />
       </CardContent>
     </Card>
   );

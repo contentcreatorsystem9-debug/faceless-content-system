@@ -18,7 +18,9 @@ import { inviteClientAction } from "./invite-actions";
 import { ClientInviteForm } from "@/components/admin/client-invite-form";
 import { StyleKitForm } from "@/components/admin/style-kit-form";
 import { isStyleKitName, kitForBrand, kitNameForBrand, VIDEO_LAYOUTS } from "@/lib/style-kits";
-import { saveStyleKitAction, saveVideoTemplateAction } from "./style-actions";
+import { backgroundPhotoLinkAction, saveStyleKitAction, saveVideoTemplateAction } from "./style-actions";
+import { backgroundPhotoPreview } from "@/lib/background-photo";
+import { parseBackground } from "@/lib/studio-background";
 import { TemplatePicker } from "@/components/template-picker";
 import { isHexColour, isTemplateId } from "@/lib/templates";
 import { ClientStepsButtons } from "@/components/admin/client-steps";
@@ -43,6 +45,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
   const label = <T extends { value: string | number; label: string }>(list: readonly T[], value: unknown) =>
     list.find((item) => item.value === value)?.label ?? String(value ?? "—");
 
+  const savedBackground = parseBackground(brand.video_background);
+  const photoPreview = await backgroundPhotoPreview(savedBackground?.photo);
   const hasProfile = brand.current_version > 0 && Boolean(brand.profile_md);
   const samples = splitSamples(brand.samples);
   const timezone = timezoneFor(brand.audience_countries);
@@ -110,6 +114,8 @@ async function BrandDetail({ params }: Pick<PageProps<"/admin/clients/[id]">, "p
             buttonLabel="Save template"
             savedColour={isHexColour(brand.video_colour) ? brand.video_colour : null}
             colourAvailable={"video_colour" in brand}
+            savedBackground={savedBackground}
+            {...("video_background" in brand ? { photoLink: backgroundPhotoLinkAction.bind(null, brand.id), photoPreview } : {})}
           />
         </CardContent>
       </Card>

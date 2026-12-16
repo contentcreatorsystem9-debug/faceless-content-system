@@ -107,7 +107,7 @@ function memoryReviews(): BrollReviewStore & { rows: Map<string, BrollReviewRow>
 
 const transcript = { language: "ur", duration_s: 9, words: W.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })) };
 const DISPLAY = W.map((w) => w.text).join(" ");
-function context(over: { status?: string; template?: string | null; manifest?: unknown; colour?: string | null } = {}) {
+function context(over: { status?: string; template?: string | null; manifest?: unknown; colour?: string | null; background?: unknown } = {}) {
   return {
     video: {
       id: VIDEO, brand_id: BRAND, post_id: "p", status: over.status ?? "audio_qa", raw_path: `raw/${BRAND}/${VIDEO}.mp4`,
@@ -115,7 +115,7 @@ function context(over: { status?: string; template?: string | null; manifest?: u
     },
     script: { id: "s", display_text: DISPLAY, hook: "Airbnb ki kahani", cta: "follow karo", broll_keywords: [], edit_plan: { broll_moments: [], emphasis_words: ["mattress"], beats: [] } },
     post: { id: "p", status: "rendering", format: "story" },
-    brand: { name: "Zain", niche: "coach", video_template: over.template === undefined ? "bold_pop" : over.template, video_colour: over.colour ?? null },
+    brand: { name: "Zain", niche: "coach", video_template: over.template === undefined ? "bold_pop" : over.template, video_colour: over.colour ?? null, video_background: over.background ?? null },
   };
 }
 const pipeline = (ctx: ReturnType<typeof context>) => ({
@@ -231,6 +231,22 @@ describe("the B-roll list", () => {
     expect((await run("#ff3d8b")).colour).toBe("#FF3D8B");
     expect(await run(null)).not.toHaveProperty("colour");
     expect(await run("pink")).not.toHaveProperty("colour");
+  });
+
+  it("Studio Pop: the edit uses the brand's background as it is when the edit starts; other templates never get one", async () => {
+    const bg = { kind: "pattern", colour: "#16161A", pattern: "grid", photo: null };
+    const run = async (template: "studio_pop" | "bold_pop", background: unknown) => {
+      const reviews = memoryReviews();
+      await prepareBrollReview(VIDEO, { pipeline: pipeline(context()) as never, reviews, search: async () => [card("a")], director: director as never });
+      reviews.rows.get(VIDEO)!.template = template;
+      const start = vi.fn(async () => {});
+      await startTemplateEdit({ videoId: VIDEO, picks: {}, admin: "auto" }, { pipeline: pipeline(context({ background })) as never, reviews, start });
+      return (start.mock.calls[0] as unknown as [{ templatePlan: { background?: unknown } }])[0].templatePlan;
+    };
+    expect((await run("studio_pop", bg)).background).toEqual(bg);
+    expect(await run("studio_pop", null)).not.toHaveProperty("background");
+    expect(await run("studio_pop", { kind: "neon" })).not.toHaveProperty("background");
+    expect(await run("bold_pop", bg)).not.toHaveProperty("background");
   });
 
   it("the edit carries a kept music and volume; none = picked for you", async () => {

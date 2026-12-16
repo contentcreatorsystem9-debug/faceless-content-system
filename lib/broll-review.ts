@@ -15,7 +15,8 @@ import type { CardSearch } from "@/lib/stock-cards";
 import { transcriptSchema } from "@/lib/stt";
 import { kitNameForBrand } from "@/lib/style-kits";
 import { draftParts, templatePlanSchema, type TemplatePartDraft, type TemplatePlan } from "@/lib/template-edit";
-import { isTemplateId, normaliseHex, type TemplateId } from "@/lib/templates";
+import { isStudioTemplate, isTemplateId, normaliseHex, type TemplateId } from "@/lib/templates";
+import { parseBackground } from "@/lib/studio-background";
 
 // Template B-roll (owner, 7 Dec 2026; automatic since 11 Dec 2026: "no person picks the B-roll").
 // For a client with a template, after the audio check passes (task broll-search):
@@ -265,7 +266,14 @@ export async function startTemplateEdit(
   const choices = choicesFrom(review, input.picks);
   // The brand's colour as it is NOW (the client or the team may have changed it since the last video).
   const colour = normaliseHex(ctx.brand?.video_colour);
-  const plan = { ...planFromChoices(review, choices, input.extras), ...(input.studio ? { studio: input.studio } : {}), ...(colour ? { colour } : {}) };
+  // Studio Pop's background, also as it is NOW (owner, 16 Dec 2026).
+  const background = isStudioTemplate(review.template) ? parseBackground(ctx.brand?.video_background) : null;
+  const plan = {
+    ...planFromChoices(review, choices, input.extras),
+    ...(input.studio ? { studio: input.studio } : {}),
+    ...(colour ? { colour } : {}),
+    ...(background ? { background } : {}),
+  };
   if (!(await deps.reviews.claim(input.videoId, choices, input.admin))) throw new PlainError(BROLL_REVIEW_ERRORS.taken);
   const job: EditJob = {
     ...editJobFor(ctx),

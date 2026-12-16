@@ -3,7 +3,10 @@
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { createUploadAction, startUploadAction } from "@/app/(app)/admin/upload/actions";
+import { createUploadAction, startUploadAction, uploadBackgroundPhotoLinkAction } from "@/app/(app)/admin/upload/actions";
+import { BackgroundChoice } from "@/components/background-choice";
+import type { StudioBackground } from "@/lib/studio-background";
+import { isStudioTemplate } from "@/lib/templates";
 import { PersonFields, TemplateChoice, type LookChoice } from "@/components/admin/template-choice";
 import { ColourChoice } from "@/components/colour-choice";
 import { Button } from "@/components/ui/button";
@@ -38,6 +41,8 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
   const [personName, setPersonName] = useState("");
   const [personRole, setPersonRole] = useState("");
   const [colour, setColour] = useState("");
+  const [background, setBackground] = useState<StudioBackground | null>(null);
+  const studio = look !== "none" && isStudioTemplate(look);
   const [percent, setPercent] = useState<number | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -48,7 +53,7 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
     setMessage(null);
     setPercent(0);
     try {
-      const ticket = await createUploadAction({ title, fileName: file.name, size: file.size, template: look, personName, personRole, colour });
+      const ticket = await createUploadAction({ title, fileName: file.name, size: file.size, template: look, personName, personRole, colour, background: studio && background ? JSON.stringify(background) : "" });
       if (!ticket.ok) return setMessage({ ok: false, text: ticket.message });
       await send(ticket.url, file, setPercent);
       const started = await startUploadAction(ticket.id);
@@ -84,6 +89,7 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
       <TemplateChoice value={look} onChange={setLook} disabled={busy} />
       {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={busy} /> : null}
       {look !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={busy} /> : null}
+      {studio ? <BackgroundChoice value={background} onChange={setBackground} photoLink={uploadBackgroundPhotoLinkAction} brandColour={colour} disabled={busy} /> : null}
       <Button type="button" onClick={submit} disabled={busy} className="w-full sm:w-auto">
         <Upload aria-hidden /> {busy ? `Uploading… ${percent}%` : "Upload and edit"}
       </Button>

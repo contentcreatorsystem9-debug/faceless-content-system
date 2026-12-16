@@ -83,7 +83,14 @@ export async function removeUpload(id: string): Promise<void> {
   const runs = `final/${UPLOAD_BRAND}/${id}/runs`;
   const { data: files, error } = await videos().list(runs, { limit: 1000 });
   if (error) fail("list the finished files", error);
-  const paths = [...(files ?? []).map((f) => `${runs}/${f.name}`), `raw/${UPLOAD_BRAND}/${id}.mp4`, progressPath(UPLOAD_BRAND, id)];
+  // Its Studio Pop background photo too (each upload sends its own photo to backgrounds/uploads/).
+  const photo = (await getUpload(id))?.background?.photo;
+  const paths = [
+    ...(files ?? []).map((f) => `${runs}/${f.name}`),
+    `raw/${UPLOAD_BRAND}/${id}.mp4`,
+    progressPath(UPLOAD_BRAND, id),
+    ...(photo?.startsWith("backgrounds/uploads/") ? [photo] : []),
+  ];
   const removed = await videos().remove(paths);
   if (removed.error) fail("remove the videos", removed.error);
   const { data: source, error: sourceError } = await sources().list(SOURCE_FOLDER, { search: id, limit: 5 });

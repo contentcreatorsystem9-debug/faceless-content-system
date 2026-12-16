@@ -9,6 +9,7 @@ import { buildSfxArgs, sfxCues } from "@/lib/sfx";
 import { applyStudioRules, type StudioPartInput } from "@/lib/studio-director";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
 import { FACE_REF } from "@/lib/templates";
+import type { StudioBackground } from "@/lib/studio-background";
 import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 
 // `npm run studio:preview` (by hand, on the laptop; spends nothing: no Claude, no HeyGen). Runs the
@@ -17,7 +18,8 @@ import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 // composition, then the voice and the sound effects the edit would add. Two videos: with the
 // speaker cut out (STUDIO_PERSON, a transparent video of the same clip) and without (the fallback).
 // Output: ../logs/studio-pop/. STUDIO_SCALE=0.5 renders at half size (quicker look); STUDIO_COLOUR=#2563EB
-// tries a brand colour.
+// tries a brand colour. STUDIO_BACKGROUNDS=1 (with STUDIO_PERSON): no videos, instead still pictures
+// of every background (lib/studio-background.ts) at a few moments → ../logs/studio-pop/backgrounds/.
 
 const ROOT = process.cwd();
 const OUT = process.env.STUDIO_OUT_DIR || path.resolve(ROOT, "..", "logs", "studio-pop");
@@ -101,8 +103,50 @@ test("Studio Pop preview", async () => {
   const direction = applyStudioRules(PARTS, ANSWER);
   console.info(`[studio] blocks: ${direction.parts.map((p) => p.block).join(", ")}`);
   const scale = Number(process.env.STUDIO_SCALE ?? "1");
-  const { renderMedia, selectComposition } = await import("@remotion/renderer");
+  const { renderMedia, renderStill, selectComposition } = await import("@remotion/renderer");
+  if (process.env.STUDIO_BACKGROUNDS && PERSON) {
+    // A photo for the "Your photo" background: one frame of a stock clip.
+    ffmpeg(["-ss", "2", "-i", path.join(MEDIA, "apartment.mp4"), "-frames:v", "1", "-q:v", "3", path.join(publicDir, "media", "background.jpg")]);
+    media.background = { src: "media/background.jpg", duration_s: 1, still: true };
+  }
   const serveUrl = await bundleRemotion({ entryPoint: path.join(ROOT, "remotion", "index.ts"), publicDir, root: ROOT });
+  if (process.env.STUDIO_BACKGROUNDS && PERSON) {
+    const dir = path.join(OUT, "backgrounds");
+    await mkdir(dir, { recursive: true });
+    const layout = layoutStudio({
+      parts: PARTS.map((p, i) => ({ n: p.n, role: p.role, start_s: p.start_s, end_s: p.end_s, words: wordsIn(WORDS, p.start_s, p.end_s), choice: direction.parts[i]!, media: p.media })),
+      face: FACE_REF,
+      cutout: true,
+      followText: "saare hotels full",
+      seed: "preview",
+    });
+    const tries: { name: string; background: StudioBackground }[] = [
+      { name: "studio-grey", background: { kind: "studio", colour: null, pattern: "dots", photo: null } },
+      { name: "studio-navy", background: { kind: "studio", colour: "#1E2A5A", pattern: "dots", photo: null } },
+      { name: "solid-peach", background: { kind: "solid", colour: "#F6D7C3", pattern: "dots", photo: null } },
+      { name: "gradient-brand", background: { kind: "gradient", colour: null, pattern: "dots", photo: null } },
+      { name: "moving-teal", background: { kind: "moving", colour: "#0E7C7B", pattern: "dots", photo: null } },
+      { name: "pattern-dots-cream", background: { kind: "pattern", colour: "#F3EEE4", pattern: "dots", photo: null } },
+      { name: "pattern-grid-black", background: { kind: "pattern", colour: "#16161A", pattern: "grid", photo: null } },
+      { name: "pattern-lines-brand", background: { kind: "pattern", colour: null, pattern: "lines", photo: null } },
+      { name: "blur", background: { kind: "blur", colour: null, pattern: "dots", photo: null } },
+      { name: "room", background: { kind: "room", colour: null, pattern: "dots", photo: null } },
+      { name: "photo", background: { kind: "photo", colour: null, pattern: "dots", photo: "backgrounds/preview/photo.jpg" } },
+    ];
+    for (const { name, background } of tries) {
+      const props: StudioReelProps = {
+        duration_s: TOTAL_S, person: { src: "media/person.webm" }, face: { src: "media/face.mp4", duration_s: VOICE_S }, media, ...layout, words: WORDS,
+        ...(process.env.STUDIO_COLOUR ? { colour: process.env.STUDIO_COLOUR } : {}), name: "Zain", role: "Business coach", end_card: { start_s: VOICE_S, still_s: 0 }, background,
+      };
+      const composition = await selectComposition({ serveUrl, id: "StudioReel", inputProps: props });
+      for (const at of [1.2, 9.4, 15.6]) {
+        await renderStill({ serveUrl, composition, inputProps: props, frame: Math.round(at * 30), output: path.join(dir, `${name}-${at}s.jpg`), imageFormat: "jpeg", jpegQuality: 80, scale: 0.4, overwrite: true, chromiumOptions: process.platform === "win32" ? { gl: "angle" as const } : {} });
+      }
+      console.info(`[studio] background ${name} done`);
+    }
+    await rm(work, { recursive: true, force: true });
+    return;
+  }
   try {
     for (const cutout of PERSON ? [true, false] : [false]) {
       const layout = layoutStudio({

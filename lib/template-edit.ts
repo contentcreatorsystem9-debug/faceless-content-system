@@ -4,6 +4,7 @@ import { normalizeToken } from "@/lib/captions";
 import type { Beat } from "@/lib/style-kits";
 import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
 import { studioDirectionSchema } from "@/lib/studio-director";
+import { studioBackgroundSchema } from "@/lib/studio-background";
 import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
@@ -86,6 +87,8 @@ export const templatePlanSchema = z.object({
   no_circle: z.boolean().optional(),
   /** The brand's own colour (#RRGGBB) when the video was planned; absent = the template's colours. Kept for re-edits. */
   colour: z.string().regex(HEX_COLOUR).nullable().optional(),
+  /** Studio Pop: what stands behind the cut-out speaker (lib/studio-background.ts), read like the colour. Kept for re-edits. */
+  background: studioBackgroundSchema.nullable().optional(),
 });
 export type TemplatePlan = z.infer<typeof templatePlanSchema>;
 

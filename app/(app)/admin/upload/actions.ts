@@ -15,7 +15,9 @@ import { editJobFor } from "@/lib/qa/edit-job";
 import { proposeRevision, startRevision } from "@/lib/qa/revision";
 import { proposalState } from "@/lib/qa/revision-answer";
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
-import { BAD_COLOUR, normaliseHex, TEMPLATE_IDS } from "@/lib/templates";
+import { backgroundPhotoExists, backgroundPhotoUploadLink, BACKGROUND_PHOTO_ERRORS } from "@/lib/background-photo";
+import { BAD_BACKGROUND, backgroundFromForm, type PhotoLinkResult } from "@/lib/studio-background";
+import { BAD_COLOUR, isStudioTemplate, normaliseHex, TEMPLATE_IDS, type TemplateId } from "@/lib/templates";
 import { extensionOf, isBusy, UPLOAD_EXTENSIONS, type UploadMeta } from "@/lib/uploads/meta";
 import { correctedPlan, ctaOf, hookOf } from "@/lib/uploads/script";
 import { getUpload, removeUpload, saveUpload, sourceExists, sourceUploadLink, uploadContext, uploadRevisionStore } from "@/lib/uploads/store";
@@ -39,12 +41,37 @@ const look = {
     .trim()
     .default("")
     .refine((v) => v === "" || normaliseHex(v) !== null, BAD_COLOUR),
+  // Studio Pop only (16 Dec 2026): "" = the template's own, else the background as JSON.
+  background: z
+    .string()
+    .max(2000)
+    .default("")
+    .refine((v) => backgroundFromForm(v, UPLOAD_PHOTO_FOLDER) !== "bad", BAD_BACKGROUND),
 };
-const lookFields = (input: { template: string; personName: string; personRole: string; colour: string }) => ({
+/** Upload & Edit background photos have no brand: they sit in backgrounds/uploads/. */
+const UPLOAD_PHOTO_FOLDER = "uploads";
+const backgroundOf = (input: { template: string; background: string }) => {
+  if (input.template === "none" || !isStudioTemplate(input.template as TemplateId)) return null;
+  const value = backgroundFromForm(input.background, UPLOAD_PHOTO_FOLDER);
+  return value === "bad" ? null : value;
+};
+/** A chosen photo must really be in storage. */
+async function photoProblem(input: { template: string; background: string }): Promise<string | null> {
+  const background = backgroundOf(input);
+  return background?.kind === "photo" && !(await backgroundPhotoExists(background.photo!)) ? BACKGROUND_PHOTO_ERRORS.missing : null;
+}
+
+/** Upload & Edit → Studio Pop → "Your photo": an upload link for the background photo. */
+export async function uploadBackgroundPhotoLinkAction(input: { type: string; size: number }): Promise<PhotoLinkResult> {
+  await requireAdmin();
+  return backgroundPhotoUploadLink(UPLOAD_PHOTO_FOLDER, String(input?.type ?? ""), Number(input?.size));
+}
+const lookFields = (input: { template: string; personName: string; personRole: string; colour: string; background: string }) => ({
   template: input.template === "none" ? null : (input.template as UploadMeta["template"]),
   person_name: input.personName || null,
   person_role: input.personRole || null,
   colour: input.template === "none" ? null : normaliseHex(input.colour),
+  background: backgroundOf(input),
 });
 
 const newUpload = z.object({
@@ -67,10 +94,13 @@ export async function createUploadAction(input: {
   personName?: string;
   personRole?: string;
   colour?: string;
+  background?: string;
 }): Promise<{ ok: true; id: string; url: string } | { ok: false; message: string }> {
   await requireAdmin();
   const parsed = newUpload.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Please check the form." };
+  const missingPhoto = await photoProblem(parsed.data);
+  if (missingPhoto) return { ok: false, message: missingPhoto };
   const extension = extensionOf(parsed.data.fileName);
   if (!extension) return { ok: false, message: `Choose a video file (${UPLOAD_EXTENSIONS.join(", ")}).` };
   try {
@@ -144,6 +174,7 @@ export async function changeUploadLookAction(_prev: ActionState, formData: FormD
     personName: formData.get("personName") ?? undefined,
     personRole: formData.get("personRole") ?? undefined,
     colour: formData.get("colour") ?? undefined,
+    background: formData.get("background") ?? undefined,
   });
   if (!id.success) return { status: "error", message: NOT_FOUND };
   if (!chosen.success)
@@ -151,6 +182,8 @@ export async function changeUploadLookAction(_prev: ActionState, formData: FormD
       status: "error",
       message: chosen.error.issues[0]?.message ?? "Please check the form.",
     };
+  const missingPhoto = await photoProblem(chosen.data);
+  if (missingPhoto) return { status: "error", message: missingPhoto };
   const meta = await getUpload(id.data);
   if (!meta) return { status: "error", message: NOT_FOUND };
   if (isBusy(meta) || meta.status === "queued") return { status: "error", message: "This video is already being edited." };

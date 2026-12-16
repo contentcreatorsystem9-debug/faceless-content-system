@@ -76,6 +76,37 @@ Studio Pop is a new template that copies the reference reels the owner shared on
 - **Tests:** `tests/unit/render.test.ts` (webm asked only for Studio Pop, one fallback, never a third POST, 5xx = unknown), `tests/unit/render-complete.test.ts` (.webm path), `tests/unit/edit-flow.test.ts` (flatten + alpha cut-out, no MODNet), `tests/integration/transparent-video-ffmpeg.test.ts` (real FFmpeg: opaque MP4 on the studio colour with sound, 720x1280 transparent speaker).
 - **Not checked (needs the first real Studio Pop render, with Zee's OK):** whether our twin was trained with matting, whether Turbo accepts webm, the price of a webm render (`POST /v3/pricing/estimate` is free), the WebM's size and sound.
 
+### Backgrounds and text colour (built 16 Dec 2026, owner: "jo options tum ny btay hain bna do", both sides, hex accepted; nothing rendered on HeyGen or Claude)
+
+Studio Pop cuts the speaker out, so the client or the team picks what stands behind them
+(`lib/studio-background.ts`): **Template's own** (the soft grey studio; also what every brand gets
+when nothing is chosen), Studio light, Plain colour, Gradient, Moving colour, Pattern (dots / grid /
+lines), Blurred room, Your room (the sharp room, the words sit between it and the speaker) and Your
+photo (JPG/PNG/WebP up to 10 MB). Colour kinds take "Same as the video colour", the 10 swatches, the
+colour picker or a hex code (the same `ColourChoice` box).
+
+- **Text by itself:** dark colours and every picture → white words with a soft shadow (the old
+  `ON_PHOTO` look, also the small marks and the name tag); light colours → near-black words.
+- **Brand colour by itself:** when it would vanish into the background (contrast < 1.7, e.g. a red
+  brand on a red gradient) a paler and a deeper version are tried and the one that reads best on
+  BOTH the background and the white caption pills wins (`backgroundLook`).
+- **Where:** client Your brand → Your video look, admin client page → Video template, Upload &
+  Edit (new upload and Change the look). Only shown when Studio Pop is picked; other templates are
+  unchanged. Saved on `brands.video_background` (jsonb; uploads keep `background` in their JSON),
+  read when each edit starts (like the colour) and kept in `template_plan.background` for re-edits.
+- **Photo:** the browser sends it straight to the private videos bucket
+  (`backgrounds/<brand>/<random>.<ext>`, `backgrounds/uploads/…` for Upload & Edit) through a
+  signed link (`lib/background-photo.ts`); the save checks it is in the brand's own folder and
+  really arrived. The worker fetches it for the drawing; if it is gone the soft studio is used and
+  the edit goes on. Deleting a client removes `backgrounds/<brand>/`; deleting an upload removes its
+  photo.
+- **Migration `20261216020000` (owner runs it):** the column, plus the videos bucket now also takes
+  `video/webm` (Part 3's transparent twin: the live bucket allowed only mp4/srt/vtt/json, checked
+  16 Dec 2026, so a transparent render would have been refused when saved) and jpg/png/webp. Until
+  it is run the background box stays hidden.
+- **Stills:** `STUDIO_BACKGROUNDS=1 npm run studio:preview` (with `STUDIO_FACE` and
+  `STUDIO_PERSON`) → `../logs/studio-pop/backgrounds/` (11 backgrounds × 3 moments).
+
 ### Part 4: live
 - Push, `npm run trigger:deploy`, and the live check, only when the owner says.
 

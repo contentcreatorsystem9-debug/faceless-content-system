@@ -2,7 +2,9 @@
 
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
-import { changeUploadLookAction, deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction } from "@/app/(app)/admin/upload/actions";
+import { changeUploadLookAction, deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction, uploadBackgroundPhotoLinkAction } from "@/app/(app)/admin/upload/actions";
+import { BackgroundChoice } from "@/components/background-choice";
+import type { StudioBackground } from "@/lib/studio-background";
 import { PersonFields, TemplateChoice, type LookChoice } from "@/components/admin/template-choice";
 import { ColourChoice } from "@/components/colour-choice";
 import { announce } from "@/components/progress/announcer";
@@ -13,7 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import type { ActionState } from "@/lib/plain-error";
 import type { SceneRow } from "@/lib/qa/revision";
 import type { FaceSettings } from "@/lib/template-edit";
-import { VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
+import { isStudioTemplate, VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
 // One uploaded video, laid out like a QA queue card: player, download, music, scenes and comment,
 // the heard words, and delete. No approve / reject: it is the team's own video.
@@ -33,7 +35,7 @@ export type UploadCardData = {
   voiceUrl: string | null;
   scenes: SceneRow[] | null;
   onTemplate: boolean;
-  look: { template: TemplateId | null; personName: string; personRole: string; colour: string | null };
+  look: { template: TemplateId | null; personName: string; personRole: string; colour: string | null; background: StudioBackground | null };
   music: { name: string | null; percent: number } | null;
   face: FaceSettings | null;
 };
@@ -63,6 +65,7 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
   const [personName, setPersonName] = useState(item.look.personName);
   const [personRole, setPersonRole] = useState(item.look.personRole);
   const [colour, setColour] = useState(item.look.colour ?? "");
+  const [background, setBackground] = useState<StudioBackground | null>(item.look.background);
   const ready = item.status === "ready";
 
   return (
@@ -121,6 +124,9 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
               <TemplateChoice value={look} onChange={setLook} disabled={changing} />
               {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={changing} /> : null}
               {look !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={changing} /> : null}
+              {look !== "none" && isStudioTemplate(look) ? (
+                <BackgroundChoice value={background} onChange={setBackground} photoLink={uploadBackgroundPhotoLinkAction} brandColour={colour} disabled={changing} />
+              ) : null}
               <p className="text-muted-foreground text-xs">The video is made again in this look, with new clips and music. The words heard stay the same.</p>
               <Button type="submit" variant="outline" disabled={changing}>
                 {changing ? "Starting…" : "Make it in this look"}

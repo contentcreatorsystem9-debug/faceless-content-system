@@ -363,9 +363,10 @@ describe("runEditJob", () => {
     });
 
     // Studio Pop part 3 (owner + Sir, 16 Dec 2026): HeyGen's transparent render (WebM with alpha).
-    const studioRun = async (rawBytes: Uint8Array | null, alpha: boolean) => {
+    const studioRun = async (rawBytes: Uint8Array | null, alpha: boolean, background?: { plan: unknown; photo?: { path: string; bytes: Uint8Array } }) => {
       const m = memory();
       if (rawBytes) m.stored.set(RAW, { bytes: rawBytes, type: "video/webm" });
+      if (background?.photo) m.stored.set(background.photo.path, { bytes: background.photo.bytes, type: "image/jpeg" });
       const studio = vi.fn(async (input: { outFile: string }) => {
         await writeFile(input.outFile, Buffer.from("studio picture"));
         return { render_s: 20, frames: 240 };
@@ -382,10 +383,12 @@ describe("runEditJob", () => {
       };
       const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
       const outcome = await runEditJob(
-        { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const } },
+        { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const, ...(background ? { background: background.plan as never } : {}) } },
         { ...m, studio, cutout, probeAlpha: async () => alpha, cardDownload, ffmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
       );
-      const input = studio.mock.calls[0]?.[0] as unknown as { person: { file: string } | null; face: { file: string } } | undefined;
+      const input = studio.mock.calls[0]?.[0] as unknown as
+        | { person: { file: string } | null; face: { file: string }; media: Record<string, { file: string; still?: boolean }>; props: { background?: { kind: string } } }
+        | undefined;
       return { outcome, transparentCalls, cutout, input };
     };
     const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
@@ -415,6 +418,26 @@ describe("runEditJob", () => {
       expect(outcome.status).toBe("edited");
       expect(transparentCalls).toHaveLength(0);
       expect(cutout).toHaveBeenCalledTimes(1);
+    });
+
+    it("Studio Pop background (16 Dec 2026): the chosen one reaches the drawing; a photo is fetched from storage", async () => {
+      const PHOTO = `backgrounds/${BRAND}/a1b2.jpg`;
+      const plan = { kind: "photo", colour: null, pattern: "dots", photo: PHOTO };
+      const shown = await studioRun(null, false, { plan, photo: { path: PHOTO, bytes: new Uint8Array([0xff, 0xd8, 0xff, 1]) } });
+      expect(shown.outcome.status).toBe("edited");
+      expect(shown.input!.props.background).toEqual(plan);
+      expect(shown.input!.media.background).toMatchObject({ still: true });
+      expect(shown.input!.media.background!.file).toMatch(/background\.jpg$/);
+      // The photo is gone from storage: the edit goes on with the soft studio.
+      const gone = await studioRun(null, false, { plan });
+      expect(gone.outcome.status).toBe("edited");
+      expect(gone.input!.props.background?.kind).toBe("studio");
+      expect(gone.input!.media.background).toBeUndefined();
+      // A colour background needs no file.
+      const solid = await studioRun(null, false, { plan: { kind: "solid", colour: "#1E2A5A", pattern: "dots", photo: null } });
+      expect(solid.input!.props.background?.kind).toBe("solid");
+      // None chosen: the drawing gets no background (= the soft grey studio).
+      expect((await studioRun(null, false)).input!.props).not.toHaveProperty("background");
     });
 
     it("a template clip Gate 5 rejected, or one that fails to download, becomes a design over the speaker", async () => {

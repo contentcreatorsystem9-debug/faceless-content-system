@@ -8,7 +8,7 @@ import type { HeygenDeleteResult } from "@/lib/heygen";
 //   1. HeyGen: every video we made there, the twin (avatar group + all its looks), the cloned voice.
 //      A 404 counts as done. If HeyGen fails, NOTHING else is touched (we still need the ids to
 //      try again), and the admin gets a plain "try again".
-//   2. Our files: consent clips (consent-clips/<brand>/…) and videos (raw/, final/, progress/<brand>/).
+//   2. Our files: consent clips (consent-clips/<brand>/…) and videos (raw/, final/, progress/, backgrounds/<brand>/).
 //   3. The background jobs still editing this client's videos are stopped (best effort).
 //   4. Optional: one "your data is deleted" email to the client (before the rows go, it needs the brand).
 //   5. Every email row for this client in email_outbox (they hold the address and the text).
@@ -105,7 +105,7 @@ export function sameClientName(typed: string, name: string): boolean {
 /** Where this client's files live in Storage. */
 export function clientFilePrefixes(brandId: string): { consents: string[]; videos: string[] } {
   if (!/^[0-9a-f-]{36}$/i.test(brandId)) throw new PlainError("That client was not found.");
-  return { consents: [`${brandId}/`], videos: [`raw/${brandId}/`, `final/${brandId}/`, `progress/${brandId}/`] };
+  return { consents: [`${brandId}/`], videos: [`raw/${brandId}/`, `final/${brandId}/`, `progress/${brandId}/`, `backgrounds/${brandId}/`] };
 }
 
 export async function deleteClientForever(input: DeleteClientInput, deps: DeleteClientDeps): Promise<DeleteClientResult> {

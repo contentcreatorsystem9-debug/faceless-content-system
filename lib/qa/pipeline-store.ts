@@ -54,7 +54,8 @@ const VIDEO_COLUMNS =
 const BRAND_COLUMNS_BEFORE_TEMPLATES =
   "id, owner_id, name, niche, audience, offers, tone, sound_answers, samples, banned_words, language, profile_md, pillars, words_per_second, is_managed, autopilot_level, style_kit";
 const BRAND_COLUMNS_BEFORE_COLOUR = `${BRAND_COLUMNS_BEFORE_TEMPLATES}, video_template`;
-const BRAND_COLUMNS = `${BRAND_COLUMNS_BEFORE_COLOUR}, video_colour`;
+const BRAND_COLUMNS_BEFORE_BACKGROUND = `${BRAND_COLUMNS_BEFORE_COLOUR}, video_colour`;
+const BRAND_COLUMNS = `${BRAND_COLUMNS_BEFORE_BACKGROUND}, video_background`;
 /** Postgres "undefined column": a database where migration 20261207010000 has not been run yet. */
 const UNDEFINED_COLUMN = "42703";
 
@@ -77,6 +78,9 @@ export function createPipelineStore(): PipelineStore {
           // column": then the same row without the brand colour (20261211010000), then without a template.
           const full = await db.from("brands").select(BRAND_COLUMNS).eq("id", video.brand_id).maybeSingle();
           if (full.error?.code !== UNDEFINED_COLUMN) return full;
+          // Before 20261216020000 (Studio Pop backgrounds): the same row without the background.
+          const noBackground = await db.from("brands").select(BRAND_COLUMNS_BEFORE_BACKGROUND).eq("id", video.brand_id).maybeSingle();
+          if (noBackground.error?.code !== UNDEFINED_COLUMN) return noBackground;
           const noColour = await db.from("brands").select(BRAND_COLUMNS_BEFORE_COLOUR).eq("id", video.brand_id).maybeSingle();
           if (noColour.error?.code !== UNDEFINED_COLUMN) return noColour;
           return db.from("brands").select(BRAND_COLUMNS_BEFORE_TEMPLATES).eq("id", video.brand_id).maybeSingle();

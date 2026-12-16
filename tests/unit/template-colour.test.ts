@@ -44,6 +44,12 @@ describe("brand colour on the video templates (owner, 11 Dec 2026)", () => {
     const named = withPerson(job, { person_name: "Zain", person_role: "Coach", colour: "#22C55E" });
     expect(named.scenesBrand?.name).toBe("Zain");
     expect(named.templatePlan?.colour).toBe("#22C55E");
+    // Studio Pop's background (16 Dec 2026) goes on Studio Pop edits only.
+    const bg = { kind: "solid" as const, colour: "#1E2A5A", pattern: "dots" as const, photo: null };
+    const studio = { templatePlan: { template: "studio_pop", parts: [] } } as unknown as EditJob;
+    expect(withPerson(studio, { person_name: null, person_role: null, colour: null, background: bg }).templatePlan?.background).toEqual(bg);
+    expect(withPerson(job, { person_name: null, person_role: null, colour: null, background: bg }).templatePlan).not.toHaveProperty("background");
+    expect(withPerson(studio, { person_name: null, person_role: null, colour: null, background: null }).templatePlan).not.toHaveProperty("background");
     // The old style (no template) is left alone.
     const plain = {} as EditJob;
     expect(withPerson(plain, { person_name: "Zain", person_role: null, colour: "#22C55E" })).toBe(plain);
