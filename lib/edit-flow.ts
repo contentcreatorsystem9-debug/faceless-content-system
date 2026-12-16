@@ -15,7 +15,7 @@ import { parseLoudnormJson, type MusicLibrary } from "@/lib/music";
 import { pickMusicBed } from "@/lib/music-store";
 import { PlainError } from "@/lib/plain-error";
 import { parseSilenceRanges } from "@/lib/qa/audio-checks";
-import { AUDIO_QA, EDIT, MUSIC, SCENES } from "@/lib/qa/config";
+import { AUDIO_QA, CUTOUT, EDIT, MUSIC, SCENES } from "@/lib/qa/config";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { buildGraphicsLayerProps, GRAPHICS_LAYER, type GraphicsLayerProps } from "@/lib/graphics-layer";
 import { getSttProvider, transcriptSchema, type SttProvider, type Transcript } from "@/lib/stt";
@@ -36,6 +36,7 @@ import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } fro
 import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
+import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -243,6 +244,8 @@ export type EditDeps = {
     outFile: string;
     onProgress?: (fraction: number) => void;
   }) => Promise<{ render_s: number; frames: number }>;
+  /** True when a WebM carries an alpha channel. Default: lib/transparent-video.ts probeAlpha (ffprobe). */
+  probeAlpha?: (file: string) => Promise<boolean>;
   /** Studio Pop: the speaker cut out of the background (a transparent video file), or null. Absent = no cut-out. */
   cutout?: (file: string, durationS: number, workDir: string, onProgress?: (fraction: number) => void) => Promise<string | null>;
   /** Downloads a clip or photo the admin chose. Default: lib/stock-cards.ts downloadCard. */
@@ -450,7 +453,18 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
   };
   try {
     const rawFile = path.join(workDir, "raw.mp4");
-    await writeFile(rawFile, await deps.files.download(video.raw_path));
+    // Studio Pop part 3: a transparent HeyGen render (WebM with alpha). Everything below works on a
+    // plain MP4 of the speaker on a studio colour; the alpha is kept for the Studio Pop cut-out.
+    let alphaFile: string | null = null;
+    const rawBytes = await deps.files.download(video.raw_path);
+    if (isWebmBytes(rawBytes)) {
+      const webmFile = path.join(workDir, "raw.webm");
+      await writeFile(webmFile, rawBytes);
+      await deps.ffmpeg(flattenTransparentArgs({ input: webmFile, output: rawFile }), { timeoutS: CUTOUT.transparent_timeout_s });
+      alphaFile = (await (deps.probeAlpha ?? probeAlpha)(webmFile).catch(() => false)) ? webmFile : null;
+    } else {
+      await writeFile(rawFile, rawBytes);
+    }
 
     /** The soft sounds for these scenes and button presses, or null (silent kit, or it failed). */
     const makeSfx = async (scenes: { type: SceneType; start_s: number }[] | null, clicks: number[], durationS: number) => {
@@ -818,8 +832,21 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         const counts = Object.fromEntries(plan.parts.map((p) => [p.n, partMedia[p.n]?.length ?? 0]));
         const direction = applyStudioRules(studioInputsOf(plan.parts, counts), plan.studio?.parts ?? null);
         plan.studio = { by: plan.studio?.by ?? "rules", parts: direction.parts };
-        // The speaker cut out (lib/cutout*.ts); none or a failure = the speaker's own video fills the frame.
-        const personFile = deps.cutout
+        // The speaker cut out: from HeyGen's own transparent render when there is one (seconds), else
+        // MODNet (lib/cutout.ts, Upload & Edit); none or a failure = the speaker's own video fills the frame.
+        const fromAlpha = async (file: string): Promise<string | null> => {
+          const person = path.join(workDir, "person.webm");
+          try {
+            await deps.ffmpeg(alphaPersonArgs({ input: file, output: person }), { timeoutS: CUTOUT.transparent_timeout_s });
+            return person;
+          } catch (error) {
+            logAdminError("[edit] the transparent render could not be cut out; Studio Pop uses the full picture", { videoId: video.id }, error);
+            return null;
+          }
+        };
+        const personFile = alphaFile
+          ? await fromAlpha(alphaFile)
+          : deps.cutout
           ? await deps.cutout(rawFile, durationS, workDir, (fraction) => deps.progress?.(STAGE_START.scenes! + fraction * (SCENES_SEARCH_END - STAGE_START.scenes!), "cutting out")).catch((error) => {
               logAdminError("[edit] speaker cut-out failed; Studio Pop uses the full picture", { videoId: video.id }, error);
               return null;

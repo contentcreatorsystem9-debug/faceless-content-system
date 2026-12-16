@@ -290,6 +290,67 @@ describe("renderVideo: money rules", () => {
   });
 });
 
+describe("Studio Pop part 3: the twin without a background (owner + Sir, 16 Dec 2026)", () => {
+  it("a brand on Studio Pop asks HeyGen for output_format webm (and never a background)", async () => {
+    const video = await queuedPostVideo();
+    mem.brand(BRAND_ID)!.video_template = "studio_pop";
+    const fake = fakeFetch([json({ data: { video_id: "hg_webm_1" } })]);
+    const result = await renderVideo(video.id, { videos: mem.store, heygen: liveClient(fake), spend: spend.store, confirmSpend: true });
+    expect(result).toEqual({ status: "started", heygenVideoId: "hg_webm_1" });
+    const body = JSON.parse(String(fake.calls[0].init.body));
+    expect(body.output_format).toBe("webm");
+    expect(body).not.toHaveProperty("background");
+    expect(body).not.toHaveProperty("remove_background");
+  });
+
+  it("every other template, no template, and likeness tests: the normal MP4 (no output_format)", async () => {
+    const video = await queuedPostVideo();
+    mem.brand(BRAND_ID)!.video_template = "bold_pop";
+    const fake = fakeFetch([json({ data: { video_id: "hg_mp4_1" } })]);
+    await renderVideo(video.id, { videos: mem.store, heygen: liveClient(fake), spend: spend.store, confirmSpend: true });
+    expect(JSON.parse(String(fake.calls[0].init.body))).not.toHaveProperty("output_format");
+  });
+
+  it("HeyGen refuses the webm (400, nothing rendered): asks ONCE more for the normal video, same engine and claim", async () => {
+    const video = await queuedPostVideo();
+    mem.brand(BRAND_ID)!.video_template = "studio_pop";
+    const fake = fakeFetch([
+      json({ error: { code: "invalid_parameter", message: "This video avatar does not support webm output." } }, 400),
+      json({ data: { video_id: "hg_mp4_2" } }),
+    ]);
+    const result = await renderVideo(video.id, { videos: mem.store, heygen: liveClient(fake), spend: spend.store, confirmSpend: true });
+    expect(result).toEqual({ status: "started", heygenVideoId: "hg_mp4_2" });
+    expect(fake.calls).toHaveLength(2);
+    const [first, second] = fake.calls.map((c) => JSON.parse(String(c.init.body)));
+    expect(first.output_format).toBe("webm");
+    expect(second).not.toHaveProperty("output_format");
+    expect(second.engine).toEqual(first.engine);
+    expect(mem.videos[0]).toMatchObject({ status: "rendering", heygen_video_id: "hg_mp4_2", error: null });
+    expect(spend.rows.map((r) => r.status)).toEqual(["failed", "succeeded"]);
+  });
+
+  it("a second refusal (or any refusal on a normal render) is a plain failure: never a third POST", async () => {
+    const video = await queuedPostVideo();
+    mem.brand(BRAND_ID)!.video_template = "studio_pop";
+    const fake = fakeFetch([json({ error: { code: "invalid_parameter" } }, 400), json({ error: { code: "invalid_parameter" } }, 400)]);
+    await expect(
+      renderVideo(video.id, { videos: mem.store, heygen: liveClient(fake), spend: spend.store, confirmSpend: true }),
+    ).rejects.toThrow("HeyGen refused the request (invalid_parameter).");
+    expect(fake.calls).toHaveLength(2);
+    expect(mem.videos[0]).toMatchObject({ status: "failed", render_started_at: null });
+  });
+
+  it("a 500 on the webm POST is the unknown state as before (no second POST: HeyGen may be rendering)", async () => {
+    const video = await queuedPostVideo();
+    mem.brand(BRAND_ID)!.video_template = "studio_pop";
+    const fake = fakeFetch([json({ error: { code: "internal" } }, 500)]);
+    const sleep = vi.fn(async () => {});
+    const result = await renderVideo(video.id, { videos: mem.store, heygen: liveClient(fake, sleep), spend: spend.store, confirmSpend: true });
+    expect(result).toEqual({ status: "unknown" });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
 describe("renderVideo: never twice, pause switches, caps", () => {
   it("heygen_video_id already saved: never POSTs again", async () => {
     const video = await queuedPostVideo();

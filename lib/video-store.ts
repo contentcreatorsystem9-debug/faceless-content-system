@@ -141,7 +141,7 @@ export function createVideoStore(): VideoStore {
       if (error) fail("update post status", error);
     },
     async getBrand(brandId) {
-      const { data, error } = await db.from("brands").select("id, name, engine, paused").eq("id", brandId).maybeSingle();
+      const { data, error } = await db.from("brands").select("id, name, engine, paused, video_template").eq("id", brandId).maybeSingle();
       if (error) fail("load brand", error);
       return data ?? null;
     },

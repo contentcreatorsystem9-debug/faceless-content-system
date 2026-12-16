@@ -47,7 +47,14 @@ export type VideoPatch = Partial<
   Pick<VideoRow, "heygen_video_id" | "status" | "raw_path" | "duration_s" | "render_started_at" | "rendered_at" | "error">
 >;
 
-export type RenderBrand = { id: string; name: string; engine: string | null; paused: boolean };
+export type RenderBrand = {
+  id: string;
+  name: string;
+  engine: string | null;
+  paused: boolean;
+  /** brands.video_template: a studio template (Studio Pop) asks HeyGen for a transparent twin. */
+  video_template?: string | null;
+};
 
 export type RenderablePost = {
   post: { id: string; brand_id: string; status: string; title: string };

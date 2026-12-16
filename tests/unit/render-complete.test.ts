@@ -165,6 +165,22 @@ describe("completeRender: success", () => {
     expect(mem.videos[0].rendered_at).not.toBeNull();
   });
 
+  it("Studio Pop part 3: a transparent WebM is saved as raw/<brand>/<video>.webm (video/webm), judged by its bytes", async () => {
+    const video = await renderingVideo();
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02, 0x03]);
+    const result = await completeRender(video.id, { ok: true, videoUrl: "https://files.heygen.ai/x.webm", durationS: 5.2 }, {
+      videos: mem.store,
+      heygen: mockClient(),
+      files: files.storage,
+      download: async () => webm,
+    });
+    expect(result).toEqual({ status: "rendered" });
+    const rawPath = `raw/${BRAND_ID}/${video.id}.webm`;
+    expect(files.files[rawPath]).toEqual({ bytes: webm, contentType: "video/webm" });
+    expect(files.files[`raw/${BRAND_ID}/${video.id}.mp4`]).toBeUndefined();
+    expect(mem.videos[0]).toMatchObject({ status: "rendered", raw_path: rawPath });
+  });
+
   it("updates brands.words_per_second from the real duration (13 words in 5.2 s = 2.5)", async () => {
     const video = await renderingVideo();
     await completeRender(video.id, { ok: true, videoUrl: null, durationS: 5.2 }, { videos: mem.store, heygen: mockClient(), files: files.storage, download });

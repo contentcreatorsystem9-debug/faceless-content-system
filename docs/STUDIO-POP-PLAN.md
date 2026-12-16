@@ -68,10 +68,13 @@ Studio Pop is a new template that copies the reference reels the owner shared on
 - Worker build: `onnxruntime-node` installed by name + external; `ENV ONNXRUNTIME_NODE_INSTALL=skip` (custom build extension in trigger.config.ts) so Linux does not download the CUDA files. First deploy: check the image log has no CUDA download and the run log shows `[cutout]`.
 - Re-edits that redraw the picture make the cut-out again (a few minutes); a music-only change does not.
 
-### Part 3: speaker cut-out for HeyGen videos (green background)
-- `remove_background` and a solid green background on `POST /v3/videos`, then an FFmpeg chroma key into a transparent video, which takes seconds.
-- This needs one small paid test render, after Sir's OK through the owner. Turbo plus background removal is not confirmed yet (`docs/HEYGEN-NOTES.md` (j)).
-- Only brands on Studio Pop render this way. A video is never rendered twice.
+### Part 3: speaker cut-out for HeyGen videos (built 16 Dec 2026; Sir's OK via the owner: "without background, only when Studio Pop is chosen")
+- **Render:** a post video of a brand whose `video_template` is a studio template (`STUDIO_TEMPLATES`) is sent with top-level `output_format: "webm"` (HeyGen docs "Transparent background" + "Create video", read again 16 Dec 2026: a VP9 WebM with alpha; background removal is automatic; a `background` value is rejected with it, so we send none). Every other template and every likeness test: the normal MP4, unchanged. `lib/heygen.ts` `NewVideo.transparent`, `lib/render.ts` `wantsTransparent`.
+- **HeyGen refuses the WebM** (a 4xx such as "This video avatar does not support webm output", e.g. a twin without matting, or Turbo not supporting it): nothing was rendered or charged, so we ask ONCE more for the normal MP4, same claim and same engine. A second refusal is the normal failure. A timeout or 5xx is the old "unknown" state (never a second POST).
+- **Saving:** `completeRender` looks at the downloaded bytes, not at what we asked: a WebM is saved as `raw/<brand>/<video>.webm` (`video/webm`), an MP4 as before (`lib/transparent-video.ts` `isWebmBytes`).
+- **Edit:** `runEditJob` flattens a WebM onto the studio colour (`CUTOUT.backdrop` 0xE9E5DF) into the usual `raw.mp4` (sound, speech-to-text, face finding and the base picture all use it, as before), and when the WebM has alpha, Studio Pop's `person.webm` comes straight from it (`alphaPersonArgs`, seconds; libvpx-vp9 decoder, since FFmpeg's own VP9 decoder drops alpha). No alpha → MODNet when the task offers it (Upload & Edit), else the speaker's own picture. Gates 3/4 read only the sound of the raw file, so they are unchanged.
+- **Tests:** `tests/unit/render.test.ts` (webm asked only for Studio Pop, one fallback, never a third POST, 5xx = unknown), `tests/unit/render-complete.test.ts` (.webm path), `tests/unit/edit-flow.test.ts` (flatten + alpha cut-out, no MODNet), `tests/integration/transparent-video-ffmpeg.test.ts` (real FFmpeg: opaque MP4 on the studio colour with sound, 720x1280 transparent speaker).
+- **Not checked (needs the first real Studio Pop render, with Zee's OK):** whether our twin was trained with matting, whether Turbo accepts webm, the price of a webm render (`POST /v3/pricing/estimate` is free), the WebM's size and sound.
 
 ### Part 4: live
 - Push, `npm run trigger:deploy`, and the live check, only when the owner says.

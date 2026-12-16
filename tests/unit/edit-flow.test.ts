@@ -362,6 +362,61 @@ describe("runEditJob", () => {
       expect(manifest.broll_credits.map((c) => c.clip)).toEqual(["pexels:1"]);
     });
 
+    // Studio Pop part 3 (owner + Sir, 16 Dec 2026): HeyGen's transparent render (WebM with alpha).
+    const studioRun = async (rawBytes: Uint8Array | null, alpha: boolean) => {
+      const m = memory();
+      if (rawBytes) m.stored.set(RAW, { bytes: rawBytes, type: "video/webm" });
+      const studio = vi.fn(async (input: { outFile: string }) => {
+        await writeFile(input.outFile, Buffer.from("studio picture"));
+        return { render_s: 20, frames: 240 };
+      });
+      const cutout = vi.fn(async (_file: string, _d: number, workDir: string) => path.join(workDir, "modnet.webm"));
+      const transparentCalls: string[][] = [];
+      const ffmpeg: FfmpegRunner = async (args) => {
+        if (args[args.indexOf("-i") - 1] === "libvpx-vp9") {
+          transparentCalls.push(args);
+          await writeFile(args.at(-1)!, Buffer.from("made"));
+          return { stderr: "" };
+        }
+        return okFfmpeg(args);
+      };
+      const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
+      const outcome = await runEditJob(
+        { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const } },
+        { ...m, studio, cutout, probeAlpha: async () => alpha, cardDownload, ffmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
+      );
+      const input = studio.mock.calls[0]?.[0] as unknown as { person: { file: string } | null; face: { file: string } } | undefined;
+      return { outcome, transparentCalls, cutout, input };
+    };
+    const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
+
+    it("Studio Pop: a transparent HeyGen render is flattened for the edit and the speaker comes from its alpha (no MODNet)", async () => {
+      const { outcome, transparentCalls, cutout, input } = await studioRun(WEBM, true);
+      expect(outcome.status).toBe("edited");
+      expect(transparentCalls).toHaveLength(2);
+      expect(transparentCalls[0]).toContain("libx264");
+      expect(transparentCalls[0]!.at(-1)).toMatch(/raw\.mp4$/);
+      expect(transparentCalls[1]!.at(-1)).toMatch(/person\.webm$/);
+      expect(cutout).not.toHaveBeenCalled();
+      expect(input!.person?.file).toMatch(/person\.webm$/);
+      expect(input!.face.file).toMatch(/raw\.mp4$/);
+    });
+
+    it("Studio Pop: a WebM without alpha is still flattened, then MODNet cuts the speaker out as for an upload", async () => {
+      const { outcome, transparentCalls, cutout, input } = await studioRun(WEBM, false);
+      expect(outcome.status).toBe("edited");
+      expect(transparentCalls).toHaveLength(1);
+      expect(cutout).toHaveBeenCalledTimes(1);
+      expect(input!.person?.file).toMatch(/modnet\.webm$/);
+    });
+
+    it("Studio Pop: a normal MP4 render (HeyGen refused the webm) is used as before: no flattening", async () => {
+      const { outcome, transparentCalls, cutout } = await studioRun(null, false);
+      expect(outcome.status).toBe("edited");
+      expect(transparentCalls).toHaveLength(0);
+      expect(cutout).toHaveBeenCalledTimes(1);
+    });
+
     it("a template clip Gate 5 rejected, or one that fails to download, becomes a design over the speaker", async () => {
       for (const setup of [{ avoid: ["pexels:1"], fails: false }, { avoid: [], fails: true }]) {
         const m = memory();

@@ -259,6 +259,13 @@ export type NewVideo = {
    * (lib/heygen-speech.ts). Omitted = HeyGen's default voice, as before.
    */
   voice?: { engine_type: string; model: string } | null;
+  /**
+   * Studio Pop (owner + Sir, 16 Dec 2026): ask for the twin WITHOUT a background. HeyGen docs
+   * "Transparent background" + "Create video" (read 16 Dec 2026): top-level `output_format: "webm"`
+   * gives a VP9 video with an alpha channel; background removal is then automatic, and a
+   * `background` value is rejected with it (we never send one). Needs a twin trained with matting.
+   */
+  transparent?: boolean;
 };
 export type WebhookEndpoint = { endpointId: string; secret: string | null };
 
@@ -557,6 +564,7 @@ export function createHeygenClient(overrides: Partial<HeygenDeps> = {}) {
       };
       if (input.callbackUrl) body.callback_url = input.callbackUrl;
       if (input.title) body.title = input.title;
+      if (input.transparent) body.output_format = "webm";
       if (input.voice) body.voice_settings = { engine_settings: { engine_type: input.voice.engine_type, model: input.voice.model } };
       const fixture = { data: { video_id: `video_mock_${input.callbackId}` } };
       const json = await call(fixture, "/v3/videos", { method: "POST", body });

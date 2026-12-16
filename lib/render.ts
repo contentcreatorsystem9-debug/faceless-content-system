@@ -8,6 +8,8 @@ import { releasePlanSlot, reservePlanSlot } from "@/lib/plan-slots";
 import { PlainError } from "@/lib/plain-error";
 import { HEYGEN_ENGINE, RENDER, WORDS_PER_SECOND } from "@/lib/qa/config";
 import { countWords } from "@/lib/scripts";
+import { STUDIO_TEMPLATES } from "@/lib/templates";
+import { isWebmBytes } from "@/lib/transparent-video";
 import type { RenderSample, VideoFiles, VideoRow, VideoStore } from "@/lib/video-store-types";
 
 // Making a video on HeyGen (Phase 3 item 7), and finishing it (item 8).
@@ -184,6 +186,12 @@ export async function createPostRender(postId: string, deps: { videos: VideoStor
   return video;
 }
 
+/** True when the brand's video template is a studio template (lib/templates.ts STUDIO_TEMPLATES). */
+async function wantsTransparent(brandId: string, store: VideoStore): Promise<boolean> {
+  const template = (await store.getBrand(brandId))?.video_template ?? null;
+  return template !== null && (STUDIO_TEMPLATES as readonly string[]).includes(template);
+}
+
 /** The text HeyGen should say, and the post it belongs to (null for likeness tests). */
 async function textFor(video: VideoRow, store: VideoStore): Promise<{ text: string; postId: string | null }> {
   if (video.kind === "likeness_test") return { text: likenessLine(), postId: null };
@@ -233,6 +241,11 @@ export async function renderVideo(videoId: string, deps: RenderDeps): Promise<Re
     }
   }
 
+  // Studio Pop (owner + Sir, 16 Dec 2026): a brand on a studio template gets its twin WITHOUT a
+  // background (a transparent WebM), so the edit cuts the speaker out in seconds. Every other
+  // template and every likeness test: the normal MP4, exactly as before.
+  const transparent = video.kind === "post" && (await wantsTransparent(video.brand_id, deps.videos));
+
   const claim = await deps.videos.claimRenderSlot(video.id, RENDER.max_concurrent);
   if (claim === "busy") return { status: "waiting" };
   if (claim === "missing") throw new PlainError("Video not found.");
@@ -248,8 +261,8 @@ export async function renderVideo(videoId: string, deps: RenderDeps): Promise<Re
   const counts = video.kind === "post" && video.attempt === 1;
   if (counts) await reservePlanSlot(video);
   let heygenVideoId: string;
-  try {
-    ({ videoId: heygenVideoId } = await withHeygenSpend(
+  const send = (withoutBackground: boolean) =>
+    withHeygenSpend(
       { kind: "render", brandId: video.brand_id, avatarId: avatar.id, videoId: video.id, mock: deps.heygen.mock, store: deps.spend },
       () =>
         deps.heygen.createVideo({
@@ -261,8 +274,22 @@ export async function renderVideo(videoId: string, deps: RenderDeps): Promise<Re
           callbackId: video.id,
           callbackUrl: deps.callbackUrl ?? null,
           title: video.kind === "likeness_test" ? `Likeness test ${video.engine}` : `Post video ${video.id}`,
+          transparent: withoutBackground,
         }),
-    ));
+    );
+  try {
+    try {
+      ({ videoId: heygenVideoId } = await send(transparent));
+    } catch (error) {
+      // HeyGen REFUSED the transparent video (a 4xx: nothing rendered, nothing charged), e.g. "This
+      // video avatar does not support webm output" (twin not trained with matting, or the engine).
+      // Same claim, same engine: ask once more for the normal video; the Studio Pop edit then keeps
+      // the speaker's own background. Anything else (timeouts, 5xx, our own checks) is handled below.
+      const refusedWebm = transparent && error instanceof HeygenError && error.code === "bad_request" && error.status !== undefined;
+      if (!refusedWebm) throw error;
+      console.warn(`[render] HeyGen refused the transparent video video=${video.id} status=${error.status}; asking for the normal one`);
+      ({ videoId: heygenVideoId } = await send(false));
+    }
   } catch (error) {
     const guarded = error instanceof SpendGuardError;
     const refused = error instanceof HeygenError && HEYGEN_DID_NOT_RENDER.includes(error.code);
@@ -294,10 +321,14 @@ const SAVE_FAILED = "Could not save the finished video. It will be tried again."
 const POLL_TIMEOUT = "HeyGen did not finish within 30 minutes. Check the HeyGen dashboard before rendering again.";
 const TEAM_REASON = "The video could not be made. The team will look at it.";
 
-/** Where the raw MP4 lives in the PRIVATE videos bucket. */
-export function rawVideoPath(video: Pick<VideoRow, "brand_id" | "id">): string {
-  return `raw/${video.brand_id}/${video.id}.mp4`;
+/**
+ * Where the raw render lives in the PRIVATE videos bucket: `.mp4`, or `.webm` for a transparent
+ * Studio Pop render (lib/cutout.ts flattens it for the edit and keeps its alpha for the cut-out).
+ */
+export function rawVideoPath(video: Pick<VideoRow, "brand_id" | "id">, kind: "mp4" | "webm" = "mp4"): string {
+  return `raw/${video.brand_id}/${video.id}.${kind}`;
 }
+
 
 /**
  * brands.words_per_second: the average of words/duration over the newest
@@ -361,11 +392,14 @@ export async function completeRender(
     return { status: (await failRender(video, error, deps.videos)) ? "failed" : "already_done" };
   }
 
-  const path = rawVideoPath(video);
+  let path = rawVideoPath(video);
   try {
     const download = deps.download ?? ((url: string | null) => deps.heygen.downloadVideo(url ?? ""));
     const bytes = await download(outcome.videoUrl);
-    await deps.files.upload(path, bytes, "video/mp4");
+    // We look at the bytes, not at what we asked for: HeyGen may have made the normal video.
+    const webm = isWebmBytes(bytes);
+    if (webm) path = rawVideoPath(video, "webm");
+    await deps.files.upload(path, bytes, webm ? "video/webm" : "video/mp4");
   } catch (error) {
     // A refused link (lib/safe-download.ts) gets its own plain reason; never the URL.
     const refused = error instanceof HeygenError && error.code === "bad_output";

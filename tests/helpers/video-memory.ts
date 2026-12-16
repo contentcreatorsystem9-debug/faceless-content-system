@@ -10,7 +10,7 @@ import { BRAND_ID, memoryConsentStore } from "@/tests/helpers/consent-memory";
 export const POST_ID = "20000000-0000-4000-8000-000000000001";
 export const SCRIPT_ID = "30000000-0000-4000-8000-000000000001";
 
-type Brand = { id: string; name: string; engine: string | null; paused: boolean; words_per_second: number };
+type Brand = { id: string; name: string; engine: string | null; paused: boolean; words_per_second: number; video_template?: string | null };
 type Post = { id: string; brand_id: string; status: string; status_reason: string | null; title: string };
 type Script = { id: string; post_id: string; version: number; spoken_text: string | null; display_text: string | null; qa_status: string };
 
@@ -154,7 +154,7 @@ export function memoryVideoStore(consentMem = memoryConsentStore()) {
     },
     async getBrand(brandId) {
       const b = brand(brandId);
-      return b ? { id: b.id, name: b.name, engine: b.engine, paused: b.paused } : null;
+      return b ? { id: b.id, name: b.name, engine: b.engine, paused: b.paused, video_template: b.video_template ?? null } : null;
     },
     async setBrandEngine(brandId, engine) {
       const b = brand(brandId);

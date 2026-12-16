@@ -181,6 +181,13 @@ export const CUTOUT = {
   timeout_s: 2400,
   /** Masks are smoothed over this many MODNet frames (the median, so no flicker). */
   median_frames: 5,
+  /**
+   * Studio Pop part 3: a transparent HeyGen render is laid on this soft studio colour for
+   * everything that needs a normal picture (lib/transparent-video.ts). FFmpeg colour syntax.
+   */
+  backdrop: "0xE9E5DF",
+  /** Making the plain MP4 + the transparent speaker from a transparent render (seconds). */
+  transparent_timeout_s: 900,
 } as const;
 
 export const UPLOAD_EDIT = {
