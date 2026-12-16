@@ -5,7 +5,7 @@ import { editJobSchema } from "@/lib/edit-flow";
 import { runRetention } from "@/lib/retention";
 import { planScenes, type Beat } from "@/lib/style-kits";
 import { convertArgs, daysLeft, downloadName, extensionOf, isBusy, isExpired, uploadMetaSchema, type UploadMeta } from "@/lib/uploads/meta";
-import { correctedPlan, ctaOf, displayTextOf, hookOf, NOT_ROMAN, ROMAN_MAX_CALLS, romanTranscript, stretchesOf, stretchingDirector, uploadJob } from "@/lib/uploads/script";
+import { correctedPlan, correctedTemplatePlan, ctaOf, displayTextOf, hookOf, NOT_ROMAN, ROMAN_MAX_CALLS, romanTranscript, stretchesOf, stretchingDirector, uploadJob } from "@/lib/uploads/script";
 
 const ID = "30000000-0000-4000-8000-000000000003";
 const DAY = 86_400_000;
@@ -34,6 +34,24 @@ describe("an uploaded file", () => {
     expect(isBusy({ status: "editing", claimed_at: new Date(NOW - 60_000).toISOString() }, NOW)).toBe(true);
     expect(isBusy({ status: "editing", claimed_at: ago(1) }, NOW)).toBe(false);
     expect(isBusy({ status: "ready", claimed_at: null }, NOW)).toBe(false);
+  });
+});
+
+describe("a caption fix reaches a template video's own words", () => {
+  it("fixes the part lines, keyword, giant word and the Studio Pop big word, label and sticker", () => {
+    const plan = {
+      template: "studio_pop",
+      parts: [
+        { n: 1, role: "hook", start_s: 0, end_s: 3, line: "beta iktees saal ka tha", search: null, backup: null, media: null, keyword: { text: "iktees", at_s: 1 } },
+      ],
+      studio: { by: "ai", parts: [{ n: 1, block: "big_word", big: "iktees", label: "beta iktees", sticker: "iktees", card: "none" }] },
+    } as never;
+    const out = correctedTemplatePlan(plan, "beta iktees saal ka tha", "beta ikkees saal ka tha") as unknown as {
+      parts: { line: string; keyword: { text: string } }[];
+      studio: { parts: { big: string; label: string; sticker: string }[] };
+    };
+    expect(out.parts[0]).toMatchObject({ line: "beta ikkees saal ka tha", keyword: { text: "ikkees", at_s: 1 } });
+    expect(out.studio.parts[0]).toMatchObject({ big: "ikkees", label: "beta ikkees", sticker: "ikkees" });
   });
 });
 

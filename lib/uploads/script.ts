@@ -135,13 +135,50 @@ export function replacedWords(before: string, after: string): [string, string][]
 }
 
 /** The words on cards follow the corrected words too (same scenes, same footage). */
-export function correctedPlan<T extends { scenes: { text?: string; items?: string[] }[] }>(plan: T, before: string, after: string): T {
+/** Replaces the team's corrected words wherever they stand as whole words in a text. */
+function wordFixer(before: string, after: string): (text: string) => string {
   const pairs = replacedWords(before, after);
-  const fix = (text: string) =>
+  return (text: string) =>
     pairs.reduce((out, [from, to]) => {
       const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"), () => to);
     }, text);
+}
+
+/**
+ * A template video's plan follows the corrected words too: each part's line, its keyword and giant
+ * word, and the Studio Pop big word / label / sticker (17 Dec 2026: correcting "iktees" left the
+ * giant IKTEES on screen, because the saved Studio Pop words were never touched).
+ */
+export function correctedTemplatePlan<T extends NonNullable<EditJob["templatePlan"]>>(plan: T, before: string, after: string): T {
+  const fix = wordFixer(before, after);
+  const timed = <T extends { text: string }>(t: T | undefined) => (t ? { ...t, text: fix(t.text) } : t);
+  return {
+    ...plan,
+    parts: plan.parts.map((part) => ({
+      ...part,
+      line: fix(part.line),
+      ...(part.keyword ? { keyword: timed(part.keyword) } : {}),
+      ...(part.giant ? { giant: timed(part.giant) } : {}),
+    })),
+    ...(plan.studio
+      ? {
+          studio: {
+            ...plan.studio,
+            parts: plan.studio.parts.map((c) => ({
+              ...c,
+              ...(c.big ? { big: fix(c.big) } : {}),
+              ...(c.label ? { label: fix(c.label) } : {}),
+              ...(c.sticker ? { sticker: fix(c.sticker) } : {}),
+            })),
+          },
+        }
+      : {}),
+  };
+}
+
+export function correctedPlan<T extends { scenes: { text?: string; items?: string[] }[] }>(plan: T, before: string, after: string): T {
+  const fix = wordFixer(before, after);
   return {
     ...plan,
     scenes: plan.scenes.map((scene) => ({

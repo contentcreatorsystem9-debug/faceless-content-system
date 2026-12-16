@@ -19,7 +19,7 @@ import { backgroundPhotoExists, backgroundPhotoUploadLink, BACKGROUND_PHOTO_ERRO
 import { BAD_BACKGROUND, backgroundFromForm, type PhotoLinkResult } from "@/lib/studio-background";
 import { BAD_COLOUR, isStudioTemplate, normaliseHex, TEMPLATE_IDS, type TemplateId } from "@/lib/templates";
 import { extensionOf, isBusy, UPLOAD_EXTENSIONS, type UploadMeta } from "@/lib/uploads/meta";
-import { correctedPlan, ctaOf, hookOf } from "@/lib/uploads/script";
+import { correctedPlan, correctedTemplatePlan, ctaOf, hookOf } from "@/lib/uploads/script";
 import { getUpload, removeUpload, saveUpload, sourceExists, sourceUploadLink, uploadContext, uploadRevisionStore } from "@/lib/uploads/store";
 import type { uploadEditTask } from "@/trigger/upload-edit";
 
@@ -220,6 +220,7 @@ export async function saveWordsAction(_prev: ActionState, formData: FormData): P
       sceneRenderer: "remotion",
       plainScreen: true,
       ...(base.savedPlan ? { savedPlan: correctedPlan(base.savedPlan, meta.display_text ?? "", text) } : {}),
+      ...(base.templatePlan ? { templatePlan: correctedTemplatePlan(base.templatePlan, meta.display_text ?? "", text) } : {}),
       revision: (base.revision ?? 0) + 1,
       revisions: [...(base.revisions ?? []), { comment: "Caption words corrected", summary: "", by: admin.email, at: new Date().toISOString() }].slice(-10),
     };

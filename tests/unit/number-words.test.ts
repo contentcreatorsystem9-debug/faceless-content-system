@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { spokenNumber } from "@/lib/number-words";
+import { applyStudioRules, numberIn, type StudioPartInput } from "@/lib/studio-director";
+
+describe("numbers said in Roman Urdu words", () => {
+  it("reads 11–99 in any usual spelling, and sau / hazaar / lakh / crore after a number", () => {
+    for (const w of ["ikkees", "ikees", "ekkis", "Ikkees,"]) expect(spokenNumber(`beta ${w} saal ka tha`)).toBe("21");
+    expect(spokenNumber("woh iktees saal ka tha")).toBe("31");
+    expect(spokenNumber("sirf do hazaar rupay")).toBe("2000");
+    expect(spokenNumber("paanch lakh log")).toBe("500000");
+    expect(spokenNumber("pachaas percent log")).toBe("50%");
+    expect(spokenNumber("chaalees din mein")).toBe("40");
+  });
+
+  it("never turns everyday words into numbers", () => {
+    for (const line of ["mujhe do", "mere saath chalo", "nau din ka naya kaam", "this is ek video", "ek do teen"]) {
+      expect(spokenNumber(line), line).toBeUndefined();
+    }
+  });
+
+  it("Studio Pop shows a said number as digits, on the number screen and as a big word", () => {
+    expect(numberIn("jis ka beta ikkees saal ka bhi nahi tha")).toBe("21");
+    expect(numberIn("2007 mein")).toBe("2007");
+    const parts: StudioPartInput[] = [
+      { n: 1, role: "hook", line: "Nike jo aaj billions ka empire hai", clips: 0 },
+      { n: 2, role: "point", line: "jis ka beta ikkees saal ka bhi nahi tha", clips: 0 },
+      { n: 3, role: "point", line: "us ne ikkees saal mein sab badal diya", clips: 2 },
+    ];
+    const rules = applyStudioRules(parts, null);
+    expect(rules.parts[1]).toMatchObject({ block: "number", big: "21" });
+    // Claude picked the number WORD as a big word on a picture block: the screen still shows digits.
+    const ai = applyStudioRules(parts, [
+      { n: 1, block: "big_word", big: "empire" },
+      { n: 2, block: "number" },
+      { n: 3, block: "wall", big: "ikkees" },
+    ]);
+    expect(ai.parts[2]).toMatchObject({ block: "wall", big: "21" });
+  });
+});

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { studioDirectorInput } from "@/lib/ai-schemas";
 import { normalizeToken } from "@/lib/captions";
+import { spokenNumber } from "@/lib/number-words";
 import { STUDIO_BLOCKS, STUDIO_CARDS, STUDIO_MEDIA_NEEDED, type StudioBlock, type StudioCard } from "@/lib/studio-blocks";
 
 // Studio Pop director (owner, 16 Dec 2026). After the B-roll pick, Claude (task studio_director)
@@ -50,17 +51,19 @@ export function saidIn(phrase: string, line: string): boolean {
   return false;
 }
 
-const hasNumber = (line: string) => /\d/.test(line);
+/** A number is said: in digits, or in Roman Urdu / Hindi words ("ikkees", "do hazaar"). */
+const hasNumber = (line: string) => /\d/.test(line) || spokenNumber(line) !== undefined;
 const saysFollow = (line: string) => tokens(line).some((w) => w.startsWith("follow"));
 const cleanWords = (line: string) => line.replace(/[^\p{L}\p{N}%'$ -]+/gu, " ").split(/\s+/).filter(Boolean);
 
-/** The number said in a line, as written ("2007", "50%"), or undefined. */
+/** The number said in a line, as written ("2007", "50%"), or in words as digits ("ikkees" → "21"), or undefined. */
 export function numberIn(line: string): string | undefined {
   for (const w of line.split(/\s+/)) {
     const text = w.replace(/[^\d%.,$]/g, "").replace(/[.,]+$/, "");
     if (/\d/.test(text) && text.length <= 7) return text;
   }
-  return undefined;
+  // Said in words: shown as digits ("ikkees" → "21").
+  return spokenNumber(line);
 }
 
 /** The Claude input for these parts. */
@@ -146,7 +149,9 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
       block = open[0] === "number" ? "number" : ([...open].sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0))[0] ?? "big_word");
     }
     used.set(block, (used.get(block) ?? 0) + 1);
-    const big = block === "number" ? numberIn(part.line) : (said(asked?.big, part.line, "big") ?? bigFallback(part));
+    const word = block === "number" ? numberIn(part.line) : (said(asked?.big, part.line, "big") ?? bigFallback(part));
+    // A number word chosen as the big word is shown as digits too ("IKTEES" never fills the screen).
+    const big = word && block !== "number" ? (spokenNumber(word) ?? word) : word;
     const label = said(asked?.label, part.line, "label") ?? cleanWords(part.line).slice(0, 3).join(" ");
     const sticker = said(asked?.sticker, part.line, "sticker");
     choices.push({
