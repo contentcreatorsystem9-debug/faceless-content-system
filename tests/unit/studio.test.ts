@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { studioDirectorInput, studioDirectorOutput } from "@/lib/ai-schemas";
 import { mockStudioDirector } from "@/lib/claude-mocks";
 import { applyStudioRules, directStudio, numberIn, saidIn, studioDirectorInputFor, type StudioPartInput } from "@/lib/studio-director";
-import { fit, layoutStudio, wideWordEm, type StudioLayoutPart } from "@/lib/studio-layout";
+import { cardBoxes, fit, headBox, layoutStudio, SHOT, textBox, touches, wideWordEm, type StudioLayoutPart } from "@/lib/studio-layout";
+import { studioSfxCues } from "@/lib/studio-sounds";
 import { FACE_REF } from "@/lib/templates";
 
 const PARTS: StudioPartInput[] = [
@@ -159,7 +160,7 @@ describe("studio layout", () => {
     expect(out.zooms.some((z) => z.start > p2.start_s && z.start < p2.end_s && z.ease === "snap")).toBe(true);
   });
 
-  it("the mouse drags a red bar and the big word appears when it lets go (17 Dec 2026)", () => {
+  it("the mouse writes the big word letter by letter, then jolts when it lets go (17 Dec 2026)", () => {
     const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block: "kinetic" as const } } : p));
     const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
     const p2 = parts[1]!;
@@ -172,12 +173,71 @@ describe("studio layout", () => {
     expect(drag.pressAt).toBeGreaterThan(drag.at);
     expect(drag.releaseAt).toBeGreaterThan(drag.pressAt);
     expect(drag.releaseAt).toBeLessThan(p2.end_s);
-    expect(word.at).toBe(drag.releaseAt);
+    // The mouse writes it: the letters come from the press to the release, no bar.
+    expect(word.at).toBe(drag.pressAt);
+    expect(word.writeUntil).toBe(drag.releaseAt);
     const [x0, y] = drag.path.at(-1)!;
-    expect(y).toBe(word.y);
+    expect(y).toBeGreaterThan(word.y);
+    expect(y - word.y).toBeLessThan(word.size * 0.5);
     expect(x0).toBeLessThan(word.x);
+    expect(out.zooms.some((z) => z.ease === "snap" && z.start === drag.releaseAt)).toBe(true);
     expect(drag.x1).toBeGreaterThan(word.x);
     expect(drag.x1).toBeLessThanOrEqual(1080);
+  });
+
+  it("sounds follow the picture (17 Dec 2026): a tap per written letter, clicks on press and release, bells with the sparks, nothing too close together", () => {
+    const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block: "kinetic" as const } } : p));
+    const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const cues = studioSfxCues(out, 30);
+    const drag = out.beats.flatMap((b) => b.els).find((e) => e.kind === "drag");
+    if (!drag || drag.kind !== "drag") throw new Error("no drag");
+    const at = (kind: string, t: number) => cues.some((c) => c.kind === kind && Math.abs(c.at_s - t) < 0.002);
+    expect(at("click", drag.pressAt)).toBe(true);
+    expect(at("click", drag.releaseAt)).toBe(true);
+    expect(at("sparkle", drag.releaseAt)).toBe(true);
+    expect(at("boom", drag.releaseAt)).toBe(true);
+    const taps = cues.filter((c) => c.kind === "tick" && c.at_s > drag.pressAt && c.at_s < drag.releaseAt);
+    expect(taps.length).toBeGreaterThanOrEqual(3);
+    for (const kind of new Set(cues.map((c) => c.kind))) {
+      const times = cues.filter((c) => c.kind === kind).map((c) => c.at_s);
+      for (let i = 1; i < times.length; i++) expect(times[i]! - times[i - 1]!).toBeGreaterThanOrEqual(0.05);
+    }
+    expect(cues.every((c) => c.at_s >= 0 && c.at_s < 30)).toBe(true);
+    expect(studioSfxCues({ beats: [], whips: [], washes: [], zooms: [] }, 10)).toEqual([]);
+  });
+
+  it("the second phone always plays a feed, and the follow part gets the end wall when it has clips (17 Dec 2026)", () => {
+    const parts = layoutParts().map((p) =>
+      p.n === 3 ? { ...p, media: ["c1", "c2"] } : p.n === 6 ? { ...p, media: ["c1", "c2", "c3"] } : p,
+    );
+    const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const collage = out.beats.flatMap((b) => b.els).find((e) => e.kind === "collage");
+    expect(collage && collage.kind === "collage" ? collage.b.feed?.length : 0).toBe(2);
+    const last = out.beats.at(-1)!;
+    const wall = last.els.find((e) => e.kind === "wall");
+    expect(wall && wall.kind === "wall" ? wall.items.length : 0).toBe(3);
+    if (wall && wall.kind === "wall") for (const it of wall.items) expect(it.y + it.h / 2).toBeLessThan(1560);
+  });
+
+  it("no word on the head and no card on another card, in every block (owner, 17 Dec 2026)", () => {
+    const blocks = Object.keys(SHOT) as (keyof typeof SHOT)[];
+    for (const face of [FACE_REF, { x: 540, y: 620, size: 420 }, { x: 600, y: 900, size: 300 }]) {
+      for (const block of blocks) {
+        for (const big of ["TAYYAR", "POHANCHANE", undefined]) {
+          const parts = layoutParts().map((p) =>
+            p.n === 2 ? { ...p, media: ["c1", "c2", "c3", "c4"], choice: { ...p.choice, block, big, label: "kya baat hai", card: "menu" as const } } : p,
+          );
+          const beat = layoutStudio({ parts, face, cutout: true, followText: "follow", seed: "v1" }).beats[1]!;
+          const head = headBox(face, SHOT[block]);
+          for (const el of beat.els) {
+            const box = textBox(el);
+            if (box && !el.behind) expect(touches(box, head), `${block} ${big} ${el.kind} on the head`).toBe(false);
+          }
+          const cards = cardBoxes(beat.els).map((c) => c.box);
+          for (let i = 0; i < cards.length; i++) for (let j = 0; j < i; j++) expect(touches(cards[i]!, cards[j]!), `${block} ${big} cards ${j} and ${i} overlap`).toBe(false);
+        }
+      }
+    }
   });
 
   it("picture cards never cover the big word behind the head (17 Dec 2026)", () => {

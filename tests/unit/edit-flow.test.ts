@@ -373,7 +373,9 @@ describe("runEditJob", () => {
       });
       const cutout = vi.fn(async (_file: string, _d: number, workDir: string) => path.join(workDir, "modnet.webm"));
       const transparentCalls: string[][] = [];
+      const calls: string[][] = [];
       const ffmpeg: FfmpegRunner = async (args) => {
+        calls.push(args);
         if (args[args.indexOf("-i") - 1] === "libvpx-vp9") {
           transparentCalls.push(args);
           await writeFile(args.at(-1)!, Buffer.from("made"));
@@ -389,7 +391,7 @@ describe("runEditJob", () => {
       const input = studio.mock.calls[0]?.[0] as unknown as
         | { person: { file: string } | null; face: { file: string }; media: Record<string, { file: string; still?: boolean }>; props: { background?: { kind: string } } }
         | undefined;
-      return { outcome, transparentCalls, cutout, input };
+      return { outcome, transparentCalls, cutout, input, calls, row: m.row as Record<string, unknown> };
     };
     const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
 
@@ -423,6 +425,24 @@ describe("runEditJob", () => {
       expect(cards.length).toBeGreaterThan(0);
       expect(cards.every((c) => c === "menu" || c === "doc")).toBe(true);
       expect(els.some((e) => e.kind === "alert")).toBe(false);
+    });
+
+    it("Studio Pop has the brown-chair reel's sounds (17 Dec 2026): taps, hits and whooshes read from the picture, kept in the manifest for a music-only remix", async () => {
+      const { outcome, calls, row, input } = await studioRun(WEBM, true);
+      expect(outcome.status).toBe("edited");
+      const manifest = editManifestSchema.parse(row.edit_manifest);
+      const cues = manifest.sfx_cues ?? [];
+      expect(cues.length).toBeGreaterThan(3);
+      expect(cues[0]).toEqual({ at_s: 0, kind: "riser" });
+      // Every whoosh sits on a fast camera move of the drawn picture.
+      const drawn = input!.props as unknown as { whips: number[]; washes: number[] };
+      const cuts = [...drawn.whips, ...drawn.washes];
+      for (const c of cues.filter((q) => q.kind === "whoosh")) expect(cuts.some((w) => Math.abs(Math.max(0, w - 0.2) - c.at_s) < 0.01)).toBe(true);
+      // The sound track is really made from those cues (one source per kind, copied to its times).
+      const sfx = calls.find((a) => a.at(-1)?.endsWith("sfx.wav"));
+      expect(sfx).toBeDefined();
+      expect(sfx!.join(" ")).toContain("aevalsrc=");
+      expect(sfx!.join(" ")).toContain(`adelay=${Math.round(cues[1]!.at_s * 1000)}:all=1`);
     });
 
     it("Studio Pop: a WebM without alpha is still flattened, then MODNet cuts the speaker out as for an upload", async () => {

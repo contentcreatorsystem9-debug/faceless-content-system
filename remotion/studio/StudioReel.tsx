@@ -71,7 +71,7 @@ let ON_PHOTO = false;
 /** Colour + shadow of text that floats with no card behind it. */
 const loose = (): CSSProperties => (ON_PHOTO ? { color: "#fff", textShadow: "0 3px 14px rgba(0,0,0,0.6), 0 1px 3px rgba(0,0,0,0.5)" } : { color: INK });
 
-type At = { at: number; until?: number };
+type At = { at: number; until?: number; /** Drawn behind the speaker (the head covers it). */ behind?: boolean };
 export type IconName = "house" | "bed" | "wallet" | "hotel" | "pin" | "pencil" | "user" | "play" | "heart" | "plus" | "check" | "calendar";
 export type CardKind = "menu" | "chart" | "doc" | IconName;
 
@@ -95,16 +95,16 @@ export type StudioEl =
   | ({ kind: "calendar"; x: number; y: number } & At)
   | ({ kind: "glow"; x: number; y: number; r: number } & At)
   | ({ kind: "photos"; items: { src: string; x: number; y: number; w: number; h: number; tilt: number; at: number; from: "left" | "right" | "top" }[] } & At)
-  | ({ kind: "collage"; x: number; y: number; a: { src: string; tag: string; feed?: string[] }; b: { src: string; tag: string; feed?: string[] }; nextAt: number } & At)
+  | ({ kind: "collage"; x: number; y: number; a: { src: string; tag: string; feed?: string[] }; b: { src: string; tag: string; feed?: string[] }; nextAt: number; /** When the phones fly off (zoom blur). */ out?: number } & At)
   | ({ kind: "stack"; top: string; main: string; under: string; x: number; y: number; size: number } & At)
-  | ({ kind: "retro"; text: string; x: number; y: number; size: number; mouseAt?: number } & At)
+  | ({ kind: "retro"; text: string; x: number; y: number; size: number; mouseAt?: number; /** The mouse writes it: letters appear left to right until this time. */ writeUntil?: number } & At)
   | ({ kind: "pointer"; path: [number, number][]; clicks: number[]; dur: number } & At)
   /**
-   * The brown-chair reel's mouse: it flies in on a curve, presses at the start of the big word's place,
-   * drags a red bar across it and lets go; the bar becomes the word (drawn by its own element at
-   * releaseAt) with a burst of sparks.
+   * The brown-chair reel's mouse: it flies in on a curve, presses at the start of the big word's place
+   * and runs across it; the word is written under it letter by letter (its own "retro" element with
+   * writeUntil = releaseAt), then sparks when it lets go.
    */
-  | ({ kind: "drag"; path: [number, number][]; pressAt: number; releaseAt: number; x1: number; barH: number } & At)
+  | ({ kind: "drag"; path: [number, number][]; pressAt: number; releaseAt: number; x1: number } & At)
   | ({ kind: "helix"; x: number; top: number; bottom: number; amp: number; out: number } & At)
   | ({ kind: "pixelRing"; x: number; y: number; r: number; band: number } & At)
   | ({ kind: "pixelCorners"; dur: number } & At)
@@ -181,6 +181,8 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const easeOut = (v: number) => 1 - Math.pow(1 - clamp01(v), 3);
 /** Ease in and out (a camera that starts and stops softly). */
 const smooth = (v: number) => { const x = clamp01(v); return x * x * (3 - 2 * x); };
+/** The time (0..1) at which `smooth` reaches y: the inverse of smoothstep. */
+const unsmooth = (y: number) => 0.5 - Math.sin(Math.asin(1 - 2 * clamp01(y)) / 3);
 /** Ease out that goes a little past the end and comes back (a jolt). */
 const backOut = (v: number) => { const x = clamp01(v) - 1; return 1 + 2.70158 * x * x * x + 1.70158 * x * x; };
 
@@ -952,28 +954,55 @@ function CollageInner({ el }: { el: Extract<StudioEl, { kind: "collage" }> }) {
     backgroundImage: "linear-gradient(#d9d9de 2px, transparent 2px), linear-gradient(90deg, #d9d9de 2px, transparent 2px)",
     backgroundSize: "56px 56px",
   };
+  // Fly off at the end: towards the camera, blurred and fading (the brown-chair reel's exit).
+  const off = el.out === undefined ? 0 : clamp01((life - (el.out - el.at - 0.28)) / 0.28);
   const phone = (k: number, side: -1 | 1, m: { src: string; tag: string; feed?: string[] }, w: number, h: number, dx: number, dy: number) => (
     <div
-      style={centred(el.x + dx, el.y + dy + (1 - k) * -700, {
+      style={centred(el.x + dx * (1 + off * 0.6), el.y + dy + (1 - k) * -700, {
+        filter: [k < 0.97 ? mb(0, Math.abs(1 - k) * 60) : undefined, off > 0 ? `blur(${off * 18}px)` : undefined].filter(Boolean).join(" ") || undefined,
+        opacity: 1 - off,
         width: w,
         height: h,
         borderRadius: 34,
         padding: 14,
         background: "linear-gradient(160deg, #f4f4f6, #cfcfd5)",
         boxShadow: "0 40px 60px rgba(0,0,0,0.30), inset 0 0 0 3px #fff",
-        transform: `translate(-50%, -50%) perspective(1300px) rotateY(${side * 20 + Math.sin(life * 1.2) * 4}deg) rotateX(14deg) rotate(${side * -4}deg)`,
+        transform: `translate(-50%, -50%) perspective(1300px) rotateY(${side * 20 + Math.sin(life * 1.2) * 4}deg) rotateX(14deg) rotate(${side * -4}deg) scale(${1 + off * 0.9})`,
       })}
     >
       <div style={{ ...grid, width: "100%", height: "100%", borderRadius: 24, overflow: "hidden", position: "relative", display: "grid", placeItems: "center" }}>
         {m.feed ? (
-          // A reels feed: tall tiles that keep scrolling up inside the phone.
-          <div style={{ position: "absolute", left: "13%", width: "74%", top: 0, transform: `translateY(${-((life * 150) % ((h * 0.5 + 24) * m.feed.length))}px)` }}>
-            {[...m.feed, ...m.feed].map((src, j) => (
-              <div key={j} style={{ width: "100%", height: h * 0.5, marginTop: 24, borderRadius: 18, overflow: "hidden", boxShadow: "0 14px 26px rgba(0,0,0,0.22)" }}>
-                <Media src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          // A reels feed (the brown-chair reel): tall playing tiles, swiped up one at a time, a short
+          // pause on each; the feed smears up while it moves. Each tile has a heart and a count.
+          (() => {
+            const tileH = h * 0.62;
+            const step = 1.0;
+            const n = Math.floor(life / step);
+            const k = smooth(clamp01((life - n * step) / 0.32));
+            const kb = smooth(clamp01((life - 1 / 30 - n * step) / 0.32));
+            const pos = n + k;
+            const speed = Math.abs(k - kb) * 30 * (tileH + 24);
+            const loop = (tileH + 24) * m.feed.length;
+            const tiles = [...m.feed, ...m.feed, ...m.feed];
+            return (
+              <div style={{ position: "absolute", left: "11%", width: "78%", top: (h - 28 - tileH) / 2 - 24, transform: `translateY(${-((pos * (tileH + 24)) % loop)}px)`, filter: mb(0, speed * 0.02) }}>
+                {tiles.map((src, j) => (
+                  <div key={j} style={{ position: "relative", width: "100%", height: tileH, marginTop: 24, borderRadius: 18, overflow: "hidden", boxShadow: "0 14px 26px rgba(0,0,0,0.22)" }}>
+                    <Media src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 62%, rgba(0,0,0,0.55) 100%)" }} />
+                    <div style={{ position: "absolute", right: 10, bottom: 54, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, color: "#fff", fontFamily: "PoppinsB", fontSize: 16 }}>
+                      <svg width={30} height={28} viewBox="0 0 24 22"><path d="M12 21 C 5 15, 1 11.5, 1 7 C 1 3.6, 3.6 1, 6.8 1 C 9 1, 10.9 2.2, 12 4 C 13.1 2.2, 15 1, 17.2 1 C 20.4 1, 23 3.6, 23 7 C 23 11.5, 19 15, 12 21 Z" fill={j % 3 === 0 ? C.red : "#fff"} /></svg>
+                      {["12.4K", "8.1K", "21K", "5.6K"][j % 4]}
+                    </div>
+                    <div style={{ position: "absolute", left: 10, bottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
+                      <div style={{ width: 26, height: 26, borderRadius: 99, background: tint(0.2), border: "2px solid #fff" }} />
+                      <div style={{ width: 70, height: 8, borderRadius: 4, background: "rgba(255,255,255,0.85)" }} />
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()
         ) : (
           <div style={{ width: "74%", height: "58%", borderRadius: 18, overflow: "hidden", boxShadow: "0 14px 26px rgba(0,0,0,0.22)" }}>
             <Media src={m.src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.03 + life * 0.03})` }} />
@@ -1035,10 +1064,13 @@ function Retro({ el }: { el: Extract<StudioEl, { kind: "retro" }> }) {
     <>
       <div style={centred(el.x, el.y, { fontFamily: "Retro", fontSize: el.size, letterSpacing: 2, whiteSpace: "nowrap", filter: `drop-shadow(0 0 2px #fff) drop-shadow(3px 4px 0 ${shade(0.62)}) drop-shadow(0 0 18px rgba(${C.rgb},0.45))` })}>
         {letters.map((ch, i) => {
-          const on = el.at + i * 0.03;
-          const flick = t < on + 0.12 ? (Math.floor((t - on) * 40) % 2 === 0 ? 0.25 : 1) : 1;
+          // Written by the mouse: a letter appears as the mouse passes its place (same easing as the mouse).
+          const on = el.writeUntil === undefined ? el.at + i * 0.03 : el.at + (el.writeUntil - el.at) * unsmooth((i + 0.35) / letters.length);
+          const written = el.writeUntil !== undefined;
+          const flick = written ? 1 : t < on + 0.12 ? (Math.floor((t - on) * 40) % 2 === 0 ? 0.25 : 1) : 1;
+          const pop = written ? 1 + 0.4 * (1 - easeOut((t - on) / 0.18)) : 1;
           return (
-            <span key={i} style={{ display: "inline-block", opacity: t < on ? 0 : flick, backgroundImage: `linear-gradient(180deg, ${tint(0.3)}, ${shade(0.05)} 55%, ${shade(0.28)})`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", WebkitTextStroke: `2px ${shade(0.5)}` }}>
+            <span key={i} style={{ display: "inline-block", opacity: t < on ? 0 : flick, transform: pop !== 1 ? `scale(${pop}) translateY(${(pop - 1) * -30}px)` : undefined, backgroundImage: `linear-gradient(180deg, ${tint(0.3)}, ${shade(0.05)} 55%, ${shade(0.28)})`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", WebkitTextStroke: `2px ${shade(0.5)}` }}>
               {ch === " " ? " " : ch}
             </span>
           );
@@ -1190,13 +1222,8 @@ function Drag({ el }: { el: Extract<StudioEl, { kind: "drag" }> }) {
     m = { x: el.x1 + 40 * k, y: y - 70 * k, vx: 0, vy: 0 };
   }
   const pressed = t >= el.pressAt && t < el.releaseAt;
-  const barEnd = t < el.pressAt ? x0 : t < el.releaseAt ? m.x : el.x1;
-  const fade = t < el.releaseAt ? 1 : 1 - clamp01((t - el.releaseAt) / 0.2);
   return (
     <>
-      {t >= el.pressAt && fade > 0 ? (
-        <div style={{ position: "absolute", left: x0 - 10, top: y - el.barH / 2, width: Math.max(0, barEnd - x0 + 20), height: el.barH, borderRadius: 10, background: `linear-gradient(90deg, ${shade(0.08)}, ${C.red} 70%, ${tint(0.25)})`, opacity: 0.92 * fade, transform: `scaleY(${t < el.releaseAt ? 1 : 1 + (1 - fade) * 0.4})`, boxShadow: `0 10px 24px rgba(${C.rgb},0.35)`, filter: mb(Math.abs(m.vx) * 0.01, 0) }} />
-      ) : null}
       <Sparks x={el.x1 + 10} y={y} at={el.releaseAt} t={t} />
       <MouseAt x={m.x} y={m.y} vx={m.vx} vy={m.vy} pressed={pressed} opacity={Math.min(1, (t - el.at) * 6, (leaveAt + 0.3 - t) / 0.3)} />
     </>
@@ -1367,7 +1394,10 @@ function Wall({ el }: { el: Extract<StudioEl, { kind: "wall" }> }) {
 
 function WallCard({ it, i, at }: { it: Extract<StudioEl, { kind: "wall" }>["items"][number]; i: number; at: number }) {
   const life = useT();
-  const p = easeOut(life / 0.45);
+  // Flies in from the camera (the brown-chair reel's end wall): big, soft and see-through first,
+  // then small and sharp in its place, turning in from its own side.
+  const p = easeOut(life / 0.5);
+  const side = it.x < 540 ? 1 : -1;
   const swap = it.swapAt === undefined ? 0 : clamp01((life - (it.swapAt - at)) / 0.3);
   const media = (src: string, o: number) => (
     <div style={{ position: "absolute", inset: 0, opacity: o }}>
@@ -1383,9 +1413,9 @@ function WallCard({ it, i, at }: { it: Extract<StudioEl, { kind: "wall" }>["item
         overflow: "hidden",
         background: it.text ? "#fff" : "#222",
         boxShadow: "26px 34px 34px rgba(0,0,0,0.22), 6px 8px 10px rgba(0,0,0,0.12)",
-        transform: `translate(-50%, -50%) scale(${0.9 + 0.1 * p})`,
-        filter: p < 1 ? `blur(${(1 - p) * 16}px)` : undefined,
-        opacity: Math.min(1, p * 1.6),
+        transform: `translate(-50%, -50%) perspective(1200px) rotateY(${side * (1 - p) * 28}deg) scale(${1 + (1 - p) * 1.7})`,
+        filter: p < 0.98 ? `blur(${(1 - p) * 22}px)` : undefined,
+        opacity: Math.min(1, p * 2.5),
       })}
     >
       {it.text ? (

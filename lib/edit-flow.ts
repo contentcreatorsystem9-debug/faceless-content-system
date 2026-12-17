@@ -22,7 +22,8 @@ import { getSttProvider, transcriptSchema, type SttProvider, type Transcript } f
 import { timeBeats } from "@/lib/scene-timing";
 import type { ClaudeImage } from "@/lib/claude";
 import type { Director } from "@/lib/scene-director";
-import { buildSfxArgs, sfxCues } from "@/lib/sfx";
+import { buildSfxArgs, sfxCues, type SfxCue } from "@/lib/sfx";
+import { studioSfxCues } from "@/lib/studio-sounds";
 import { ctaButtons } from "@/lib/cta-buttons";
 import { SCENES_RENDER_END, SCENES_SEARCH_END, STAGE_START } from "@/lib/edit-progress";
 import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
@@ -468,8 +469,9 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     }
 
     /** The soft sounds for these scenes and button presses, or null (silent kit, or it failed). */
-    const makeSfx = async (scenes: { type: SceneType; start_s: number }[] | null, clicks: number[], durationS: number) => {
-      const cues = scenes ? sfxCues(scenes, job.styleKit, clicks) : [];
+    /** `own`: a template's own sounds (Studio Pop), used as they are, whatever the kit. */
+    const makeSfx = async (scenes: { type: SceneType; start_s: number }[] | null, clicks: number[], durationS: number, own?: SfxCue[] | null) => {
+      const cues = own && own.length > 0 ? own : scenes ? sfxCues(scenes, job.styleKit, clicks) : [];
       if (cues.length === 0) return null;
       const file = path.join(workDir, "sfx.wav");
       try {
@@ -495,7 +497,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       const track = deps.music ? deps.music.pick(video.id) : await pickMusicBed(video.id, workDir, undefined, job.musicName);
       // The finished picture keeps its end card (if any): the sound runs on over it, as before.
       const holdS = endHoldFor(before.end_card_s ?? 0);
-      const sounds = await makeSfx(before.scenes, before.cta_clicks ?? [], lengthS + holdS);
+      const sounds = await makeSfx(before.scenes, before.cta_clicks ?? [], lengthS + holdS, before.sfx_cues);
       enter("loudness");
       const loud = parseLoudnormJson(
         (await deps.ffmpeg(buildLoudnessMeasureArgs({ input: rawFile, musicPath: track.file, durationS: lengthS, sfxPath: sounds, musicGainDb: job.musicGainDb, holdS }), { timeoutS: EDIT.loudness_timeout_s })).stderr,
@@ -754,7 +756,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
      */
     const makeTemplate = async (
       given: TemplatePlan,
-    ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]>; clicks: number[]; plan: TemplatePlan; cardS: number }> => {
+    ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]>; clicks: number[]; cues?: SfxCue[]; plan: TemplatePlan; cardS: number }> => {
       const plan: TemplatePlan = { ...given, parts: given.parts.map((p) => ({ ...p })) };
       const download = deps.cardDownload ?? (await import("@/lib/stock-cards")).downloadCard;
       const media: Record<string, { file: string; duration_s: number; still?: boolean }> = {};
@@ -939,6 +941,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             ...(cardS > 0 ? [{ type: "end_card" as const, start_s: voiceS, end_s: studioProps.duration_s, clips: [] }] : []),
           ],
           clicks,
+          // Studio Pop has the brown-chair reel's sounds (taps, hits, whooshes), read from what it draws.
+          cues: studioSfxCues(layout, studioProps.duration_s),
           plan,
           cardS,
         };
@@ -1007,6 +1011,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     let backups: Record<string, string> = {};
     let planBy: "ai" | "script" = "script";
     let templateClicks: number[] | null = null;
+    let templateCues: SfxCue[] | null = null;
     let templateDrawn: TemplatePlan | null = null;
     if (job.templatePlan) {
       // The client's template with the admin's choices. Any failure → the plain edit (the team sees it).
@@ -1017,6 +1022,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         scenesManifest = made.scenes;
         scenesRenderer = "remotion";
         templateClicks = made.clicks;
+        templateCues = made.cues ?? null;
         templateDrawn = made.plan;
         planBy = "ai";
       } catch (error) {
@@ -1115,7 +1121,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     // The seconds of picture after the voice that the scenes video already has (the end card), or 0.
     const cardS = scenesVideo?.tail_s ?? 0;
     const holdS = endHoldFor(cardS);
-    const sfxFile = await makeSfx(scenesManifest, clicks, durationS + holdS);
+    const sfxFile = await makeSfx(scenesManifest, clicks, durationS + holdS, templateCues);
 
     enter("loudness");
     const measured = parseLoudnormJson(
@@ -1196,6 +1202,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       // A failed template keeps its plan, so a rebuild or "Pick new B-roll" still has the parts.
       ...(job.templatePlan ? { template_plan: templateDrawn ?? job.templatePlan } : {}),
       ...(scenesManifest ? { cta_clicks: clicks } : {}),
+      ...(templateCues && templateCues.length > 0 ? { sfx_cues: templateCues } : {}),
       ...(cardS > 0 ? { end_card_s: cardS } : {}),
       revision: job.revision,
       revisions: job.revisions,

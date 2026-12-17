@@ -35,7 +35,7 @@ const H_FRAME = 1920;
  * bottom half and left the top of the frame empty); only the blocks with pictures above the head
  * make room for them.
  */
-const SHOT: Record<StudioChoice["block"], number> = {
+export const SHOT: Record<StudioChoice["block"], number> = {
   big_word: 1,
   kinetic: 1,
   reels: 0.92,
@@ -239,24 +239,28 @@ export function layoutStudio(input: {
       case "kinetic": {
         const size = room(fit(big.toUpperCase(), 150, 900));
         els.push({ kind: "kinetic", at: s, until: big && !behind ? bigAt : e, y: big && behind ? labelY(size) : H - 120, size: 50, words: flyWords(part.words, s, big ? bigAt : e) });
+        let landAt = bigAt;
         if (big) {
           const wordY = bigY(H + 20, size);
           // The brown-chair reel's move: the mouse flies in past the shoulder, up to the line of words,
-          // presses where the big word will be and drags a red bar across; letting go = the word
-          // (Bungee is about 0.72 em a letter).
-          const half = Math.min(490, (big.length * size * 0.72) / 2 + 20);
-          const pressAt = round(Math.max(s + 0.35, bigAt - 0.4));
-          const releaseAt = round(Math.max(pressAt + 0.25, bigAt));
+          // and runs along the big word's place; the word is written under it letter by letter
+          // (Bungee is about 0.72 em a letter), finishing as the word is said.
+          const half = Math.min(490, (big.length * size * 0.72) / 2);
+          const pressAt = round(Math.max(s + 0.35, Math.min(bigAt - 0.3, e - 0.9)));
+          const releaseAt = round(Math.max(pressAt + 0.35, Math.min(bigAt + 0.3, e - 0.4)));
           const flyFrom = round(Math.max(s, pressAt - 0.75));
-          els.push({ kind: "drag", at: flyFrom, path: [[1120, H + 380], [X + 260, H + 60], [X - half - 60, wordY - 150], [X - 20 - half, wordY]], pressAt, releaseAt, x1: X - 20 + half, barH: round(size * 0.78) });
-          els.push({ kind: "retro", at: releaseAt, text: big.toUpperCase(), x: X - 20, y: wordY, size });
+          const under = round(wordY + size * 0.28);
+          els.push({ kind: "drag", at: flyFrom, path: [[1120, H + 380], [X + 260, H + 60], [X - half - 80, under - 150], [X - 20 - half, under]], pressAt, releaseAt, x1: X - 20 + half });
+          els.push({ kind: "retro", at: pressAt, writeUntil: releaseAt, text: big.toUpperCase(), x: X - 20, y: wordY, size });
+          landAt = releaseAt;
           els.push({ kind: "pixels", at: releaseAt, x: X, y: H + 120, spread: 420, count: 10, seed: `k${part.n}` });
         } else {
           els.push({ kind: "pointer", at: at(0.1), dur: 0.6, path: [[300, H - 260], [420, H - 150]], clicks: [] });
         }
         // A slow push while the words come, then a jolt when the big word lands (the brown-chair reel).
         zooms.push({ start: s, end: big ? bigAt : e, from: 1, to: 1.08 });
-        if (big) zooms.push({ start: Math.max(bigAt, s + 0.6), end: e, from: 1.08, to: 1.14, ease: "snap" });
+        // The jolt (and its deep hit) comes when the mouse lets go: the word is whole.
+        if (big) zooms.push({ start: landAt, end: e, from: 1.08, to: 1.14, ease: "snap" });
         break;
       }
       case "reels": {
@@ -351,8 +355,10 @@ export function layoutStudio(input: {
           x: 540,
           y: 470,
           a: { src: a!, tag: (big || c.label || "").toUpperCase().slice(0, 16) },
-          b: { src: rest[0] ?? a!, tag: (c.label ?? "").toUpperCase().slice(0, 16), ...(rest.length >= 2 ? { feed: rest } : {}) },
+          // The second phone always plays a feed when there are two clips or more (swiped like reels).
+          b: { src: rest[0] ?? a!, tag: (c.label ?? "").toUpperCase().slice(0, 16), ...(rest.length >= 2 ? { feed: rest } : rest.length === 1 ? { feed: [rest[0]!, a!] } : {}) },
           nextAt: at(Math.min(1.2, dur * 0.5)),
+          out: e,
         });
         if (big) els.push({ kind: "stack", at: at(0.12), top: c.label && c.label !== big ? c.label : "", main: big, under: "", x: 540, y: round(H - 146), size });
         els.push({ kind: "pointer", at: at(0.8), dur: 0.75, path: [[1060, 900], [880, 650]], clicks: [at(1.4)] });
@@ -426,16 +432,141 @@ export function layoutStudio(input: {
         if (c.sticker) els.push({ kind: "sticker", at: stickerAt, text: c.sticker, x: 820, y: y + 190, rotate: 7, style: "white", size: 54 });
         const click = round(clamp((input.followAt ?? s + dur * 0.5) + 0.5, s + 0.6, e - 0.1));
         els.push({ kind: "follow", at: at(0.1), text: input.followText, clickAt: click, y: 1650 });
+        // The end wall (the brown-chair reel): with clips, playing cards fly in from the camera around
+        // the head, one after another, clear of the big word and the follow bar.
+        if (part.media.length >= 2) {
+          const top = clamp(y + size * 0.75, 420, 1100);
+          const spots = [
+            { x: 180, y: top + 120, w: 230, h: 310 },
+            { x: 900, y: top + 60, w: 220, h: 300 },
+            { x: 170, y: top + 500, w: 220, h: 290 },
+            { x: 910, y: top + 450, w: 230, h: 310 },
+          ].filter((spot) => spot.y + spot.h / 2 < 1560);
+          els.push({ kind: "wall", at: at(0.2), items: part.media.slice(0, spots.length).map((src, i) => ({ ...spots[i]!, src, at: at(0.2 + i * 0.22) })) });
+        }
         els.push({ kind: "pixelCorners", at: round(Math.min(click + 0.35, e - 0.1)), dur: 0.6 });
         els.push(marks(at(0.1), rand));
         quiet.push([s, e]);
         break;
       }
     }
+    // Nothing written on the head, no card on a card (owner, 17 Dec 2026): a word that would sit on
+    // the head goes behind it (big words) or above it; cards that touch are moved apart.
+    tidy(els, headBox(face, scale), behind);
     beats.push({ start: s, end: e, els });
   });
 
   return { beats, whips, washes, shots, zooms, quiet };
+}
+
+export type Box = { x0: number; x1: number; y0: number; y1: number };
+
+/** The head (hair to chin) at a shot size, as the layout places it. */
+export function headBox(face: FaceFit, scale: number): Box {
+  const faceS = face.size * scale;
+  const faceY = H_FRAME - (H_FRAME - face.y) * scale;
+  const H = round(H_FRAME - (H_FRAME - (face.y - HEAD_TOP * face.size)) * scale);
+  const X = round(clamp(540 + (face.x - 540) * scale, 420, 660));
+  return { x0: X - faceS * 0.55, x1: X + faceS * 0.55, y0: H, y1: faceY + faceS * 0.62 };
+}
+const GAP = 14;
+export const touches = (a: Box, b: Box, gap = 0) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
+const around = (x: number, y: number, w: number, h: number): Box => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 });
+
+/** Where a word element is drawn (estimated from its letters; Wide and Heavy are about 0.7 em a letter). */
+export function textBox(el: StudioEl): Box | null {
+  switch (el.kind) {
+    case "big":
+      return around(el.x ?? 540, el.y, Math.min(1040, el.text.length * el.size * 0.7), el.size * 0.95);
+    case "retro":
+      return around(el.x, el.y, el.text.length * el.size * 0.72, el.size * 0.95);
+    case "stack":
+      return around(el.x, el.y, Math.max(el.main.length * el.size * 0.7, el.top.length * el.size * 0.2), el.size * 1.45);
+    case "sticker": {
+      const size = el.size ?? 56;
+      return around(el.x, el.y, el.text.length * size * 0.62 + size * 0.8, size * 1.35);
+    }
+    case "label": {
+      const size = el.size ?? 46;
+      const w = el.text.length * size * 0.55 + (el.style === "cursor" ? size * 0.5 : 0);
+      return (el.align ?? "left") === "left" ? { x0: el.x, x1: el.x + w, y0: el.y - size * 0.7, y1: el.y + size * 0.7 } : around(el.x, el.y, w, size * 1.4);
+    }
+    case "kinetic": {
+      const size = el.size ?? 48;
+      return { x0: 60, x1: 1020, y0: el.y - size * 0.9, y1: el.y + size * 0.9 };
+    }
+    default:
+      return null;
+  }
+}
+
+const moveText = (el: StudioEl, dy: number) => {
+  if ("y" in el && typeof el.y === "number") (el as { y: number }).y = round(el.y + dy);
+};
+
+/** The picture cards of a part, each with its box and a way to move it up or down. */
+export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => void }[] {
+  const out: { box: Box; move: (dy: number) => void }[] = [];
+  for (const el of els) {
+    if (el.kind === "card") {
+      const w = el.w ?? 260;
+      out.push({ box: around(el.x, el.y, w * 1.05, w * 0.88), move: (dy) => (el.y = round(el.y + dy)) });
+    } else if (el.kind === "button") {
+      out.push({ box: around(el.x, el.y, 120, 120), move: (dy) => (el.y = round(el.y + dy)) });
+    } else if (el.kind === "wall" || el.kind === "photos") {
+      for (const it of el.items) out.push({ box: around(it.x, it.y, it.w * 1.04, it.h * 1.04), move: (dy) => (it.y = round(it.y + dy)) });
+    } else if (el.kind === "reels") {
+      for (const it of el.items) out.push({ box: around(it.x, it.y, el.w * 1.08, el.h * 1.04), move: (dy) => (it.y = round(it.y + dy)) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Words off the head, cards off each other and off the face. A big word on the head goes behind it
+ * (with a cut-out); any other word moves above the head, or below the chin when there is no room
+ * above. A card that touches an earlier card (or the face) moves down past it, or up when it would
+ * leave the frame. Mutates `els`.
+ */
+function tidy(els: StudioEl[], head: Box, cutout: boolean) {
+  for (const el of els) {
+    if (el.behind || el.kind === "follow") continue;
+    // Red squares, loops and underlines that would cross the face go behind the speaker too.
+    if (cutout && el.kind === "pixels" && touches(around(el.x, el.y, el.spread * 2, el.spread * 2), head)) {
+      el.behind = true;
+      continue;
+    }
+    if (cutout && el.kind === "loop" && touches(around(el.x, el.y, el.w, el.h), head)) {
+      el.behind = true;
+      continue;
+    }
+    const box = textBox(el);
+    if (!box || !touches(box, head)) continue;
+    if (cutout && (el.kind === "big" || el.kind === "retro")) {
+      el.behind = true;
+      continue;
+    }
+    const up = head.y0 - GAP - box.y1;
+    if (box.y0 + up >= 110) moveText(el, up);
+    else moveText(el, head.y1 + GAP - box.y0);
+  }
+  const face: Box = { x0: head.x0 + 20, x1: head.x1 - 20, y0: head.y0 + (head.y1 - head.y0) * 0.3, y1: head.y1 };
+  // A word behind the head still shows above it: a card in front must not cover it either.
+  const words = els.map(textBox).filter((b): b is Box => b !== null);
+  const placed: Box[] = [face, ...words];
+  for (const card of cardBoxes(els)) {
+    for (let round_ = 0; round_ < 4; round_++) {
+      const hit = placed.find((b) => touches(card.box, b, GAP));
+      if (!hit) break;
+      const down = hit.y1 + GAP - card.box.y0;
+      const up = hit.y0 - GAP - card.box.y1;
+      const dy = card.box.y1 + down <= 1880 ? down : card.box.y0 + up >= 60 ? up : 0;
+      if (dy === 0) break;
+      card.move(dy);
+      card.box = { ...card.box, y0: card.box.y0 + dy, y1: card.box.y1 + dy };
+    }
+    placed.push(card.box);
+  }
 }
 
 /** Part words: the caption words whose start falls inside [start, end). */

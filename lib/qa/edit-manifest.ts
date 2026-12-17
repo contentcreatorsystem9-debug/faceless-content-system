@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAPTION_STYLE_NAMES } from "@/lib/captions";
+import { SFX_KINDS } from "@/lib/sfx";
 import { scenePlanSchema } from "@/lib/scene-revision";
 import { SCENE_TYPES, type SceneType } from "@/lib/style-kits";
 import { templatePlanSchema } from "@/lib/template-edit";
@@ -75,6 +76,8 @@ export const editManifestSchema = z.object({
   template_plan: templatePlanSchema.nullable().optional(),
   /** When the pointer presses a follow / share button, so a music-only remix keeps the click sounds. */
   cta_clicks: z.array(z.number()).optional(),
+  /** A template's own sounds (Studio Pop, 17 Dec 2026), so a music-only remix keeps them. */
+  sfx_cues: z.array(z.object({ at_s: z.number().min(0), kind: z.enum(SFX_KINDS) })).optional(),
   /** Seconds of the closing brand card after the voice (template videos, 11 Dec 2026); none = the end hold. */
   end_card_s: z.number().min(0).optional(),
   /** How many team re-edits this video has had, and what each one asked. */
