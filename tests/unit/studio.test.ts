@@ -148,6 +148,17 @@ describe("studio layout", () => {
     expect(follow).toMatchObject({ text: "follow @test" });
   });
 
+  it("camera and words like the brown-chair reel (17 Dec 2026): thin-line words carry when each is said; a word block pushes in slowly, then jolts", () => {
+    const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block: "kinetic" as const } } : p));
+    const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const label = out.beats[0]!.els.find((e) => e.kind === "label");
+    expect(label && label.kind === "label" ? label.times?.length : 0).toBe(label && label.kind === "label" ? label.text.split(/\s+/).length : -1);
+    const p2 = parts[1]!;
+    const push = out.zooms.find((z) => z.start === p2.start_s && z.ease === undefined);
+    expect(push?.to).toBeGreaterThan(1);
+    expect(out.zooms.some((z) => z.start > p2.start_s && z.start < p2.end_s && z.ease === "snap")).toBe(true);
+  });
+
   it("picture cards never cover the big word behind the head (17 Dec 2026)", () => {
     for (const block of ["reels", "wall"] as const) {
       const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block, big: "POHANCHANE" } } : p));

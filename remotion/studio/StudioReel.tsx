@@ -76,7 +76,7 @@ export type IconName = "house" | "bed" | "wallet" | "hotel" | "pin" | "pencil" |
 export type CardKind = "menu" | "chart" | "doc" | IconName;
 
 export type StudioEl =
-  | ({ kind: "label"; style: "pill" | "cursor" | "plain" | "thin"; text: string; x: number; y: number; size?: number; align?: "left" | "center" } & At)
+  | ({ kind: "label"; style: "pill" | "cursor" | "plain" | "thin"; text: string; x: number; y: number; size?: number; align?: "left" | "center"; /** When each word is said (s). */ times?: number[] } & At)
   | ({ kind: "big"; text: string; x?: number; y: number; size: number; tone: "gloss" | "ink" | "deep"; italic?: boolean; behind?: boolean } & At)
   | ({ kind: "sticker"; text: string; x: number; y: number; rotate: number; style: "white" | "grey"; size?: number } & At)
   | ({ kind: "loop"; x: number; y: number; w: number; h: number; tilt?: number; ghost?: boolean } & At)
@@ -173,6 +173,10 @@ function useFonts(): void {
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const easeOut = (v: number) => 1 - Math.pow(1 - clamp01(v), 3);
+/** Ease in and out (a camera that starts and stops softly). */
+const smooth = (v: number) => { const x = clamp01(v); return x * x * (3 - 2 * x); };
+/** Ease out that goes a little past the end and comes back (a jolt). */
+const backOut = (v: number) => { const x = clamp01(v) - 1; return 1 + 2.70158 * x * x * x + 1.70158 * x * x; };
 
 function useSpring(at: number, stiffness = 190, damping = 13): number {
   const frame = useCurrentFrame();
@@ -245,6 +249,35 @@ const Pointer = ({ size = 70 }: { size?: number }) => (
 // Text blocks
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Motion blur (17 Dec 2026, the brown-chair reel): fast things smear along the way they move,
+// not all round. SVG filters with a blur on one axis only, in a few strengths.
+// ---------------------------------------------------------------------------
+
+const MB_LEVELS = [2, 4, 7, 11, 16, 24, 34, 48] as const;
+
+function MotionBlurDefs() {
+  return (
+    <svg width={0} height={0} style={{ position: "absolute" }}>
+      <defs>
+        {MB_LEVELS.flatMap((n) => [
+          <filter key={`x${n}`} id={`mbx-${n}`} x="-60%" y="-10%" width="220%" height="120%"><feGaussianBlur stdDeviation={`${n} 0`} /></filter>,
+          <filter key={`y${n}`} id={`mby-${n}`} x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation={`0 ${n}`} /></filter>,
+        ])}
+      </defs>
+    </svg>
+  );
+}
+
+/** A smear along the larger of the two movements (px of blur), or nothing when it is small. */
+function mb(dx: number, dy: number): string | undefined {
+  const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+  const amount = Math.max(Math.abs(dx), Math.abs(dy));
+  if (amount < 1.5) return undefined;
+  const level = MB_LEVELS.reduce((best, n) => (Math.abs(n - amount) < Math.abs(best - amount) ? n : best), MB_LEVELS[0]);
+  return `url(#mb${axis}-${level})`;
+}
+
 function Label({ el }: { el: Extract<StudioEl, { kind: "label" }> }) {
   const t = useT();
   const size = el.size ?? 46;
@@ -258,27 +291,25 @@ function Label({ el }: { el: Extract<StudioEl, { kind: "label" }> }) {
       </div>
     );
   }
-  if (el.style === "thin") {
-    const p = easeOut((t - el.at) / 0.3);
-    return (
-      <div style={{ ...pos, fontFamily: "ThinItalic", fontSize: size, color: C.red, ...(ON_PHOTO ? { textShadow: "0 2px 12px rgba(0,0,0,0.75)" } : {}), whiteSpace: "nowrap", opacity: p, filter: p < 1 ? `blur(${(1 - p) * 10}px)` : undefined }}>
-        {el.text}
-      </div>
-    );
-  }
-  // A red caret, then the words pop in one by one: each arrives a little too big or too small and
-  // off its line, then settles (the brown-chair reference, 17 Dec 2026).
+  // The words come one by one at the moment each is said (the brown-chair reel): a little too big
+  // or too small and off the line (a stair), faint first, then dark, and they settle into one line.
   const words = el.text.split(/\s+/).filter(Boolean);
+  const thin = el.style === "thin";
+  const ink = thin ? C.red : ON_PHOTO ? "#ffffff" : INK;
+  const faint = thin ? tint(0.6) : ON_PHOTO ? "#d8d8dc" : "#a7a8ae";
   return (
-    <div style={{ ...pos, display: "flex", alignItems: "center", gap: size * 0.35, fontFamily: "PoppinsSB", fontSize: size, ...loose(), whiteSpace: "nowrap", opacity: Math.min(1, s * 2) }}>
-      {el.style === "cursor" ? <div style={{ width: size * 0.12, height: size * 1.05, background: C.red, borderRadius: 3 }} /> : null}
-      <span style={{ display: "flex", gap: size * 0.26 }}>
+    <div style={{ ...pos, display: "flex", alignItems: "center", gap: size * 0.35, fontFamily: thin ? "ThinItalic" : "PoppinsSB", fontSize: size, ...(thin ? (ON_PHOTO ? { textShadow: "0 2px 12px rgba(0,0,0,0.75)" } : {}) : loose()), whiteSpace: "nowrap" }}>
+      {el.style === "cursor" ? <div style={{ width: size * 0.12, height: size * 1.05, background: C.red, borderRadius: 3, opacity: Math.min(1, s * 2) }} /> : null}
+      <span style={{ display: "flex", gap: size * 0.26, alignItems: "baseline" }}>
         {words.map((word, i) => {
-          const p = easeOut((t - el.at - 0.05 - i * 0.09) / 0.28);
-          const from = i % 2 ? 1.45 : 0.75;
-          const lift = ((i * 37) % 5 - 2) * size * 0.22;
+          const appear = Math.max(el.at, el.times?.[i] ?? el.at + 0.05 + i * 0.12);
+          const k = (t - appear) / 0.5;
+          const p = easeOut(k);
+          const from = i % 2 ? 1.4 : 0.72;
+          const lift = (((i * 37) % 5) - 2) * size * 0.3;
+          const dark = clamp01((t - appear) / 0.3);
           return (
-            <span key={i} style={{ display: "inline-block", opacity: Math.min(1, p * 1.6), transform: `translateY(${(1 - p) * lift}px) scale(${from + (1 - from) * p})`, transformOrigin: "50% 60%", ...(p < 0.95 ? { filter: `blur(${(1 - p) * 5}px)` } : {}) }}>
+            <span key={i} style={{ display: "inline-block", color: mixHex(faint, ink, dark), opacity: t < appear ? 0 : Math.min(1, (t - appear) / 0.08), transform: `translateY(${(1 - p) * lift}px) scale(${from + (1 - from) * p})`, transformOrigin: "50% 70%", filter: k < 0.6 ? mb(0, (1 - p) * Math.abs(lift) * 0.35 + (1 - p) * 4) : undefined }}>
               {word}
             </span>
           );
@@ -343,8 +374,8 @@ function Big({ el }: { el: Extract<StudioEl, { kind: "big" }> }) {
               ...tone.fill,
               display: "inline-block",
               opacity: p,
-              transform: `scale(${1.5 - 0.5 * p}) translateY(${(1 - p) * -30}px)`,
-              filter: p < 1 ? `blur(${(1 - p) * 14}px)` : undefined,
+              transform: `scale(${1.5 - 0.5 * p}) translate(${(1 - p) * 60}px, ${(1 - p) * -24}px)`,
+              filter: p < 0.97 ? mb((1 - p) * 40, (1 - p) * 6) : undefined,
             }}
           >
             {ch === " " ? " " : ch}
@@ -887,6 +918,7 @@ function Photo({ it, i, at }: { it: Extract<StudioEl, { kind: "photos" }>["items
         boxShadow: "0 30px 50px rgba(0,0,0,0.28), 0 8px 16px rgba(0,0,0,0.12)",
         transform: `translate(-50%, -50%) perspective(1100px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotate(${it.tilt + sway * 2}deg)`,
         opacity: Math.min(1, s * 1.5),
+        ...(dir !== 0 && s < 0.95 ? { filter: mb((1 - s) * 44, 0) } : it.from === "top" && s < 0.95 ? { filter: mb(0, (1 - s) * 44) } : {}),
       })}
     >
       <Media src={it.src} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 23 }} />
@@ -1159,7 +1191,7 @@ function ReelCard({ it, i, w, h }: { it: Extract<StudioEl, { kind: "reels" }>["i
         width: w,
         height: h,
         transform: `translate(-50%, -50%) perspective(1000px) rotateY(${turn + rockY}deg) rotateX(${rockX}deg) rotate(${it.tilt}deg) scale(${scale})`,
-        filter: speed > 0.05 ? `blur(${Math.min(9, speed * 5)}px)` : undefined,
+        filter: speed > 0.05 ? mb(Math.min(34, speed * 16), 0) : undefined,
         opacity: Math.min(1, life * 8),
       })}
     >
@@ -1440,59 +1472,85 @@ export function StudioReel(props: StudioReelProps) {
   ON_PHOTO = !props.person || look.lightText;
   const cardAt = props.end_card?.start_s ?? props.duration_s + 1;
 
-  // Blur-zoom cut: heavy blur, a jump in size and a sideways smear for 0.15 s either side.
-  let blur = 0;
+  // Whip pan (the brown-chair reel): the whole frame shoots down (or sideways, every other cut) and
+  // smears along the way for 0.18 s either side, a small jump in size with it.
+  let smearX = 0;
+  let smearY = 0;
   let cutScale = 1;
   let cutX = 0;
-  for (const w of props.whips) {
+  let cutY = 0;
+  props.whips.forEach((w, i) => {
     const d = Math.abs(t - w);
-    if (d < 0.15) {
-      const k = Math.pow(1 - d / 0.15, 1.5);
-      blur = Math.max(blur, 34 * k);
-      cutScale = Math.max(cutScale, 1 + 0.16 * k);
-      cutX = (t < w ? -1 : 1) * 30 * k;
+    if (d >= 0.18) return;
+    const k = Math.pow(1 - d / 0.18, 1.4);
+    const side = t < w ? -1 : 1;
+    cutScale = Math.max(cutScale, 1 + 0.06 * k);
+    if (i % 2 === 0) {
+      cutY = side * 260 * k;
+      smearY = Math.max(smearY, 48 * k);
+    } else {
+      cutX = side * 200 * k;
+      smearX = Math.max(smearX, 48 * k);
     }
-  }
+  });
   // White-wash cut: everything goes soft and pale, then comes back.
   let wash = 0;
+  let washBlur = 0;
   for (const w of props.washes) {
     const d = Math.abs(t - w);
     if (d < 0.2) {
       const k = 1 - d / 0.2;
       wash = Math.max(wash, k);
-      blur = Math.max(blur, 26 * k);
+      washBlur = Math.max(washBlur, 26 * k);
     }
   }
+  // Pushes: a jolt that overshoots a little when a big word lands; a slow, smooth push while talking.
   let zoom = 1;
   for (const z of props.zooms) {
     if (t >= z.start && t < z.end) {
-      const p = z.ease === "snap" ? easeOut((t - z.start) / 0.18) : clamp01((t - z.start) / (z.end - z.start));
+      const p = z.ease === "snap" ? backOut(clamp01((t - z.start) / 0.22)) : smooth(clamp01((t - z.start) / (z.end - z.start)));
       zoom = z.from + (z.to - z.from) * p;
     }
   }
-  const shot = [...props.shots].reverse().find((s) => t >= s.start) ?? { scale: 1 };
+  // The speaker's size glides from the last part's to this part's (a camera pull or push, not a jump).
+  const shotAt = props.shots.reduce((k, sh, i) => (t >= sh.start ? i : k), -1);
+  const shotNow = props.shots[shotAt]?.scale ?? 1;
+  const shotBefore = props.shots[shotAt - 1]?.scale ?? shotNow;
+  const shotGlide = shotAt < 0 ? 1 : smooth(clamp01((t - props.shots[shotAt]!.start) / 0.45));
+  const shot = { scale: shotBefore + (shotNow - shotBefore) * shotGlide };
+  // The camera never stands quite still: a slow float.
+  const floatX = Math.sin(t * 0.7) * 5;
+  const floatY = Math.cos(t * 0.55) * 4;
+  // The words and cards in front move less than the speaker (depth).
+  const frontZoom = 1 + (zoom - 1) * 0.35;
+  const cutFilter = [smearX > 1.5 ? mb(smearX, 0) : smearY > 1.5 ? mb(0, smearY) : undefined, washBlur > 0.5 ? `blur(${washBlur}px)` : undefined].filter(Boolean).join(" ") || undefined;
 
   return (
     <AbsoluteFill style={{ background: props.person ? look.base : "#e6e6ea", overflow: "hidden" }}>
-      <AbsoluteFill style={{ transform: `translateX(${cutX}px) scale(${zoom * cutScale})`, transformOrigin: "50% 40%", filter: blur > 0.5 ? `blur(${blur}px)` : undefined }}>
-        {props.person ? (
-          <>
-            <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
-            <Layer beats={props.beats} behind />
-            <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
-              <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
+      <MotionBlurDefs />
+      <AbsoluteFill style={{ transform: `translate(${cutX}px, ${cutY}px) scale(${cutScale})`, transformOrigin: "50% 40%", filter: cutFilter }}>
+        <AbsoluteFill style={{ transform: `translate(${floatX}px, ${floatY}px) scale(${zoom})`, transformOrigin: "50% 40%" }}>
+          {props.person ? (
+            <>
+              <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
+              <Layer beats={props.beats} behind />
+              <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
+                <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
+              </AbsoluteFill>
+              {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). */}
+              {look.floor ? <AbsoluteFill style={{ background: `linear-gradient(180deg, ${look.floor}00 88%, ${look.floor} 97%)` }} /> : null}
+            </>
+          ) : props.face ? (
+            // No cut-out: the speaker's own video fills the frame (never made smaller: the edges would show).
+            <AbsoluteFill style={{ transform: `scale(${Math.max(1, shot.scale)})`, transformOrigin: "50% 40%" }}>
+              <OffthreadVideo src={staticFile(props.face.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             </AbsoluteFill>
-            {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). */}
-            {look.floor ? <AbsoluteFill style={{ background: `linear-gradient(180deg, ${look.floor}00 88%, ${look.floor} 97%)` }} /> : null}
-          </>
-        ) : props.face ? (
-          // No cut-out: the speaker's own video fills the frame (never made smaller: the edges would show).
-          <AbsoluteFill style={{ transform: `scale(${Math.max(1, shot.scale)})`, transformOrigin: "50% 40%" }}>
-            <OffthreadVideo src={staticFile(props.face.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-          </AbsoluteFill>
-        ) : null}
-        {props.person ? null : <Layer beats={props.beats} behind />}
-        <Layer beats={props.beats} behind={false} />
+          ) : null}
+          {props.person ? null : <Layer beats={props.beats} behind />}
+        </AbsoluteFill>
+        <AbsoluteFill style={{ transform: `translate(${floatX * 0.4}px, ${floatY * 0.4}px) scale(${frontZoom})`, transformOrigin: "50% 40%" }}>
+          <Layer beats={props.beats} behind={false} />
+        </AbsoluteFill>
         <Captions words={props.words} quiet={props.quiet} until={cardAt} />
       </AbsoluteFill>
       {wash > 0 ? <AbsoluteFill style={{ background: "#f7f7f9", opacity: wash * 0.75 }} /> : null}

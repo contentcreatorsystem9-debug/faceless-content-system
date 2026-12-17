@@ -203,7 +203,10 @@ export function layoutStudio(input: {
     /** The thin line just above a big word. */
     const labelY = (size: number) => round(bigY(0, size) - 0.36 * size - 52);
     /** The words said before the big word (the reference reels' "is going" over "VIRAL"), else the chosen line. */
-    const leadIn = flyWords(part.words, s, bigAt, 4).map((w) => w.text).join(" ") || c.label;
+    const leadWords = flyWords(part.words, s, bigAt, 4);
+    const leadIn = leadWords.map((w) => w.text).join(" ") || c.label;
+    // Each word of the thin line comes when it is said (only when the line is those words).
+    const leadTimes = leadWords.length ? { times: leadWords.map((w) => w.at) } : {};
     // A part with a big word says its words through the thin line and the big word: no caption pill too.
     if (big) quiet.push([s, e]);
     const els: StudioEl[] = [];
@@ -220,7 +223,7 @@ export function layoutStudio(input: {
         const size = room(fit(big.toUpperCase(), 230));
         els.push({ kind: "pixels", at: s, x: X, y: H + 170, spread: 360, count: 16, seed: `p${part.n}` });
         if (behind) els.push({ kind: "glow", at: at(0.1), x: X, y: H + 170, r: 560 });
-        if (leadIn) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, x: 150, y: behind ? labelY(size) : bigY(H - 160, size) - size * 0.75, size: 64 });
+        if (leadIn) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, ...leadTimes, x: 150, y: behind ? labelY(size) : bigY(H - 160, size) - size * 0.75, size: 64 });
         if (big) {
           els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 12, size), size, tone: "gloss", behind });
           els.push({ kind: "loop", at: round(Math.min(bigAt + 0.5, e - 0.25)), x: X, y: bigY(H + 2, size), w: 990, h: 330, ghost: true });
@@ -241,6 +244,9 @@ export function layoutStudio(input: {
           els.push({ kind: "pixels", at: bigAt, x: X, y: H + 120, spread: 420, count: 10, seed: `k${part.n}` });
         }
         els.push({ kind: "pointer", at: at(0.1), dur: 0.6, path: [[300, H - 260], [420, H - 150]], clicks: [] });
+        // A slow push while the words come, then a jolt when the big word lands (the brown-chair reel).
+        zooms.push({ start: s, end: big ? bigAt : e, from: 1, to: 1.08 });
+        if (big) zooms.push({ start: bigAt, end: e, from: 1.08, to: 1.14, ease: "snap" });
         break;
       }
       case "reels": {
@@ -344,7 +350,7 @@ export function layoutStudio(input: {
       }
       case "photos": {
         const size = room(fit(big.toUpperCase(), 200));
-        if (leadIn) els.push({ kind: "label", at: labelAt, style: "cursor", text: leadIn, x: 140, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.4)) });
+        if (leadIn) els.push({ kind: "label", at: labelAt, style: "cursor", text: leadIn, ...leadTimes, x: 140, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.4)) });
         if (big) {
           els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 22, size), size, tone: "gloss", behind });
           els.push({ kind: "loop", at: round(Math.min(bigAt + 0.4, e - 0.25)), x: X, y: bigY(H + 17, size), w: 1010, h: 290, ghost: true });
@@ -364,7 +370,7 @@ export function layoutStudio(input: {
       }
       case "number": {
         const size = room(fit(big, 280, 900, 0.62));
-        if (leadIn && leadIn !== big) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, x: 200, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.3)), size: 76 });
+        if (leadIn && leadIn !== big) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, ...leadTimes, x: 200, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.3)), size: 76 });
         if (behind) els.push({ kind: "pixelRing", at: at(0.03), x: X, y: H + 40, r: 400, band: 70 });
         if (big) els.push({ kind: "big", at: bigAt, text: big, y: bigY(H + 40, size), size, tone: "deep", italic: true, behind });
         // The underline only above the head: behind a cut-out it ran across the face (17 Dec 2026).
@@ -376,12 +382,13 @@ export function layoutStudio(input: {
       case "cards": {
         const size = room(fit(big.toUpperCase(), 220));
         if (behind) els.push({ kind: "glow", at: at(0.05), x: X, y: H + 150, r: 520 });
-        if (leadIn) els.push({ kind: "label", at: labelAt, style: "cursor", text: leadIn, x: 140, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.4)) });
+        if (leadIn) els.push({ kind: "label", at: labelAt, style: "cursor", text: leadIn, ...leadTimes, x: 140, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.4)) });
         if (big) els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 40, size), size, tone: "ink", behind });
         // The card the line is about (a chart only for growth: lib/studio-director.ts), else a moving
         // app card; never a blank one.
         els.push({ kind: "card", at: at(0.4), card: card ?? plain ?? "menu", x: 190, y: round(Math.min(H + 330, 1400)), w: 250, tilt: -6, tick: at(1.4) });
         els.push({ kind: "button", at: at(1.2), icon: "heart", x: 930, y: round(Math.min(H + 640, 1500)) });
+        zooms.push({ start: s, end: e, from: 1, to: 1.07 });
         els.push(marks(at(0.2), rand));
         break;
       }
