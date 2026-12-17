@@ -921,7 +921,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         // Picture blocks count as stock scenes (Gate 5 looks at their clips; a whoosh as they come in), the rest as cards (a pop).
         const PICTURE_BLOCKS = new Set(["reels", "wall", "phone", "photos"]);
         const clicks = layout.beats
-          .flatMap((b) => b.els.flatMap((el) => (el.kind === "pointer" ? el.clicks : el.kind === "follow" ? [el.clickAt] : [])))
+          .flatMap((b) => b.els.flatMap((el) => (el.kind === "pointer" ? el.clicks : el.kind === "drag" ? [el.pressAt, el.releaseAt] : el.kind === "follow" ? [el.clickAt] : [])))
           .sort((a, b) => a - b);
         return {
           file: studioFile,

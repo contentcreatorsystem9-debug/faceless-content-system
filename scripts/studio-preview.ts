@@ -190,7 +190,7 @@ test("Studio Pop preview", async () => {
       // The sounds the edit would add (lib/sfx.ts, energetic kit) + the voice.
       const PICTURE = new Set(["reels", "wall", "phone", "photos"]);
       const scenes = PARTS.map((p, i) => ({ type: PICTURE.has(direction.parts[i]!.block) ? ("split" as const) : ("face_card" as const), start_s: p.start_s }));
-      const clicks = layout.beats.flatMap((b) => b.els.flatMap((el) => (el.kind === "pointer" ? el.clicks : el.kind === "follow" ? [el.clickAt] : [])));
+      const clicks = layout.beats.flatMap((b) => b.els.flatMap((el) => (el.kind === "pointer" ? el.clicks : el.kind === "drag" ? [el.pressAt, el.releaseAt] : el.kind === "follow" ? [el.clickAt] : [])));
       const sfx = path.join(work, `${name}-sfx.wav`);
       execFileSync("ffmpeg", buildSfxArgs({ cues: sfxCues(scenes, "energetic", clicks), durationS: TOTAL_S, output: sfx }));
       const out = path.join(OUT, `${name}.mp4`);

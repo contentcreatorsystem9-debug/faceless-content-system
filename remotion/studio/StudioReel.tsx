@@ -99,6 +99,12 @@ export type StudioEl =
   | ({ kind: "stack"; top: string; main: string; under: string; x: number; y: number; size: number } & At)
   | ({ kind: "retro"; text: string; x: number; y: number; size: number; mouseAt?: number } & At)
   | ({ kind: "pointer"; path: [number, number][]; clicks: number[]; dur: number } & At)
+  /**
+   * The brown-chair reel's mouse: it flies in on a curve, presses at the start of the big word's place,
+   * drags a red bar across it and lets go; the bar becomes the word (drawn by its own element at
+   * releaseAt) with a burst of sparks.
+   */
+  | ({ kind: "drag"; path: [number, number][]; pressAt: number; releaseAt: number; x1: number; barH: number } & At)
   | ({ kind: "helix"; x: number; top: number; bottom: number; amp: number; out: number } & At)
   | ({ kind: "pixelRing"; x: number; y: number; r: number; band: number } & At)
   | ({ kind: "pixelCorners"; dur: number } & At)
@@ -1060,28 +1066,139 @@ function Retro({ el }: { el: Extract<StudioEl, { kind: "retro" }> }) {
   );
 }
 
-/** An arrow pointer that glides along a path and clicks (a ripple and a press). */
+/**
+ * The 3D mouse (17 Dec 2026, the brown-chair reel): a black arrow with a thickness under it, a white
+ * edge and a light left side. It leans and tips with its speed, smears along the way it moves, and its
+ * shadow falls further while it flies and comes close when it presses.
+ */
+const Cursor3D = ({ size }: { size: number }) => (
+  <svg width={size} height={size * 1.25} viewBox="0 0 24 30" style={{ overflow: "visible" }}>
+    <defs>
+      <linearGradient id="cursorFace" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#4b4b53" />
+        <stop offset="0.55" stopColor="#141418" />
+        <stop offset="1" stopColor="#050507" />
+      </linearGradient>
+    </defs>
+    <path d="M3 2 L3 22 L8.2 17.4 L11.6 25 L14.6 23.6 L11.2 16.2 L18.5 16 Z" transform="translate(1.3 1.6)" fill="#000" opacity={0.85} />
+    <path d="M3 2 L3 22 L8.2 17.4 L11.6 25 L14.6 23.6 L11.2 16.2 L18.5 16 Z" fill="url(#cursorFace)" stroke="#fff" strokeWidth={1.3} strokeLinejoin="round" />
+    <path d="M4.3 5 L4.3 18.5" stroke="rgba(255,255,255,0.4)" strokeWidth={0.9} strokeLinecap="round" />
+  </svg>
+);
+
+/** A point on a smooth curve through the given points (Catmull-Rom), u from 0 to 1. */
+function curveAt(pts: [number, number][], u: number): [number, number] {
+  if (pts.length === 1) return pts[0]!;
+  const n = pts.length - 1;
+  const f = clamp01(u) * n;
+  const i = Math.min(n - 1, Math.floor(f));
+  const k = f - i;
+  const p0 = pts[Math.max(0, i - 1)]!;
+  const p1 = pts[i]!;
+  const p2 = pts[i + 1]!;
+  const p3 = pts[Math.min(n, i + 2)]!;
+  const cr = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * k + (2 * a - 5 * b + 4 * c - d) * k * k + (-a + 3 * b - 3 * c + d) * k * k * k);
+  return [cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1])];
+}
+
+/** Two points become a gentle arc (a hand never moves a mouse in a straight line). */
+function bent(path: [number, number][]): [number, number][] {
+  if (path.length !== 2) return path;
+  const [[x0, y0], [x1, y1]] = path as [[number, number], [number, number]];
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const side = x1 >= x0 ? -1 : 1;
+  const mx = (x0 + x1) / 2 + ((-(y1 - y0)) / Math.max(1, len)) * len * 0.18 * side;
+  const my = (y0 + y1) / 2 + ((x1 - x0) / Math.max(1, len)) * len * 0.18 * side;
+  return [path[0]!, [mx, my], path[1]!];
+}
+
+/** The 3D mouse at (x, y), moving by (vx, vy) px per second, pressed or not. */
+function MouseAt({ x, y, vx, vy, pressed, opacity }: { x: number; y: number; vx: number; vy: number; pressed: boolean; opacity: number }) {
+  const speed = Math.hypot(vx, vy);
+  const lift = Math.min(1, speed / 2500);
+  const lean = Math.max(-22, Math.min(22, vx * 0.012));
+  const tipX = Math.max(-35, Math.min(35, vy * 0.02));
+  const tipY = Math.max(-35, Math.min(35, -vx * 0.02));
+  const shadow = pressed ? "drop-shadow(2px 4px 3px rgba(0,0,0,0.35))" : `drop-shadow(${6 + lift * 16}px ${10 + lift * 26}px ${8 + lift * 10}px rgba(0,0,0,${0.32 - lift * 0.12}))`;
+  const smear = mb(vx * 0.012, vy * 0.012);
+  return (
+    <div style={{ position: "absolute", left: x, top: y, opacity, transform: `perspective(420px) rotateX(${tipX}deg) rotateY(${tipY}deg) rotate(${lean}deg) scale(${pressed ? 0.84 : 1 + lift * 0.12})`, transformOrigin: "8% 5%", filter: [shadow, smear].filter(Boolean).join(" ") }}>
+      <Cursor3D size={78} />
+    </div>
+  );
+}
+
+/** The mouse's place along its curve at time t (it starts and stops softly), and its speed. */
+function along3d(path: [number, number][], from: number, to: number, t: number) {
+  const pts = bent(path);
+  const at = (q: number) => curveAt(pts, smooth((q - from) / Math.max(0.05, to - from)));
+  const [x, y] = at(t);
+  const [px, py] = at(t - 1 / 30);
+  return { x, y, vx: (x - px) * 30, vy: (y - py) * 30 };
+}
+
+/** An arrow pointer that flies along a curve and clicks (a ripple and a press). */
 function PointerMove({ el }: { el: Extract<StudioEl, { kind: "pointer" }> }) {
   const t = useT();
   const life = t - el.at;
   if (life < 0 || life > el.dur) return null;
-  const legs = el.path.length - 1;
-  const pos = clamp01(life / Math.max(0.1, el.dur * 0.85)) * legs;
-  const leg = Math.min(legs - 1, Math.floor(pos));
-  const k = easeOut(pos - leg);
-  const [x0, y0] = el.path[leg]!;
-  const [x1, y1] = el.path[leg + 1]!;
-  const x = x0 + (x1 - x0) * k;
-  const y = y0 + (y1 - y0) * k;
+  const { x, y, vx, vy } = along3d(el.path, el.at, el.at + el.dur * 0.85, t);
   const click = el.clicks.find((c) => t >= c && t < c + 0.35);
-  const press = click !== undefined && t < click + 0.1 ? 0.8 : 1;
+  const pressed = click !== undefined && t < click + 0.1;
   const ripple = click === undefined ? 0 : (t - click) / 0.35;
   return (
     <>
       {click !== undefined ? <div style={centred(x + 6, y + 6, { width: 40 + ripple * 120, height: 40 + ripple * 120, borderRadius: 999, border: `5px solid ${C.red}`, opacity: 1 - ripple })} /> : null}
-      <div style={{ position: "absolute", left: x, top: y, transform: `scale(${press})`, transformOrigin: "10% 5%", opacity: Math.min(1, life * 6), filter: "drop-shadow(0 8px 10px rgba(0,0,0,0.3))" }}>
-        <Pointer size={84} />
-      </div>
+      <MouseAt x={x} y={y} vx={vx} vy={vy} pressed={pressed} opacity={Math.min(1, life * 6, (el.dur - life) * 6)} />
+    </>
+  );
+}
+
+/** Red sparks flying out of a point, then gone (0.4 s). */
+function Sparks({ x, y, at, t }: { x: number; y: number; at: number; t: number }) {
+  const p = (t - at) / 0.4;
+  if (p < 0 || p > 1) return null;
+  const e = easeOut(p);
+  return (
+    <svg style={{ position: "absolute", left: x - 140, top: y - 140, overflow: "visible" }} width={280} height={280}>
+      {Array.from({ length: 8 }, (_, i) => {
+        const a = (-70 + i * 22) * (Math.PI / 180);
+        const r0 = 22 + e * 70;
+        const r1 = r0 + 26 * (1 - e) + 6;
+        return <line key={i} x1={140 + Math.cos(a) * r0} y1={140 + Math.sin(a) * r0} x2={140 + Math.cos(a) * r1} y2={140 + Math.sin(a) * r1} stroke={C.red} strokeWidth={7 * (1 - e) + 2} strokeLinecap="round" opacity={1 - p * 0.8} />;
+      })}
+      {[0, 1, 2].map((i) => <circle key={`d${i}`} cx={140 + Math.cos(0.6 + i * 1.7) * (30 + e * 110)} cy={140 + Math.sin(0.6 + i * 1.7) * (30 + e * 110) + e * e * 40} r={7 * (1 - p)} fill={C.red} />)}
+    </svg>
+  );
+}
+
+function Drag({ el }: { el: Extract<StudioEl, { kind: "drag" }> }) {
+  const t = useT();
+  if (t < el.at) return null;
+  const [x0, y] = el.path[el.path.length - 1]!;
+  const leaveAt = el.releaseAt + 0.55;
+  if (t > leaveAt + 0.3) return null;
+  let m: { x: number; y: number; vx: number; vy: number };
+  if (t < el.pressAt) m = along3d(el.path, el.at, el.pressAt - 0.04, t);
+  else if (t < el.releaseAt) {
+    const k = smooth((t - el.pressAt) / (el.releaseAt - el.pressAt));
+    const kb = smooth((t - 1 / 30 - el.pressAt) / (el.releaseAt - el.pressAt));
+    m = { x: x0 + (el.x1 - x0) * k, y, vx: (el.x1 - x0) * (k - kb) * 30, vy: 0 };
+  } else {
+    // After letting go it drifts up and away.
+    const k = easeOut((t - el.releaseAt) / 0.8);
+    m = { x: el.x1 + 40 * k, y: y - 70 * k, vx: 0, vy: 0 };
+  }
+  const pressed = t >= el.pressAt && t < el.releaseAt;
+  const barEnd = t < el.pressAt ? x0 : t < el.releaseAt ? m.x : el.x1;
+  const fade = t < el.releaseAt ? 1 : 1 - clamp01((t - el.releaseAt) / 0.2);
+  return (
+    <>
+      {t >= el.pressAt && fade > 0 ? (
+        <div style={{ position: "absolute", left: x0 - 10, top: y - el.barH / 2, width: Math.max(0, barEnd - x0 + 20), height: el.barH, borderRadius: 10, background: `linear-gradient(90deg, ${shade(0.08)}, ${C.red} 70%, ${tint(0.25)})`, opacity: 0.92 * fade, transform: `scaleY(${t < el.releaseAt ? 1 : 1 + (1 - fade) * 0.4})`, boxShadow: `0 10px 24px rgba(${C.rgb},0.35)`, filter: mb(Math.abs(m.vx) * 0.01, 0) }} />
+      ) : null}
+      <Sparks x={el.x1 + 10} y={y} at={el.releaseAt} t={t} />
+      <MouseAt x={m.x} y={m.y} vx={m.vx} vy={m.vy} pressed={pressed} opacity={Math.min(1, (t - el.at) * 6, (leaveAt + 0.3 - t) / 0.3)} />
     </>
   );
 }
@@ -1339,6 +1456,7 @@ function Block({ el }: { el: StudioEl }) {
     case "stack": return <Stack el={el} />;
     case "retro": return <Retro el={el} />;
     case "pointer": return <PointerMove el={el} />;
+    case "drag": return <Drag el={el} />;
     case "helix": return <Helix el={el} />;
     case "pixelRing": return <PixelRing el={el} />;
     case "pixelCorners": return <PixelCorners el={el} />;

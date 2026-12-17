@@ -159,6 +159,27 @@ describe("studio layout", () => {
     expect(out.zooms.some((z) => z.start > p2.start_s && z.start < p2.end_s && z.ease === "snap")).toBe(true);
   });
 
+  it("the mouse drags a red bar and the big word appears when it lets go (17 Dec 2026)", () => {
+    const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block: "kinetic" as const } } : p));
+    const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const p2 = parts[1]!;
+    const els = out.beats.flatMap((b) => b.els);
+    const drag = els.find((e) => e.kind === "drag");
+    const word = els.find((e) => e.kind === "retro");
+    expect(drag && drag.kind === "drag").toBe(true);
+    if (!drag || drag.kind !== "drag" || !word || word.kind !== "retro") return;
+    expect(drag.at).toBeGreaterThanOrEqual(p2.start_s);
+    expect(drag.pressAt).toBeGreaterThan(drag.at);
+    expect(drag.releaseAt).toBeGreaterThan(drag.pressAt);
+    expect(drag.releaseAt).toBeLessThan(p2.end_s);
+    expect(word.at).toBe(drag.releaseAt);
+    const [x0, y] = drag.path.at(-1)!;
+    expect(y).toBe(word.y);
+    expect(x0).toBeLessThan(word.x);
+    expect(drag.x1).toBeGreaterThan(word.x);
+    expect(drag.x1).toBeLessThanOrEqual(1080);
+  });
+
   it("picture cards never cover the big word behind the head (17 Dec 2026)", () => {
     for (const block of ["reels", "wall"] as const) {
       const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block, big: "POHANCHANE" } } : p));

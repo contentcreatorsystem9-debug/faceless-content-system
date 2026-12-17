@@ -238,15 +238,25 @@ export function layoutStudio(input: {
       }
       case "kinetic": {
         const size = room(fit(big.toUpperCase(), 150, 900));
-        els.push({ kind: "kinetic", at: s, until: big ? bigAt : e, y: big && behind ? labelY(size) : H - 120, size: 50, words: flyWords(part.words, s, big ? bigAt : e) });
+        els.push({ kind: "kinetic", at: s, until: big && !behind ? bigAt : e, y: big && behind ? labelY(size) : H - 120, size: 50, words: flyWords(part.words, s, big ? bigAt : e) });
         if (big) {
-          els.push({ kind: "retro", at: bigAt, text: big.toUpperCase(), x: X - 20, y: bigY(H + 20, size), size, mouseAt: round(Math.min(bigAt + 0.2, e - 0.25)) });
-          els.push({ kind: "pixels", at: bigAt, x: X, y: H + 120, spread: 420, count: 10, seed: `k${part.n}` });
+          const wordY = bigY(H + 20, size);
+          // The brown-chair reel's move: the mouse flies in past the shoulder, up to the line of words,
+          // presses where the big word will be and drags a red bar across; letting go = the word
+          // (Bungee is about 0.72 em a letter).
+          const half = Math.min(490, (big.length * size * 0.72) / 2 + 20);
+          const pressAt = round(Math.max(s + 0.35, bigAt - 0.4));
+          const releaseAt = round(Math.max(pressAt + 0.25, bigAt));
+          const flyFrom = round(Math.max(s, pressAt - 0.75));
+          els.push({ kind: "drag", at: flyFrom, path: [[1120, H + 380], [X + 260, H + 60], [X - half - 60, wordY - 150], [X - 20 - half, wordY]], pressAt, releaseAt, x1: X - 20 + half, barH: round(size * 0.78) });
+          els.push({ kind: "retro", at: releaseAt, text: big.toUpperCase(), x: X - 20, y: wordY, size });
+          els.push({ kind: "pixels", at: releaseAt, x: X, y: H + 120, spread: 420, count: 10, seed: `k${part.n}` });
+        } else {
+          els.push({ kind: "pointer", at: at(0.1), dur: 0.6, path: [[300, H - 260], [420, H - 150]], clicks: [] });
         }
-        els.push({ kind: "pointer", at: at(0.1), dur: 0.6, path: [[300, H - 260], [420, H - 150]], clicks: [] });
         // A slow push while the words come, then a jolt when the big word lands (the brown-chair reel).
         zooms.push({ start: s, end: big ? bigAt : e, from: 1, to: 1.08 });
-        if (big) zooms.push({ start: bigAt, end: e, from: 1.08, to: 1.14, ease: "snap" });
+        if (big) zooms.push({ start: Math.max(bigAt, s + 0.6), end: e, from: 1.08, to: 1.14, ease: "snap" });
         break;
       }
       case "reels": {
