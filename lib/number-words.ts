@@ -50,27 +50,70 @@ const MULT_KEYS = new Map(Object.entries(MULTIPLIERS).map(([w, n]) => [key(w), n
 
 const bare = (w: string) => w.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, "");
 
+/**
+ * Number words that are far more often everyday words: "bara" (big; = 12 "barah"), "tera" (your;
+ * = 13 "terah"), "sola" (= 16). 18 Dec 2026: "ek bara design conference" came out as a giant "12".
+ * They count only right before a multiplier, a percent or a counting word ("barah saal").
+ */
+const EVERYDAY = new Set(["bara", "tera", "sola"].map(key));
+const COUNTED = new Set(
+  [
+    "saal", "sal", "din", "dinon", "mahine", "mahina", "hafte", "hafta", "ghante", "ghanta", "minute", "minat", "second", "seconds",
+    "baje", "log", "logon", "bande", "aadmi", "rupay", "rupaye", "rupees", "rupee", "dollar", "dollars", "guna", "years", "months",
+    "days", "hours", "weeks", "steps", "tips", "tareeqe", "cheezein", "clients", "customers", "guests", "dost", "doston",
+  ].map(key),
+);
+
 /** The value of one word that is clearly a number on its own (11–99), or undefined. */
-function bigWord(word: string): number | undefined {
+function bigWord(word: string, next?: string): number | undefined {
   const b = bare(word);
   if (!b || NOT_NUMBERS.has(b)) return undefined;
-  return BIG.get(key(b));
+  const value = BIG.get(key(b));
+  if (value === undefined || !EVERYDAY.has(key(b))) return value;
+  const n = next ? key(bare(next)) : "";
+  return MULT_KEYS.has(n) || COUNTED.has(n) || PERCENT.has(bare(next ?? "")) ? value : undefined;
+}
+
+/** The value of a number word (1–99) at this place, or undefined. */
+function valueAt(words: string[], i: number): number | undefined {
+  const w = words[i];
+  if (!w) return undefined;
+  return bigWord(w, words[i + 1]) ?? SMALL_KEYS.get(key(bare(w)));
 }
 
 /**
  * The first number said in words in this text, as digits ("21", "2000", "50%"), or undefined.
- * "ikkees" → 21; "do hazaar" → 2000; "pachaas percent" → "50%". 1–10 alone are not numbers.
+ * "ikkees" → 21; "do hazaar" → 2000; "do hazaar saat" → 2007; "ek sau bees" → 120;
+ * "pachaas percent" → "50%". 1–10 alone are not numbers.
  */
 export function spokenNumber(text: string): string | undefined {
   const words = text.split(/\s+/).filter(Boolean);
   for (let i = 0; i < words.length; i++) {
-    const head = bigWord(words[i]!) ?? SMALL_KEYS.get(key(bare(words[i]!)));
+    const head = valueAt(words, i);
     if (head === undefined) continue;
-    const mult = words[i + 1] ? MULT_KEYS.get(key(bare(words[i + 1]!))) : undefined;
-    const small = head <= 10;
-    if (small && !mult) continue;
-    const value = head * (mult ?? 1);
-    const after = words[i + (mult ? 2 : 1)];
+    const multAt = (j: number) => (words[j] ? MULT_KEYS.get(key(bare(words[j]!))) : undefined);
+    let mult = multAt(i + 1);
+    if (head <= 10 && !mult) continue;
+    let value = head * (mult ?? 1);
+    let j = i + (mult ? 2 : 1);
+    // What is added after a multiplier: "do hazaar SAAT" (2007), "do hazaar TEEN SAU BEES" (2320).
+    while (mult) {
+      const n = valueAt(words, j);
+      if (n === undefined) break;
+      const smaller = multAt(j + 1);
+      if (smaller && smaller < mult) {
+        value += n * smaller;
+        mult = smaller;
+        j += 2;
+        continue;
+      }
+      if (n < mult) {
+        value += n;
+        j += 1;
+      }
+      break;
+    }
+    const after = words[j];
     return `${value}${after && PERCENT.has(bare(after)) ? "%" : ""}`;
   }
   return undefined;

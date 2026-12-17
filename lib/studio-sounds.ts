@@ -19,19 +19,23 @@ const MIN_GAP: Record<SfxKind, number> = {
   swipe: 0.15,
 };
 
+/** The first second has no big sounds (owner, 18 Dec 2026: no "whoop" as the video starts). */
+const QUIET_START_S = 1;
+
 /** Most taps in one video (a long video would otherwise patter all the way through). */
 const MAX_TICKS = 140;
 
 export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "washes" | "zooms">, durationS: number): SfxCue[] {
   const raw: SfxCue[] = [];
   const add = (kind: SfxKind, at_s: number) => {
+    if (kind === "riser" || ((kind === "boom" || kind === "whoosh") && at_s < QUIET_START_S)) return;
     if (Number.isFinite(at_s) && at_s >= 0 && at_s < durationS) raw.push({ at_s: Math.round(at_s * 1000) / 1000, kind });
   };
   // The whoosh is 0.4 s and loudest in its middle: start it just before the cut.
   for (const w of [...layout.whips, ...layout.washes]) add("whoosh", Math.max(0, w - 0.2));
   for (const z of layout.zooms) if (z.ease === "snap") add("boom", z.start);
   const els = layout.beats.flatMap((b) => b.els);
-  if (els.length > 0) add("riser", 0);
+  // No rising "whoop" when the video starts (owner, 18 Dec 2026); nor a boom or whoosh in its first second.
   for (const el of els) {
     switch (el.kind) {
       case "pointer":
@@ -71,6 +75,12 @@ export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "wa
       case "alert":
       case "stack":
         add("pop", el.at);
+        break;
+      case "helix":
+        add("whoosh", el.at);
+        break;
+      case "names":
+        el.items.forEach((it) => add("whoosh", it.at));
         break;
       case "photos":
         el.items.forEach((it) => add("swipe", it.at));

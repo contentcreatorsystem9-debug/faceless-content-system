@@ -93,6 +93,8 @@ export type StudioEl =
   | ({ kind: "follow"; text: string; clickAt: number; y: number } & At)
   | ({ kind: "pin"; textAt: number; x: number; y: number; text: string; sub: string } & At)
   | ({ kind: "calendar"; x: number; y: number } & At)
+  /** Name cards (18 Dec 2026): one tilted 3D card per person named, each when the name is said. */
+  | ({ kind: "names"; items: { name: string; at: number; x: number; y: number; side: -1 | 1 }[] } & At)
   | ({ kind: "glow"; x: number; y: number; r: number } & At)
   | ({ kind: "photos"; items: { src: string; x: number; y: number; w: number; h: number; tilt: number; at: number; from: "left" | "right" | "top" }[] } & At)
   | ({ kind: "collage"; x: number; y: number; a: { src: string; tag: string; feed?: string[] }; b: { src: string; tag: string; feed?: string[] }; nextAt: number; /** When the phones fly off (zoom blur). */ out?: number } & At)
@@ -876,6 +878,49 @@ function Calendar({ el }: { el: Extract<StudioEl, { kind: "calendar" }> }) {
 
 
 
+/** Initials of a name ("Brian Chesky" → "BC"). */
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
+
+/** One tilted 3D card per person named (the founders cards of the approved sample, any names). */
+function Names({ el }: { el: Extract<StudioEl, { kind: "names" }> }) {
+  return (
+    <>
+      {el.items.map((it, i) => (
+        <NameCard key={i} it={it} i={i} />
+      ))}
+    </>
+  );
+}
+
+function NameCard({ it, i }: { it: Extract<StudioEl, { kind: "names" }>["items"][number]; i: number }) {
+  const t = useT();
+  const s = useSpring(it.at, 150, 15);
+  const float = Math.sin(t * 2 + i) * 6;
+  const fill = i % 2 === 0 ? `linear-gradient(160deg, #3a3a42, ${INK})` : `linear-gradient(160deg, rgba(${C.rgb},0.75), ${C.red})`;
+  return (
+    <div
+      style={centred(it.x, it.y + float, {
+        ...glass(),
+        width: 300,
+        height: 380,
+        borderRadius: 34,
+        padding: 22,
+        transform: `translate(-50%, -50%) perspective(1200px) rotateY(${it.side * -20}deg) rotateX(8deg) rotate(${it.side * 5}deg) translateX(${(1 - s) * it.side * 620}px)`,
+        opacity: Math.min(1, s * 1.6),
+      })}
+    >
+      <div style={{ height: 210, borderRadius: 22, background: fill, display: "grid", placeItems: "center", color: "#fff", fontFamily: "Wide", fontSize: 92 }}>{initials(it.name)}</div>
+      <div style={{ fontFamily: "Wide", fontSize: it.name.length > 14 ? 28 : 34, color: INK, marginTop: 20, lineHeight: 1.05, overflowWrap: "anywhere" }}>{it.name}</div>
+    </div>
+  );
+}
+
 function Glow({ el }: { el: Extract<StudioEl, { kind: "glow" }> }) {
   const t = useT();
   const p = easeOut((t - el.at) / 0.5);
@@ -1485,6 +1530,7 @@ function Block({ el }: { el: StudioEl }) {
     case "follow": return <Follow el={el} />;
     case "pin": return <Pin el={el} />;
     case "calendar": return <Calendar el={el} />;
+    case "names": return <Names el={el} />;
     case "glow": return <Glow el={el} />;
     case "photos": return <Photos el={el} />;
     case "collage": return <Collage el={el} />;

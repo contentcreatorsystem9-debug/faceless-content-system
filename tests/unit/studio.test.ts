@@ -65,12 +65,14 @@ describe("studio director rules", () => {
     for (const answer of [null, doctor.map((p) => ({ n: p.n, block: "reels" as const, card: "none" as const }))]) {
       const d = applyStudioRules(doctor, answer);
       for (const p of d.parts) {
-        expect(["phone", "reels", "search_bar"]).not.toContain(p.block);
+        expect(["phone", "search_bar"]).not.toContain(p.block);
         expect(p.card).toBe("none");
       }
-      // A number is said in part 5 ("3"): its screen; the pictures picked for a line are shown.
+      // A number is said in part 5 ("3"): its screen; the pictures picked for a line are shown by
+      // how many there are (owner, 18 Dec 2026): 3 spin in as reel cards, 2 come in on the two sides.
       expect(d.parts[4]!.block).toBe("number");
-      expect(["wall", "photos"]).toContain(d.parts[1]!.block);
+      expect(d.parts[1]!.block).toBe("reels");
+      expect(d.parts[2]!.block).toBe("photos");
     }
     // An app or a document in the line: its card; social talk: the phone may show.
     const app = applyStudioRules(
@@ -322,5 +324,96 @@ describe("studio layout", () => {
       expect(item.src.startsWith("part-2-")).toBe(true);
       if (item.caption) expect(saidIn(item.caption.replace("*", ""), PARTS[1]!.line)).toBe(true);
     }
+  });
+
+  it("adds a second beat from what any script says: people counted, names, a place, a week, the director's card (18 Dec 2026)", () => {
+    // Different kinds of scripts (no rule is about one video).
+    const lines: { line: string; answer: Parameters<typeof applyStudioRules>[1] extends (infer A)[] | null ? A : never; clips: number }[] = [
+      { line: "Mere clinic mein roz teen patients aate hain bukhar ke saath", answer: { n: 1, block: "big_word", big: "patients" }, clips: 0 },
+      { line: "Lahore ki Ali aur Sara ne gym khola Lahore mein", answer: { n: 2, block: "kinetic", big: "gym", names: ["Ali", "Sara", "Hamza"], place: "Lahore" }, clips: 0 },
+      { line: "dukaan par paanch customers aaye aur hafte mein sale double", answer: { n: 3, block: "photos", big: "customers" }, clips: 1 },
+      { line: "apni fees ka hisaab rakhein", answer: { n: 4, block: "kinetic", big: "fees", card: "wallet" }, clips: 0 },
+      { line: "Tom Cruise se mile the", answer: { n: 5, block: "big_word", big: "mile", names: ["Brad Pitt"] }, clips: 0 },
+    ];
+    const parts = lines.map((l, i) => ({ n: i + 1, role: (i === 0 ? "hook" : "point") as "hook" | "point", line: l.line, clips: l.clips }));
+    const d = applyStudioRules(parts, lines.map((l) => l.answer));
+    // Names and places only when said: "Hamza" and "Brad Pitt" are dropped.
+    expect(d.parts[1]).toMatchObject({ names: ["Ali", "Sara"], place: "Lahore" });
+    expect(d.parts[4]!.names).toBeUndefined();
+    let t = 0;
+    const layoutIn: StudioLayoutPart[] = parts.map((p, i) => {
+      const w = words(p.line, t);
+      const part: StudioLayoutPart = { n: p.n, role: p.role, start_s: t, end_s: t + w.length * 0.4 + 0.2, words: w, choice: d.parts[i]!, media: Array.from({ length: p.clips }, (_, k) => `m-${p.n}-${k}`) };
+      t = part.end_s;
+      return part;
+    });
+    const out = layoutStudio({ parts: layoutIn, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const kinds = (i: number) => out.beats[i]!.els.map((e) => e.kind);
+    const people = out.beats[0]!.els.find((e) => e.kind === "people");
+    expect(people && people.kind === "people" && people.pill).toBe("3 patients");
+    expect(kinds(0)).toContain("calendar"); // "roz"
+    const names = out.beats[1]!.els.find((e) => e.kind === "names");
+    expect(names && names.kind === "names" && names.items.map((x) => x.name)).toEqual(["Ali", "Sara"]);
+    const pin = out.beats[1]!.els.find((e) => e.kind === "pin");
+    expect(pin && pin.kind === "pin" && pin.text).toBe("LAHORE");
+    const shop = out.beats[2]!.els.find((e) => e.kind === "people");
+    expect(shop && shop.kind === "people" && shop.pill).toBe("5 customers");
+    expect(kinds(2)).toContain("calendar"); // "hafte"
+    expect(kinds(3)).toContain("card"); // the wallet card a kinetic block does not show by itself
+    expect(kinds(4)).not.toContain("names");
+    // The bottom strip shows one at a time, below the captions (y 1640), inside the frame.
+    for (const beat of out.beats) {
+      const strip = beat.els.filter((e) => e.kind === "people" || e.kind === "pin" || e.kind === "calendar").sort((a, b) => a.at - b.at);
+      for (let i = 0; i + 1 < strip.length; i++) expect(strip[i]!.until).toBeLessThanOrEqual(strip[i + 1]!.at);
+      for (const el of strip) {
+        expect(el.at).toBeGreaterThanOrEqual(beat.start);
+        expect(el.at).toBeLessThan(beat.end);
+      }
+    }
+    // A line with nothing of the kind gets none of these.
+    const plain = applyStudioRules([{ n: 1, role: "hook", line: "sab se pehle apna kaam samjho", clips: 0 }], [{ n: 1, block: "big_word", big: "kaam" }]);
+    const w0 = words("sab se pehle apna kaam samjho", 0);
+    const one = layoutStudio({ parts: [{ n: 1, role: "hook", start_s: 0, end_s: 3, words: w0, choice: plain.parts[0]!, media: [] }], face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    expect(one.beats[0]!.els.some((e) => ["people", "pin", "calendar", "names", "card"].includes(e.kind))).toBe(false);
+  });
+
+  it("two pictures take turns between side photos and tilted phones; a red helix comes in every video (18 Dec 2026)", () => {
+    const parts: StudioPartInput[] = [
+      { n: 1, role: "hook", line: "Restaurant kholna asaan nahi hota", clips: 0 },
+      { n: 2, role: "point", line: "pehle kitchen ka saman khareedna padta hai", clips: 2 },
+      { n: 3, role: "point", line: "phir staff ko training deni hoti hai", clips: 2 },
+      { n: 4, role: "point", line: "aur menu ka khana test karna hota hai", clips: 2 },
+      { n: 5, role: "point", line: "sab se zaroori cheez hai mehnat", clips: 0 },
+      { n: 6, role: "point", line: "aur customers ka bharosa jeetna", clips: 0 },
+    ];
+    const d = applyStudioRules(parts, null);
+    expect(d.parts.slice(1, 4).map((p) => p.block)).toEqual(["photos", "phone", "photos"]);
+    // Claude may choose the phones for two pictures without any screen talk.
+    expect(applyStudioRules(parts, [{ n: 1, block: "big_word" }, { n: 2, block: "phone" }]).parts[1]!.block).toBe("phone");
+    let t = 0;
+    const layoutIn: StudioLayoutPart[] = parts.map((p, i) => {
+      const w = words(p.line, t);
+      const part: StudioLayoutPart = { n: p.n, role: p.role, start_s: t, end_s: t + Math.max(2.6, w.length * 0.4 + 0.2), words: w, choice: d.parts[i]!, media: Array.from({ length: p.clips }, (_, k) => `m-${p.n}-${k}`) };
+      t = part.end_s;
+      return part;
+    });
+    const out = layoutStudio({ parts: layoutIn, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const helixes = out.beats.flatMap((b) => b.els.filter((e) => e.kind === "helix"));
+    expect(helixes.length).toBeGreaterThanOrEqual(1);
+    const head = headBox(FACE_REF, 1);
+    for (const beat of out.beats) {
+      for (const el of beat.els) {
+        if (el.kind !== "helix") continue;
+        // Over the body, below the chin, inside the frame, and gone before the part ends.
+        expect(el.top).toBeGreaterThan(head.y1);
+        expect(el.bottom).toBeLessThanOrEqual(1860);
+        expect(el.out).toBeLessThanOrEqual(beat.end);
+        const loop = beat.els.find((x) => x.kind === "loop" && x.at > el.at);
+        expect(loop && loop.kind === "loop" && !loop.behind).toBe(true);
+      }
+    }
+    // Without the cut-out the speaker fills the frame: no helix.
+    const flat = layoutStudio({ parts: layoutIn, face: null, cutout: false, followText: "follow", seed: "v1" });
+    expect(flat.beats.flatMap((b) => b.els).some((e) => e.kind === "helix")).toBe(false);
   });
 });

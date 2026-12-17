@@ -19,6 +19,10 @@ export const studioChoiceSchema = z.object({
   label: z.string().max(80).optional(),
   sticker: z.string().max(40).optional(),
   card: z.enum(STUDIO_CARDS),
+  /** People named in this part (said in it), shown as name cards (18 Dec 2026). */
+  names: z.array(z.string().max(40)).max(2).optional(),
+  /** A place said in this part, shown on a map pin. */
+  place: z.string().max(40).optional(),
 });
 export type StudioChoice = z.infer<typeof studioChoiceSchema>;
 
@@ -108,7 +112,14 @@ export function studioDirectorInputFor(parts: StudioPartInput[], durationS: numb
   };
 }
 
-type Answer = { n: number; block: StudioBlock; big?: string; label?: string; sticker?: string; card?: StudioCard };
+type Answer = { n: number; block: StudioBlock; big?: string; label?: string; sticker?: string; card?: StudioCard; names?: string[]; place?: string };
+
+/** A name or a place Claude gave, kept only when it is said in the line (at most 3 words, 24 letters). */
+function properSaid(text: string | undefined, line: string): string | undefined {
+  const clean = (text ?? "").trim().replace(/\s+/g, " ");
+  if (!clean || clean.split(" ").length > 3 || clean.length > 24) return undefined;
+  return saidIn(clean, line) ? clean : undefined;
+}
 
 const MAX_WORDS = { big: 2, label: 4, sticker: 2 } as const;
 const MAX_CHARS = { big: 16, label: 30, sticker: 14 } as const;
@@ -135,13 +146,16 @@ function bigFallback(part: StudioPartInput): string | undefined {
  * pictures picked for this line (they were checked to fit it); a phone or reels only for screen
  * talk; cards only for a list; else the words themselves.
  */
-function pointOrder(part: StudioPartInput): StudioBlock[] {
+function pointOrder(part: StudioPartInput, twoTurn: "photos" | "phone" = "photos"): StudioBlock[] {
   const screen = saysScreen(part.line);
   return [
     ...(hasNumber(part.line) ? (["number"] as const) : []),
     ...(saysAsk(part.line) ? (["search_bar"] as const) : []),
-    ...(part.clips >= 2 && screen ? (["phone", "reels"] as const) : []),
-    ...(part.clips >= 3 ? (["wall"] as const) : []),
+    ...(part.clips >= 2 && screen ? (["phone"] as const) : []),
+    // By how many fitting pictures there are (owner, 18 Dec 2026): 3 or 4 spin in as reel cards,
+    // 2 come in one on each side or in two tilted phones (taking turns), 1 beside the speaker.
+    ...(part.clips >= 3 ? (["reels", "wall"] as const) : []),
+    ...(part.clips === 2 ? (twoTurn === "phone" ? (["phone", "photos"] as const) : (["photos", "phone"] as const)) : []),
     ...(part.clips >= 1 ? (["photos"] as const) : []),
     ...(saysList(part.line) || cardFor(part.line) !== "none" ? (["cards"] as const) : []),
     "kinetic",
@@ -154,8 +168,10 @@ function allowed(block: StudioBlock, part: StudioPartInput, first: boolean, last
   if (part.clips < STUDIO_MEDIA_NEEDED[block]) return false;
   if (block === "number" && !hasNumber(part.line)) return false;
   if (block === "search_bar" && !saysAsk(part.line)) return false;
-  // The phone and the reel cards show a social feed: only when the line is about that.
-  if ((block === "phone" || block === "reels") && !saysScreen(part.line)) return false;
+  // The phones show the line's own clips: with 2 of them (taking turns with the side photos), or more
+  // when the line is about screens. Reel cards: 3 or more pictures, or 2 when the line is about screens.
+  if (block === "phone" && part.clips !== 2 && !saysScreen(part.line)) return false;
+  if (block === "reels" && part.clips < 3 && !saysScreen(part.line)) return false;
   if (block === "follow") return last && saysFollow(part.line);
   if (first) return block === "big_word" || block === "kinetic";
   return true;
@@ -180,7 +196,9 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
     else if (first) block = "big_word";
     else if (last && saysFollow(part.line)) block = "follow";
     else {
-      const order = last ? (["search_bar", "big_word", "cards", "kinetic"] as StudioBlock[]) : pointOrder(part);
+      // Two pictures: the side photos and the tilted phones take turns through the video.
+      const lastTwo = choices.filter((c) => c.block === "photos" || c.block === "phone").at(-1)?.block;
+      const order = last ? (["search_bar", "big_word", "cards", "kinetic"] as StudioBlock[]) : pointOrder(part, lastTwo === "photos" ? "phone" : "photos");
       const open = order.filter((b) => allowed(b, part, false, last));
       // What fits best; the next one when it would repeat the part just before (two big words in a row look the same).
       block = (open[0] === previous ? (open[1] ?? open[0]) : open[0]) ?? "big_word";
@@ -190,6 +208,9 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
     const big = word && block !== "number" ? (spokenNumber(word) ?? word) : word;
     const label = said(asked?.label, part.line, "label") ?? cleanWords(part.line).slice(0, 3).join(" ");
     const sticker = said(asked?.sticker, part.line, "sticker");
+    // Names and places only from Claude (the rules cannot tell a name from a word), and only when said.
+    const names = [...new Set((asked?.names ?? []).map((n) => properSaid(n, part.line)).filter((n): n is string => !!n))].slice(0, 2);
+    const place = properSaid(asked?.place, part.line);
     choices.push({
       n: part.n,
       block,
@@ -198,6 +219,8 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
       ...(sticker ? { sticker } : {}),
       // Claude's card (a chart only for growth); without Claude, a card only when the line is about an app or a document.
       card: asked?.card === "chart" && !saysGrowth(part.line) ? "none" : (asked?.card ?? cardFor(part.line)),
+      ...(names.length ? { names } : {}),
+      ...(place && !names.includes(place) ? { place } : {}),
     });
   });
   return { by: answer ? "ai" : "rules", parts: choices };

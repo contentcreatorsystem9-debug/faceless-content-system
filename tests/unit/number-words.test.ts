@@ -56,4 +56,17 @@ describe("numbers said in Roman Urdu words", () => {
     ]);
     expect(ai.parts[2]).toMatchObject({ block: "wall", big: "21" });
   });
+
+  it("adds what follows hazaar / sau, and never reads 'bara' (big) or 'tera' (your) as 12 / 13 (18 Dec 2026)", () => {
+    expect(spokenNumber("do hazaar saath San Francisco")).toBe("2007");
+    expect(spokenNumber("do hazaar saat mein")).toBe("2007");
+    expect(spokenNumber("do hazaar bees tak")).toBe("2020");
+    expect(spokenNumber("ek sau bees log")).toBe("120");
+    expect(spokenNumber("do hazaar teen sau bees")).toBe("2320");
+    expect(spokenNumber("do hazaar log aaye")).toBe("2000");
+    expect(spokenNumber("isi hafte shehar mein ek bara design conference tha")).toBeUndefined();
+    expect(spokenNumber("yeh tera kaam hai")).toBeUndefined();
+    expect(spokenNumber("woh barah saal ka tha")).toBe("12");
+    expect(spokenNumber("bara hazaar rupay")).toBe("12000");
+  });
 });

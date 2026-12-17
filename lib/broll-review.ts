@@ -141,6 +141,7 @@ export type AutoPickDeps = {
 /** How many offers per part the AI may look at, and how many at once. */
 const PICK_ROUND = 3;
 const PICK_MAX = 6;
+const PICK_MAX_STUDIO = 9;
 
 /**
  * Step 2: part number → the offer id the AI chose, or null (a design). Videos are looked at
@@ -160,7 +161,8 @@ export async function autoPicks(
   for (const scene of review.scenes) {
     if (scene.role !== "point") continue;
     picks[String(scene.n)] = null;
-    const offers = scene.candidates.filter((c) => !avoid.has(c.id) && !used.has(c.id)).slice(0, PICK_MAX);
+    // Studio Pop shows 2 to 4 pictures a part (owner, 18 Dec 2026), so it may look at a third round.
+    const offers = scene.candidates.filter((c) => !avoid.has(c.id) && !used.has(c.id)).slice(0, extras ? PICK_MAX_STUDIO : PICK_MAX);
     const sample = offers.find((c) => c.id.startsWith("mock:"));
     if (sample) {
       picks[String(scene.n)] = sample.id;
@@ -173,7 +175,7 @@ export async function autoPicks(
       continue;
     }
     // Studio Pop wants up to 3 more fitting pictures per part, so it may look at the second round too.
-    const enough = () => !!picks[String(scene.n)] && (!extras || (extras[String(scene.n)]?.length ?? 0) >= 2);
+    const enough = () => !!picks[String(scene.n)] && (!extras || (extras[String(scene.n)]?.length ?? 0) >= STUDIO_MAX_MEDIA - 1);
     for (let from = 0; from < offers.length && !enough(); from += PICK_ROUND) {
       const shown: { card: StockCard; image: ClaudeImage }[] = [];
       for (const card of offers.slice(from, from + PICK_ROUND)) {

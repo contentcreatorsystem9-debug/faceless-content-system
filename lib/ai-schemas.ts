@@ -222,6 +222,10 @@ export const studioDirectorOutput = z.object({
         /** One or two words for a tilted sticker (said in this part), or "". */
         sticker: z.string().max(40).default(""),
         card: z.enum(STUDIO_CARDS).default("none"),
+        /** Up to two names of PEOPLE said in this part, exactly as written, or []. */
+        names: z.array(z.string().max(40)).max(4).default([]),
+        /** A city, country or place said in this part, exactly as written, or "". */
+        place: z.string().max(40).default(""),
       }),
     )
     .max(40),

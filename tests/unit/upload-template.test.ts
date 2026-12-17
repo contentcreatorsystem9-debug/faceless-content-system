@@ -61,7 +61,7 @@ describe("uploadTemplatePlan", () => {
   });
 
   it("Studio Pop through the real upload path asks Claude for the blocks (17 Dec 2026: the stretching wrapper dropped it and the rules alone chose)", async () => {
-    const studio = vi.fn(async (input: { parts: { n: number }[] }) => input.parts.map((p) => ({ n: p.n, block: "big_word" as const, big: "", label: "", sticker: "", card: "none" as const })));
+    const studio = vi.fn(async (input: { parts: { n: number }[] }) => input.parts.map((p) => ({ n: p.n, block: "big_word" as const, big: "", label: "", sticker: "", card: "none" as const, names: [], place: "" })));
     const base = { ...directorWith(async () => []), studio };
     // The same wrapper trigger/upload-edit.ts puts around the director.
     const plan = await uploadTemplatePlan(meta, "studio_pop", { director: stretchingDirector(base), search: async () => [], loadPreview: async () => ({ mediaType: "image/jpeg", data: "" }) });

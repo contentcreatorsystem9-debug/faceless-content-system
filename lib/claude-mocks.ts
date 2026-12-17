@@ -368,7 +368,9 @@ export function mockStudioDirector(input: {
         : p.clips >= 2 ? turns[rich++ % turns.length]!
         : p.clips === 1 ? "photos"
         : plain[calm++ % plain.length]!;
-      return { n: p.n, block, big: longest, label: words.slice(0, 3).join(" "), sticker: "", card: "none" as const };
+      // Sample names: two Capitalised words in a row (not the first word of the line).
+      const names = [...p.line.matchAll(/(?<=\s)([A-Z][a-z]+ [A-Z][a-z]+)/g)].map((m) => m[1]!).slice(0, 2);
+      return { n: p.n, block, big: longest, label: words.slice(0, 3).join(" "), sticker: "", card: "none" as const, names, place: "" };
     }),
   };
 }

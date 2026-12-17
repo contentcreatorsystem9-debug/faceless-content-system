@@ -481,7 +481,9 @@ describe("runEditJob", () => {
       const manifest = editManifestSchema.parse(row.edit_manifest);
       const cues = manifest.sfx_cues ?? [];
       expect(cues.length).toBeGreaterThan(3);
-      expect(cues[0]).toEqual({ at_s: 0, kind: "riser" });
+      // No "whoop" as the video starts (owner, 18 Dec 2026): no riser, no boom or whoosh in the first second.
+      expect(cues.some((q) => q.kind === "riser")).toBe(false);
+      expect(cues.filter((q) => (q.kind === "boom" || q.kind === "whoosh") && q.at_s < 1)).toEqual([]);
       // Every whoosh sits on a fast camera move of the drawn picture.
       const drawn = input!.props as unknown as { whips: number[]; washes: number[] };
       const cuts = [...drawn.whips, ...drawn.washes];

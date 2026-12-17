@@ -169,6 +169,8 @@ export function layoutStudio(input: {
   const zooms: StudioLayout["zooms"] = [];
   const quiet: [number, number][] = [];
   const asIs: [number, number][] = [];
+  let helixCount = 0;
+  let lastHelix = -Infinity;
 
   input.parts.forEach((part, index) => {
     const s = round(part.start_s);
@@ -470,6 +472,27 @@ export function layoutStudio(input: {
         break;
       }
     }
+    // Something new every couple of seconds (owner, 18 Dec 2026: "mostly just the head talking"):
+    // what the line SAYS adds a second beat to the part.
+    extras(els, { part, block, s, e, H, X, card });
+    // The red helix over the speaker with a hand-drawn loop around them (owner, 18 Dec 2026: "in
+    // every video"): on a word part with the full-size speaker, at most every 12 s, up to 3 times.
+    const bodyOk = behind && scale === 1 && dur >= 2 && index > 0 && ["big_word", "kinetic", "cards", "number"].includes(block);
+    if (bodyOk && helixCount < 3 && s - lastHelix >= 12) {
+      const faceS = face.size * scale;
+      const chin = H_FRAME - (H_FRAME - face.y) * scale + 0.62 * faceS;
+      const top = round(chin + 40);
+      // The loop ends 80 px under the helix: both stay above the bottom strip (pin, people, week row at y 1700+).
+      const bottom = round(Math.min(1600, chin + 3.2 * faceS));
+      if (bottom - top > 300) {
+        const hAt = round(clamp(bigAt + 0.35, s + 0.6, e - 1));
+        const out = round(Math.min(e - 0.1, hAt + 1.5));
+        els.push({ kind: "helix", at: hAt, out, x: X + 10, top, bottom, amp: round(faceS * 0.42) });
+        els.push({ kind: "loop", at: round(hAt + 0.15), until: round(out + 0.3), x: X + 30, y: round((top + bottom) / 2 + 20), w: round(Math.min(980, faceS * 4)), h: round(bottom - top + 120), tilt: -6 });
+        helixCount++;
+        lastHelix = s;
+      }
+    }
     // Nothing written on the head, no card on a card (owner, 17 Dec 2026): a word that would sit on
     // the head goes behind it (big words) or above it; cards that touch are moved apart.
     tidy(els, headBox(face, scale), behind);
@@ -477,6 +500,97 @@ export function layoutStudio(input: {
   });
 
   return { beats, whips, washes, shots, zooms, quiet, as_is: asIs };
+}
+
+/** Words for people, for "2 dost" / "3 guests" (the count must be said right before one). */
+const PEOPLE_WORDS = new Set(
+  [
+    "dost", "doston", "friends", "log", "logon", "loug", "bande", "bandon", "aadmi", "guests", "guest", "customers", "customer",
+    "clients", "client", "bachay", "bachche", "bache", "students", "patients", "employees", "members", "followers", "bhai", "behnein",
+    "designers", "partners", "founders", "users", "buyers", "logo",
+  ].map(normalizeToken),
+);
+const COUNT_WORDS: Record<string, number> = { ek: 1, do: 2, teen: 3, chaar: 4, char: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10 };
+/** Week and every-day words, for the calendar row. */
+const WEEK_WORDS = /^(hafte|hafta|haftay|week|weeks|weekly|weekend|roz|rozana|daily|everyday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|somvar|itwar|jumma|juma)$/;
+
+/** "2 doston" when a count is said right before a word for people, with when the count is said. */
+function peopleSaid(words: TimedWord[]): { pill: string; at: number } | undefined {
+  for (let i = 0; i + 1 < words.length; i++) {
+    const a = normalizeToken(words[i]!.text);
+    const count = /^\d{1,3}$/.test(a) ? Number(a) : COUNT_WORDS[a];
+    const noun = words[i + 1]!.text.replace(/[^\p{L}]+/gu, "");
+    if (count && count > 1 && PEOPLE_WORDS.has(normalizeToken(noun))) return { pill: `${count} ${noun.toLowerCase()}`, at: words[i]!.start_s };
+  }
+  return undefined;
+}
+
+/**
+ * The part's second beat, from what is said (owner, 18 Dec 2026): people counted ("do doston" → a
+ * row of people + "2 doston"), people named (name cards), a place (a map pin), a week or every day
+ * (a calendar row), and the app card the director chose when the block did not show it. Each comes
+ * when its words are said, a little after the main block. The bottom strip (below the captions)
+ * holds one at a time; name cards take the sides, so the block's side pictures leave first.
+ */
+function extras(
+  els: StudioEl[],
+  ctx: { part: StudioLayoutPart; block: StudioChoice["block"]; s: number; e: number; H: number; X: number; card: Exclude<StudioChoice["card"], "none"> | undefined },
+) {
+  const { part, block, s, e, H } = ctx;
+  if (block === "follow" || block === "search_bar" || e - s < 1.2) return;
+  const when = (t: number) => round(clamp(t, s + 0.8, e - 0.6));
+  const bottom: StudioEl[] = [];
+  const people = peopleSaid(part.words);
+  if (people) bottom.push({ kind: "people", at: when(people.at), x: 540, y: 1790, pill: people.pill });
+  const place = part.choice.place;
+  if (place) {
+    const at = when(saidAt(place, part.words, s + 1));
+    bottom.push({ kind: "pin", at, textAt: round(at + 0.2), x: 540, y: 1780, text: place.toUpperCase(), sub: "" });
+  }
+  const week = part.words.find((w) => WEEK_WORDS.test(normalizeToken(w.text)));
+  if (week) bottom.push({ kind: "calendar", at: when(week.start_s), x: 540, y: 1780 });
+  bottom.sort((a, b) => a.at - b.at);
+  // One at a time, each shown at least 0.8 s: a later one waits, or is left out when the part ends first.
+  const strip: StudioEl[] = [];
+  for (const el of bottom) {
+    const prev = strip.at(-1);
+    if (prev) {
+      const free = round(prev.at + 0.8);
+      if (el.at < free) {
+        if (free > e - 0.4) continue;
+        el.at = free;
+        if (el.kind === "pin") el.textAt = round(free + 0.2);
+      }
+      prev.until = el.at;
+    }
+    strip.push(el);
+  }
+  els.push(...strip);
+
+  const names = (part.choice.names ?? []).slice(0, 2);
+  if (names.length) {
+    const times = names.map((n) => when(saidAt(n, part.words, s + 1)));
+    const first = Math.min(...times);
+    // The block's side pictures leave when the first name card comes in.
+    for (const el of els) {
+      if (el.kind === "photos" || el.kind === "reels" || el.kind === "wall" || el.kind === "card" || el.kind === "button" || el.kind === "collage") {
+        el.until = round(Math.min(el.until ?? e, Math.max(el.at + 0.6, first)));
+      }
+    }
+    const y = round(clamp(H + 430, 760, 1380));
+    els.push({
+      kind: "names",
+      at: first,
+      items: names.map((name, i) => ({ name, at: times[i]!, x: names.length === 1 ? 860 : i === 0 ? 200 : 880, y: round(y + i * 40), side: (names.length === 1 || i === 1 ? 1 : -1) as 1 | -1 })),
+    });
+    return;
+  }
+  // The director's app card, when the block itself did not show one.
+  // Only on word blocks: the picture blocks already fill the sides.
+  if (ctx.card && (block === "kinetic" || block === "number") && !els.some((el) => el.kind === "card")) {
+    const at = when(s + Math.max(1.4, (e - s) * 0.45));
+    els.push({ kind: "card", at, card: ctx.card, x: 190, y: round(Math.min(H + 360, 1400)), w: 230, tilt: -6, tick: round(Math.min(at + 0.9, e - 0.2)) });
+  }
 }
 
 export type Box = { x0: number; x1: number; y0: number; y1: number };
@@ -535,6 +649,8 @@ export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => vo
       out.push({ box: around(el.x, el.y, 120, 120), move: (dy) => (el.y = round(el.y + dy)) });
     } else if (el.kind === "wall" || el.kind === "photos") {
       for (const it of el.items) out.push({ box: around(it.x, it.y, it.w * 1.04, it.h * 1.04), move: (dy) => (it.y = round(it.y + dy)) });
+    } else if (el.kind === "names") {
+      for (const it of el.items) out.push({ box: around(it.x, it.y, 330, 400), move: (dy) => (it.y = round(it.y + dy)) });
     } else if (el.kind === "reels") {
       for (const it of el.items) out.push({ box: around(it.x, it.y, el.w * 1.08, el.h * 1.04), move: (dy) => (it.y = round(it.y + dy)) });
     }
@@ -556,6 +672,7 @@ function tidy(els: StudioEl[], head: Box, cutout: boolean) {
       el.behind = true;
       continue;
     }
+    if (cutout && el.kind === "loop" && el.y - el.h / 2 >= head.y1 - 1) continue;
     if (cutout && el.kind === "loop" && touches(around(el.x, el.y, el.w, el.h), head)) {
       el.behind = true;
       continue;
