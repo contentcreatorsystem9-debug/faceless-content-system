@@ -54,6 +54,15 @@ export function saidIn(phrase: string, line: string): boolean {
 /** A number is said: in digits, or in Roman Urdu / Hindi words ("ikkees", "do hazaar"). */
 const hasNumber = (line: string) => /\d/.test(line) || spokenNumber(line) !== undefined;
 const saysFollow = (line: string) => tokens(line).some((w) => w.startsWith("follow"));
+/**
+ * The search bar types the line, so it belongs only where the speaker asks to type or look
+ * something up (17 Dec 2026: it typed half sentences in the middle of the video for no reason).
+ */
+const ASK_WORDS = /^(comment|search|google|type|likh|likhen|likhein|likho|dm|message|link|bio|search|dhoond|dhundo)/;
+export const saysAsk = (line: string) => tokens(line).some((w) => ASK_WORDS.test(w));
+/** A chart card only where the line is about growth (it showed next to a name for no reason). */
+const GROWTH_WORDS = /^(badh|barh|grow|growth|viral|increase|profit|sale|sales|double|tarakki|taraqqi|kamai|income|revenue|munafa|zyada|ziada|upar)/;
+export const saysGrowth = (line: string) => /\d+\s*%|percent/i.test(line) || tokens(line).some((w) => GROWTH_WORDS.test(w));
 const cleanWords = (line: string) => line.replace(/[^\p{L}\p{N}%'$ -]+/gu, " ").split(/\s+/).filter(Boolean);
 
 /** The number said in a line, as written ("2007", "50%"), or in words as digits ("ikkees" → "21"), or undefined. */
@@ -119,6 +128,7 @@ function pointOrder(part: StudioPartInput): StudioBlock[] {
 function allowed(block: StudioBlock, part: StudioPartInput, first: boolean, last: boolean): boolean {
   if (part.clips < STUDIO_MEDIA_NEEDED[block]) return false;
   if (block === "number" && !hasNumber(part.line)) return false;
+  if (block === "search_bar" && !saysAsk(part.line)) return false;
   if (block === "follow") return last && saysFollow(part.line);
   if (first) return block === "big_word" || block === "kinetic";
   return true;
@@ -160,7 +170,7 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
       ...(big ? { big } : {}),
       ...(label ? { label } : {}),
       ...(sticker ? { sticker } : {}),
-      card: asked?.card ?? "none",
+      card: asked?.card === "chart" && !saysGrowth(part.line) ? "none" : (asked?.card ?? "none"),
     });
   });
   return { by: answer ? "ai" : "rules", parts: choices };

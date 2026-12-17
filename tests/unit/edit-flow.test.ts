@@ -363,7 +363,7 @@ describe("runEditJob", () => {
     });
 
     // Studio Pop part 3 (owner + Sir, 16 Dec 2026): HeyGen's transparent render (WebM with alpha).
-    const studioRun = async (rawBytes: Uint8Array | null, alpha: boolean, background?: { plan: unknown; photo?: { path: string; bytes: Uint8Array } }) => {
+    const studioRun = async (rawBytes: Uint8Array | null, alpha: boolean, background?: { plan: unknown; photo?: { path: string; bytes: Uint8Array } }, studioPlan?: unknown) => {
       const m = memory();
       if (rawBytes) m.stored.set(RAW, { bytes: rawBytes, type: "video/webm" });
       if (background?.photo) m.stored.set(background.photo.path, { bytes: background.photo.bytes, type: "image/jpeg" });
@@ -383,7 +383,7 @@ describe("runEditJob", () => {
       };
       const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
       const outcome = await runEditJob(
-        { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const, ...(background ? { background: background.plan as never } : {}) } },
+        { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const, ...(background ? { background: background.plan as never } : {}), ...(studioPlan ? { studio: studioPlan as never } : {}) } },
         { ...m, studio, cutout, probeAlpha: async () => alpha, cardDownload, ffmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
       );
       const input = studio.mock.calls[0]?.[0] as unknown as
@@ -403,6 +403,26 @@ describe("runEditJob", () => {
       expect(cutout).not.toHaveBeenCalled();
       expect(input!.person?.file).toMatch(/person\.webm$/);
       expect(input!.face.file).toMatch(/raw\.mp4$/);
+    });
+
+    it("Studio Pop through the real edit (17 Dec 2026): a part with no picture gets a moving app card; a search bar or chart nobody asked for is refused", async () => {
+      // What Claude might answer: a cards block with no card, a search bar and a chart where the line asks for neither.
+      const { outcome, input } = await studioRun(WEBM, true, undefined, {
+        by: "ai",
+        parts: [
+          { n: 1, block: "cards", big: "words", card: "none" },
+          { n: 2, block: "big_word", big: "words", card: "chart" },
+          { n: 3, block: "search_bar", big: "words", card: "none" },
+          { n: 4, block: "big_word", big: "words", card: "none" },
+        ],
+      });
+      expect(outcome.status).toBe("edited");
+      const beats = (input!.props as unknown as { beats: { start: number; els: { kind: string; card?: string }[] }[] }).beats;
+      const els = beats.flatMap((b) => b.els);
+      const cards = els.filter((e) => e.kind === "card").map((e) => e.card);
+      expect(cards.length).toBeGreaterThan(0);
+      expect(cards.every((c) => c === "menu" || c === "doc")).toBe(true);
+      expect(els.some((e) => e.kind === "alert")).toBe(false);
     });
 
     it("Studio Pop: a WebM without alpha is still flattened, then MODNet cuts the speaker out as for an upload", async () => {

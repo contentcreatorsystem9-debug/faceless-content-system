@@ -2,6 +2,26 @@ import { describe, expect, it } from "vitest";
 import { spokenNumber } from "@/lib/number-words";
 import { applyStudioRules, numberIn, type StudioPartInput } from "@/lib/studio-director";
 
+describe("Studio Pop blocks only with meaning (17 Dec 2026)", () => {
+  it("the search bar needs a line that asks to type or comment; a chart card needs growth", () => {
+    const parts: StudioPartInput[] = [
+      { n: 1, role: "hook", line: "Nike jo aaj billions ka empire hai", clips: 0 },
+      { n: 2, role: "point", line: "woh maa Michael Jordan ki maa thi", clips: 0 },
+      { n: 3, role: "point", line: "neeche comment mein NIKE likhein", clips: 0 },
+      { n: 4, role: "cta", line: "is ki maa ne is ko bohot samjhaya", clips: 0 },
+    ];
+    const out = applyStudioRules(parts, [
+      { n: 1, block: "big_word", big: "Nike", card: "chart" },
+      { n: 2, block: "search_bar", big: "Michael", card: "chart" },
+      { n: 3, block: "search_bar", big: "comment" },
+      { n: 4, block: "search_bar", big: "samjhaya" },
+    ]);
+    expect(out.parts.map((p) => p.block)).toEqual(["big_word", expect.not.stringMatching("search_bar"), "search_bar", expect.not.stringMatching("search_bar")]);
+    expect(out.parts[0]!.card).toBe("none");
+    expect(applyStudioRules([{ ...parts[0]!, line: "sales double ho gayi" }], [{ n: 1, block: "big_word", big: "sales", card: "chart" }]).parts[0]!.card).toBe("chart");
+  });
+});
+
 describe("numbers said in Roman Urdu words", () => {
   it("reads 11–99 in any usual spelling, and sau / hazaar / lakh / crore after a number", () => {
     for (const w of ["ikkees", "ikees", "ekkis", "Ikkees,"]) expect(spokenNumber(`beta ${w} saal ka tha`)).toBe("21");

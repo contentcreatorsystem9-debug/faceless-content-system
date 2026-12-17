@@ -22,7 +22,7 @@ import {
 // pattern, or an uploaded photo. The form gets `name` = "" (template's own) or the background as
 // JSON. Shown only when Studio Pop is picked (client Your brand, admin client page, Upload & Edit).
 
-const STAND_IN = "#F0213F";
+const STAND_IN = "#DA1B3F";
 
 /** PUT the photo to a signed storage link, the same body supabase-js sends. */
 function sendPhoto(url: string, file: File, onPercent: (p: number) => void): Promise<void> {

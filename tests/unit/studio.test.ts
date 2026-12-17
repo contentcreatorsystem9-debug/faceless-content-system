@@ -148,6 +148,21 @@ describe("studio layout", () => {
     expect(follow).toMatchObject({ text: "follow @test" });
   });
 
+  it("picture cards never cover the big word behind the head (17 Dec 2026)", () => {
+    for (const block of ["reels", "wall"] as const) {
+      const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block, big: "POHANCHANE" } } : p));
+      const beat = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" }).beats[1]!;
+      const word = beat.els.find((e) => e.kind === "big");
+      expect(word, block).toBeTruthy();
+      if (!word || word.kind !== "big") continue;
+      const top = word.y - 0.36 * word.size;
+      const bottom = word.y + 0.36 * word.size;
+      const cards = beat.els.flatMap((e) => (e.kind === "reels" ? e.items.map((i) => ({ y: i.y, h: e.h })) : e.kind === "wall" ? e.items.map((i) => ({ y: i.y, h: i.h })) : []));
+      expect(cards.length, block).toBeGreaterThan(0);
+      for (const c of cards) expect(c.y + c.h / 2 <= top || c.y - c.h / 2 >= bottom, `${block} card at ${c.y}`).toBe(true);
+    }
+  });
+
   it("the wall's typing card never shows a lone filler word", () => {
     const wallText = (label: string | undefined, big: string) => {
       const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block: "wall" as const, label, big } } : p));

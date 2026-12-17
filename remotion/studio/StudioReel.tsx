@@ -53,7 +53,8 @@ export function paletteFor(accent: string): Palette {
   const soft = mixHex(accent, "#ffffff", 0.55);
   return { red: accent, deep, pink: mixHex(accent, "#ffffff", 0.5), rgb: hexRgb(accent).join(","), softRgb: hexRgb(soft).join(","), deepRgb: hexRgb(deep).join(",") };
 }
-export const STUDIO_ACCENT = "#F0213F";
+/** The reference reels' deep crimson (17 Dec 2026: the brighter #F0213F with a pale top looked washed out). */
+export const STUDIO_ACCENT = "#DA1B3F";
 let C: Palette = paletteFor(STUDIO_ACCENT);
 /** The accent mixed with white (t = 1: white). */
 const tint = (t: number) => mixHex(C.red, "#ffffff", t);
@@ -265,12 +266,24 @@ function Label({ el }: { el: Extract<StudioEl, { kind: "label" }> }) {
       </div>
     );
   }
-  // Typed: a red caret, then the letters appear one by one.
-  const shown = el.style === "cursor" ? Math.round(el.text.length * clamp01((t - el.at) / Math.max(0.2, el.text.length * 0.035))) : el.text.length;
+  // A red caret, then the words pop in one by one: each arrives a little too big or too small and
+  // off its line, then settles (the brown-chair reference, 17 Dec 2026).
+  const words = el.text.split(/\s+/).filter(Boolean);
   return (
     <div style={{ ...pos, display: "flex", alignItems: "center", gap: size * 0.35, fontFamily: "PoppinsSB", fontSize: size, ...loose(), whiteSpace: "nowrap", opacity: Math.min(1, s * 2) }}>
       {el.style === "cursor" ? <div style={{ width: size * 0.12, height: size * 1.05, background: C.red, borderRadius: 3 }} /> : null}
-      <span>{el.text.slice(0, shown)}</span>
+      <span style={{ display: "flex", gap: size * 0.26 }}>
+        {words.map((word, i) => {
+          const p = easeOut((t - el.at - 0.05 - i * 0.09) / 0.28);
+          const from = i % 2 ? 1.45 : 0.75;
+          const lift = ((i * 37) % 5 - 2) * size * 0.22;
+          return (
+            <span key={i} style={{ display: "inline-block", opacity: Math.min(1, p * 1.6), transform: `translateY(${(1 - p) * lift}px) scale(${from + (1 - from) * p})`, transformOrigin: "50% 60%", ...(p < 0.95 ? { filter: `blur(${(1 - p) * 5}px)` } : {}) }}>
+              {word}
+            </span>
+          );
+        })}
+      </span>
     </div>
   );
 }
@@ -278,8 +291,9 @@ function Label({ el }: { el: Extract<StudioEl, { kind: "label" }> }) {
 /** The big word's looks, made when drawn (the palette is the video's colour, set per render). */
 const tones = (): Record<"gloss" | "ink" | "deep", { fill: CSSProperties; filter: string }> => ({
   gloss: {
-    fill: { backgroundImage: `linear-gradient(180deg, ${tint(0.7)} 0%, ${tint(0.28)} 38%, ${C.red} 62%, ${shade(0.13)} 100%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" },
-    filter: `drop-shadow(0 4px 0 rgba(${C.deepRgb},0.18)) drop-shadow(0 18px 26px rgba(${C.rgb},0.30))`,
+    // Solid crimson with only a thin light top (the old 70% pale top read pink, not red).
+    fill: { backgroundImage: `linear-gradient(180deg, ${tint(0.22)} 0%, ${C.red} 30%, ${C.red} 70%, ${shade(0.2)} 100%)`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" },
+    filter: `drop-shadow(0 4px 0 rgba(${C.deepRgb},0.22)) drop-shadow(0 16px 22px rgba(${C.rgb},0.22))`,
   },
   ink: ON_PHOTO
     ? { fill: { color: "#fff" }, filter: "drop-shadow(0 4px 0 rgba(0,0,0,0.35)) drop-shadow(0 14px 22px rgba(0,0,0,0.45))" }
@@ -299,7 +313,7 @@ function Big({ el }: { el: Extract<StudioEl, { kind: "big" }> }) {
   return (
     <>
     {el.tone === "gloss" ? (
-      <div style={{ position: "absolute", left: (el.x ?? 540) - 600, width: 1200, top: el.y - el.size * 0.6, textAlign: "center", fontFamily: "Wide", fontSize: el.size, lineHeight: `${el.size * 1.2}px`, letterSpacing: -el.size * 0.04, whiteSpace: "nowrap", color: `${tint(0.42)}`, filter: "blur(26px)", opacity: 0.55 * shownAll }}>
+      <div style={{ position: "absolute", left: (el.x ?? 540) - 600, width: 1200, top: el.y - el.size * 0.6, textAlign: "center", fontFamily: "Wide", fontSize: el.size, lineHeight: `${el.size * 1.2}px`, letterSpacing: -el.size * 0.04, whiteSpace: "nowrap", color: C.red, filter: "blur(26px)", opacity: 0.18 * shownAll }}>
         {el.text}
       </div>
     ) : null}
@@ -472,64 +486,116 @@ function Marks({ el }: { el: Extract<StudioEl, { kind: "marks" }> }) {
 // Cards and buttons (pink glass, as in the pink reel)
 // ---------------------------------------------------------------------------
 
-/** Notebook lines inside a card. */
-const Lines = ({ w, h, n = 4 }: { w: number; h: number; n?: number }) => (
-  <svg width={w} height={h} style={{ position: "absolute", left: 0, top: 0 }}>
-    {Array.from({ length: n }, (_, i) => <line key={i} x1={w * 0.1} x2={w * 0.9} y1={h * (0.22 + i * (0.62 / (n - 1)))} y2={h * (0.22 + i * (0.62 / (n - 1)))} stroke={`${mixHex('#d9d9de', C.red, 0.12)}`} strokeWidth={2.5} />)}
-  </svg>
+/**
+ * The small app cards (17 Dec 2026, owner: "like the reference, with animation inside"): a white card
+ * with three window dots; inside, bars type in one after another behind a red caret, a chart line
+ * draws with its arrow riding the tip, or a pointer comes in and clicks the document.
+ */
+const paper = (): CSSProperties => ({
+  background: `linear-gradient(160deg, #ffffff 0%, #fbf9fa 55%, ${tint(0.94)} 100%)`,
+  border: "3px solid #ffffff",
+  boxShadow: `0 20px 38px rgba(0,0,0,0.13), 0 4px 10px rgba(0,0,0,0.06), 0 0 0 1.5px rgba(0,0,0,0.04), inset 0 -8px 16px rgba(${C.softRgb},0.14)`,
+});
+
+const Dots = ({ w }: { w: number }) => (
+  <div style={{ position: "absolute", left: w * 0.1, top: w * 0.075, display: "flex", gap: w * 0.03 }}>
+    {[0, 1, 2].map((i) => <div key={i} style={{ width: w * 0.045, height: w * 0.045, borderRadius: 99, background: "#9a9ca5" }} />)}
+  </div>
 );
 
-/** A folded paper sheet with grey lines, slightly 3D. */
-const Paper = ({ w }: { w: number }) => (
-  <svg width={w} height={w * 1.25} viewBox="0 0 40 50" style={{ filter: "drop-shadow(0 6px 8px rgba(0,0,0,0.18))" }}>
-    <path d="M3 3h24l10 10v34H3z" fill="#fff" stroke="#c9c9d0" strokeWidth="1.6" strokeLinejoin="round" />
-    <path d="M27 3v10h10" fill="#eceef2" stroke="#c9c9d0" strokeWidth="1.6" strokeLinejoin="round" />
-    <path d="M9 20h18M9 26h22M9 32h14" stroke="#9fa3ad" strokeWidth="2.6" strokeLinecap="round" />
-  </svg>
-);
+/** Typed bars: each grows from the left after the one before; the caret stands at the growing end. */
+function TypedBars({ w, x0, y0, rows, start, t, caretH }: { w: number; x0: number; y0: number; rows: [number, string][]; start: number; t: number; caretH: number }) {
+  const bar = w * 0.072;
+  const gap = w * 0.06;
+  const each = 0.24;
+  const done = t >= start + rows.length * each + 0.1;
+  const grown = rows.map((_, i) => easeOut((t - start - i * each) / each));
+  // The caret stands at the end of the last bar that has started.
+  const last = grown.reduce((k, p, i) => (p > 0 ? i : k), -1);
+  const caretX = last < 0 ? x0 : x0 + rows[last]![0] * w * grown[last]!;
+  const caretY = last < 0 ? y0 : y0 + last * (bar + gap);
+  const els = rows.map(([f, colour], i) => (
+    <div key={i} style={{ position: "absolute", left: x0, top: y0 + i * (bar + gap), height: bar, width: f * w * grown[i]!, borderRadius: 99, background: colour }} />
+  ));
+  const blink = done ? (Math.floor((t - start) * 2.4) % 2 === 0 ? 1 : 0.15) : 1;
+  return (
+    <>
+      {els}
+      {t >= start ? <div style={{ position: "absolute", left: caretX + w * 0.025, top: Math.min(caretY - caretH * 0.35, y0 - bar), width: Math.max(3, w * 0.018), height: caretH, borderRadius: 3, background: C.red, opacity: blink }} /> : null}
+    </>
+  );
+}
 
-function CardBody({ card, w, h, tick, t }: { card: CardKind; w: number; h: number; tick?: number; t: number }) {
-  if (card === "chart") {
-    const p = easeOut((t - (tick ?? 0)) / 0.7);
+/** Points of the chart line (viewBox 100 x 70) and the point/angle at a share of its length. */
+const CHART = [[12, 60], [32, 44], [47, 50], [80, 20]] as const;
+function along(p: number): { x: number; y: number; a: number } {
+  const seg = CHART.slice(1).map((b, i) => { const a = CHART[i]!; return { a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) }; });
+  let left = seg.reduce((n, s) => n + s.len, 0) * clamp01(p);
+  for (const s of seg) {
+    if (left <= s.len || s === seg[seg.length - 1]) {
+      const k = Math.min(1, left / s.len);
+      return { x: s.a[0] + (s.b[0] - s.a[0]) * k, y: s.a[1] + (s.b[1] - s.a[1]) * k, a: Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]) };
+    }
+    left -= s.len;
+  }
+  return { x: 80, y: 20, a: 0 };
+}
+
+function CardBody({ card, w, h, at, tick, t }: { card: CardKind; w: number; h: number; at: number; tick?: number; t: number }) {
+  if (card === "menu") {
     return (
       <>
-        <Lines w={w} h={h} />
-        <svg width={w} height={h} viewBox="0 0 100 70" style={{ position: "absolute", left: 0, top: 0 }}>
-          <defs>
-            <linearGradient id="chartRed" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor={`${shade(0.07)}`} /><stop offset="1" stopColor={`${tint(0.22)}`} /></linearGradient>
-          </defs>
-          <path d="M14 58 L36 42 L50 48 L82 18" fill="none" stroke="url(#chartRed)" strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} />
-          <path d="M70 15.5 L84 16.5 L82.5 30" fill="none" stroke={`${tint(0.12)}`} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" opacity={p > 0.9 ? 1 : 0} />
+        <Dots w={w} />
+        <TypedBars w={w * 0.74} x0={w * 0.1} y0={h * 0.34} start={at + 0.25} t={t} caretH={h * 0.62}
+          rows={[[0.78, C.red], [0.5, "#a3a7b0"], [0.92, INK], [0.36, tint(0.3)]]} />
+      </>
+    );
+  }
+  if (card === "chart") {
+    const p = easeOut((t - (tick ?? at + 0.3)) / 0.8);
+    const tip = along(p);
+    const lines = [0.3, 0.5, 0.7, 0.9];
+    return (
+      <>
+        <Dots w={w} />
+        <svg width={w} height={h} viewBox="0 0 100 70" preserveAspectRatio="none" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+          {lines.map((y, i) => <line key={i} x1={8} x2={92} y1={y * 70} y2={y * 70} stroke="#e2e2e7" strokeWidth={0.9} />)}
+          <polyline points={CHART.map((q) => q.join(",")).join(" ")} fill="none" stroke={C.red} strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} />
+          {p > 0.02 ? (
+            <g transform={`translate(${tip.x} ${tip.y}) rotate(${(tip.a * 180) / Math.PI})`}>
+              <path d="M-7 -6 L2 0 L-7 6" fill="none" stroke={C.red} strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          ) : null}
         </svg>
       </>
     );
   }
-  if (card === "menu") {
-    return (
-      <div style={{ padding: w * 0.12 }}>
-        <div style={{ display: "flex", gap: 7, marginBottom: w * 0.1 }}>{[0, 1, 2].map((i) => <div key={i} style={{ width: 11, height: 11, borderRadius: 99, background: `${mixHex('#c9c9d0', C.red, 0.12)}` }} />)}</div>
-        {[[0.9, C.red], [0.75, INK], [0.55, C.red]].map(([f, c], i) => <div key={i} style={{ height: w * 0.075, width: `${(f as number) * 100}%`, borderRadius: 99, background: c as string, marginBottom: w * 0.06 }} />)}
-      </div>
-    );
-  }
   if (card === "doc") {
-    const done = tick !== undefined && t >= tick;
+    // The page, its lines typing in, the bars beside it, then a pointer clicks the ring.
+    const click = tick ?? at + 1.1;
+    const come = easeOut((t - (click - 0.55)) / 0.5);
+    const ring = clamp01((t - click) / 0.35);
     return (
-      <div style={{ padding: w * 0.1, display: "flex", flexDirection: "column", gap: w * 0.07, height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: w * 0.08 }}>
-          <Paper w={w * 0.34} />
-          <div style={{ flex: 1 }}>{[[0.85, C.red], [0.6, C.red], [0.75, INK]].map(([f, c], i) => <div key={i} style={{ height: 10, width: `${(f as number) * 100}%`, borderRadius: 99, background: c as string, marginBottom: 11 }} />)}</div>
-        </div>
-        <div style={{ height: 12, borderRadius: 99, background: `${tint(0.8)}`, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: `${(done ? 1 : 0.55) * 100}%`, background: `linear-gradient(90deg, ${C.red}, ${tint(0.28)})`, borderRadius: 99 }} />
-        </div>
-      </div>
+      <>
+        <Dots w={w} />
+        <svg width={w * 0.34} height={w * 0.42} viewBox="0 0 40 50" style={{ position: "absolute", left: w * 0.1, top: h * 0.3, filter: "drop-shadow(0 5px 7px rgba(0,0,0,0.16))" }}>
+          <path d="M3 3h24l10 10v34H3z" fill="#fff" stroke="#d3d4da" strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M27 3v10h10z" fill={C.red} />
+          {[20, 27, 34].map((y, i) => <path key={i} d={`M9 ${y}h${[18, 22, 13][i]}`} stroke="#9fa3ad" strokeWidth="3" strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - easeOut((t - at - 0.3 - i * 0.15) / 0.3)} />)}
+        </svg>
+        <TypedBars w={w * 0.36} x0={w * 0.54} y0={h * 0.38} start={at + 0.4} t={t} caretH={0}
+          rows={[[0.95, C.red], [0.7, C.red], [0.85, INK]]} />
+        {ring > 0 && ring < 1 ? <div style={{ position: "absolute", left: w * 0.7 - w * 0.12 * (0.5 + ring), top: h * 0.78 - w * 0.12 * (0.5 + ring), width: w * 0.24 * (0.5 + ring), height: w * 0.24 * (0.5 + ring), borderRadius: 999, border: `${Math.max(2, w * 0.016)}px solid ${C.red}`, opacity: 1 - ring }} /> : null}
+        {come > 0 ? <div style={{ position: "absolute", left: w * (0.7 + (1 - come) * 0.4), top: h * (0.76 + (1 - come) * 0.4), transform: `scale(${t >= click && t < click + 0.12 ? 0.85 : 1})`, transformOrigin: "0 0", filter: "drop-shadow(0 3px 4px rgba(0,0,0,0.3))" }}><Pointer size={w * 0.2} /></div> : null}
+      </>
     );
   }
   const done = tick !== undefined && t >= tick;
+  const pop = easeOut((t - at - 0.15) / 0.35);
+  const wobble = Math.sin((t - at) * 9) * 8 * Math.max(0, 1 - (t - at - 0.3) / 0.6);
   return (
     <div style={{ display: "grid", placeItems: "center", height: "100%", position: "relative" }}>
-      <div style={{ width: w * 0.5, height: w * 0.5, borderRadius: w * 0.15, background: `linear-gradient(160deg, ${tint(0.38)}, ${shade(0.04)})`, display: "grid", placeItems: "center", boxShadow: `0 12px 22px rgba(${C.rgb},0.35), inset 0 3px 0 rgba(255,255,255,0.35)` }}>
+      <div style={{ width: w * 0.5, height: w * 0.5, borderRadius: w * 0.15, background: `linear-gradient(160deg, ${tint(0.3)}, ${shade(0.06)})`, display: "grid", placeItems: "center", boxShadow: `0 12px 22px rgba(${C.rgb},0.3), inset 0 3px 0 rgba(255,255,255,0.35)`, transform: `scale(${pop}) rotate(${wobble}deg)` }}>
         <IconSvg name={card} size={w * 0.3} stroke={2.3} />
       </div>
       {done ? (
@@ -545,11 +611,13 @@ function Card({ el }: { el: Extract<StudioEl, { kind: "card" }> }) {
   const t = useT();
   const s = useSpring(el.at, 220, 13);
   const w = el.w ?? 260;
-  const h = el.card === "chart" || el.card === "doc" || el.card === "menu" ? w * 0.72 : w;
-  const bob = Math.sin((t - el.at) * 2.6) * 8;
+  const h = el.card === "chart" || el.card === "doc" || el.card === "menu" ? w * 0.8 : w;
+  const bob = Math.sin((t - el.at) * 2.6) * 6;
+  // Comes in quickly with a little blur, as the references' cards do.
+  const blur = Math.max(0, 1 - (t - el.at) / 0.2) * 8;
   return (
-    <div style={centred(el.x, el.y + bob, { ...glass(), width: w, height: h, borderRadius: w * 0.13, transform: `translate(-50%, -50%) perspective(900px) rotateY(${Math.sin((t - el.at) * 1.4) * 8}deg) rotate(${el.tilt ?? 0}deg) scale(${s})`, overflow: "hidden" })}>
-      <CardBody card={el.card} w={w} h={h} tick={el.tick} t={t} />
+    <div style={centred(el.x, el.y + bob, { ...paper(), width: w, height: h, borderRadius: w * 0.11, transform: `translate(-50%, -50%) perspective(900px) rotateY(${Math.sin((t - el.at) * 1.4) * 7}deg) rotate(${el.tilt ?? 0}deg) scale(${s})`, overflow: "hidden", ...(blur > 0.3 ? { filter: `blur(${blur}px)` } : {}) })}>
+      <CardBody card={el.card} w={w} h={h} at={el.at} tick={el.tick} t={t} />
     </div>
   );
 }
@@ -768,7 +836,7 @@ function Glow({ el }: { el: Extract<StudioEl, { kind: "glow" }> }) {
   const t = useT();
   const p = easeOut((t - el.at) / 0.5);
   return (
-    <div style={centred(el.x, el.y, { width: el.r * 2, height: el.r * 2, borderRadius: 999, background: `radial-gradient(circle, rgba(${C.softRgb},0.42) 0%, rgba(${C.softRgb},0.18) 45%, rgba(${C.softRgb},0) 70%)`, opacity: p, transform: `translate(-50%, -50%) scale(${0.7 + 0.3 * p})` })} />
+    <div style={centred(el.x, el.y, { width: el.r * 2, height: el.r * 2, borderRadius: 999, background: `radial-gradient(circle, rgba(${C.softRgb},0.2) 0%, rgba(${C.softRgb},0.08) 45%, rgba(${C.softRgb},0) 70%)`, opacity: p, transform: `translate(-50%, -50%) scale(${0.7 + 0.3 * p})` })} />
   );
 }
 

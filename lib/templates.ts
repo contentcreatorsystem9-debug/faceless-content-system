@@ -335,7 +335,7 @@ export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
   // lib/studio-layout.ts; remotion/studio/StudioReel.tsx draws it. The split shapes are never used.
   studio_pop: {
     id: "studio_pop", name: "Studio Pop", feel: "Studio jaisa: kata hua speaker, ghoomte cards, phone feed, bare chamakte lafz",
-    colours: { bg: "#E6E6EA", accent: "#F0213F", accent2: "#111114", text: "#111114" },
+    colours: { bg: "#E6E6EA", accent: "#DA1B3F", accent2: "#111114", text: "#111114" },
     heading: "Poppins ExtraBold", caption: "clean", icons: "line", keyword: "tag", transition: "cut", frame: "none", seam: 0,
     splits: ["slant", "corner_window", "diagonal"],
   },
