@@ -8,8 +8,8 @@ import { FACE_REF } from "@/lib/templates";
 
 const PARTS: StudioPartInput[] = [
   { n: 1, role: "hook", line: "Ye kahani hai Airbnb ki", clips: 0, keyword: "Airbnb" },
-  { n: 2, role: "point", line: "Do doston ke paas rent nahi tha", clips: 3 },
-  { n: 3, role: "point", line: "Saal 2007 mein San Francisco", clips: 2 },
+  { n: 2, role: "point", line: "Do doston ke paas rent nahi tha, phone pe reels dekhte", clips: 3 },
+  { n: 3, role: "point", line: "Saal 2007 mein San Francisco ki video", clips: 2 },
   { n: 4, role: "point", line: "Unhon ne air mattress bichaye", clips: 1 },
   { n: 5, role: "point", line: "Aur pehle guest aa gaye", clips: 0 },
   { n: 6, role: "cta", line: "Follow kar lo aur seekho", clips: 0 },
@@ -29,7 +29,8 @@ describe("studio director rules", () => {
   it("opens on a big word, ends on the follow bar, gives numbers their screen and media blocks their clips", () => {
     const d = applyStudioRules(PARTS, null);
     expect(d.by).toBe("rules");
-    expect(d.parts.map((p) => p.block)).toEqual(["big_word", "reels", "number", "photos", "cards", "follow"]);
+    // The phone only because part 2 talks about the phone and reels; part 5 has no picture and says nothing special: its words.
+    expect(d.parts.map((p) => p.block)).toEqual(["big_word", "phone", "number", "photos", "kinetic", "follow"]);
     expect(d.parts[2]!.big).toBe("2007");
     for (let i = 1; i < d.parts.length; i++) expect(d.parts[i]!.block).not.toBe(d.parts[i - 1]!.block);
   });
@@ -38,7 +39,7 @@ describe("studio director rules", () => {
     const d = applyStudioRules(PARTS, [
       { n: 1, block: "reels", big: "Airbnb" }, // the hook may not show reels
       { n: 2, block: "wall", big: "rent", label: "do doston", sticker: "nahi" },
-      { n: 3, block: "wall", big: "San Francisco" }, // twice in a row: changed
+      { n: 3, block: "wall", big: "San Francisco" }, // twice in a row: Claude chose it for this line, kept
       { n: 4, block: "reels", big: "mattress" }, // one clip only: no reels
       { n: 5, block: "number", big: "guest" }, // no number said
       { n: 6, block: "follow", big: "Follow", sticker: "kar lo" },
@@ -46,10 +47,42 @@ describe("studio director rules", () => {
     expect(d.by).toBe("ai");
     expect(d.parts[0]!.block).toBe("big_word");
     expect(d.parts[1]).toMatchObject({ block: "wall", big: "rent", label: "do doston", sticker: "nahi" });
-    expect(d.parts[2]!.block).not.toBe("wall");
+    expect(d.parts[2]!.block).toBe("wall");
     expect(d.parts[3]!.block).toBe("photos");
     expect(d.parts[4]!.block).not.toBe("number");
     expect(d.parts[5]).toMatchObject({ block: "follow", big: "Follow", sticker: "kar lo" });
+  });
+
+  it("follows what is said, not a list of blocks (owner, 17 Dec 2026): no phone, reels or app card unless the line is about them", () => {
+    const doctor: StudioPartInput[] = [
+      { n: 1, role: "hook", line: "Sardiyon mein bachon ko bukhar kyun hota hai", clips: 0 },
+      { n: 2, role: "point", line: "Thanda paani aur kam neend sab se bari wajah hai", clips: 3 },
+      { n: 3, role: "point", line: "Doodh mein haldi dalein aur garam rakhein", clips: 2 },
+      { n: 4, role: "point", line: "Aaram karein aur doctor se milein", clips: 0 },
+      { n: 5, role: "point", line: "Agar 3 din bukhar rahe to fauran check karwayen", clips: 1 },
+      { n: 6, role: "cta", line: "Follow karein aur sehat mand rahein", clips: 0 },
+    ];
+    for (const answer of [null, doctor.map((p) => ({ n: p.n, block: "reels" as const, card: "none" as const }))]) {
+      const d = applyStudioRules(doctor, answer);
+      for (const p of d.parts) {
+        expect(["phone", "reels", "search_bar"]).not.toContain(p.block);
+        expect(p.card).toBe("none");
+      }
+      // A number is said in part 5 ("3"): its screen; the pictures picked for a line are shown.
+      expect(d.parts[4]!.block).toBe("number");
+      expect(["wall", "photos"]).toContain(d.parts[1]!.block);
+    }
+    // An app or a document in the line: its card; social talk: the phone may show.
+    const app = applyStudioRules(
+      [
+        { n: 1, role: "hook", line: "Ye app sab badal degi", clips: 0 },
+        { n: 2, role: "point", line: "Apni website par booking lagayen", clips: 0 },
+        { n: 3, role: "point", line: "Instagram par reels roz dalein", clips: 2 },
+      ],
+      null,
+    );
+    expect(app.parts[1]).toMatchObject({ block: "cards", card: "menu" });
+    expect(app.parts[2]!.block).toBe("phone");
   });
 
   it("never shows words that are not said in the part", () => {

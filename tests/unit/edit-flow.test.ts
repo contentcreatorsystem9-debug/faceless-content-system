@@ -363,7 +363,13 @@ describe("runEditJob", () => {
     });
 
     // Studio Pop part 3 (owner + Sir, 16 Dec 2026): HeyGen's transparent render (WebM with alpha).
-    const studioRun = async (rawBytes: Uint8Array | null, alpha: boolean, background?: { plan: unknown; photo?: { path: string; bytes: Uint8Array } }, studioPlan?: unknown) => {
+    const studioRun = async (
+      rawBytes: Uint8Array | null,
+      alpha: boolean,
+      background?: { plan: unknown; photo?: { path: string; bytes: Uint8Array } },
+      studioPlan?: unknown,
+      extra: Partial<Parameters<typeof runEditJob>[1]> = {},
+    ) => {
       const m = memory();
       if (rawBytes) m.stored.set(RAW, { bytes: rawBytes, type: "video/webm" });
       if (background?.photo) m.stored.set(background.photo.path, { bytes: background.photo.bytes, type: "image/jpeg" });
@@ -386,7 +392,7 @@ describe("runEditJob", () => {
       const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
       const outcome = await runEditJob(
         { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const, ...(background ? { background: background.plan as never } : {}), ...(studioPlan ? { studio: studioPlan as never } : {}) } },
-        { ...m, studio, cutout, probeAlpha: async () => alpha, cardDownload, ffmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary() },
+        { ...m, studio, cutout, probeAlpha: async () => alpha, cardDownload, ffmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary(), ...extra },
       );
       const input = studio.mock.calls[0]?.[0] as unknown as
         | { person: { file: string } | null; face: { file: string }; media: Record<string, { file: string; still?: boolean }>; props: { background?: { kind: string } } }
@@ -394,6 +400,46 @@ describe("runEditJob", () => {
       return { outcome, transparentCalls, cutout, input, calls, row: m.row as Record<string, unknown> };
     };
     const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
+
+    // Any kind of upload (owner, 17 Dec 2026): an already-edited video has parts with no speaker.
+    const speakerFace = { x: 320, y: 700, size: 340 };
+    const editedTrack = {
+      step_s: 0.5,
+      // 0-1.5 s speaker, 1.5-3 s a number screen (no face), 3-6 s speaker.
+      faces: Array.from({ length: 12 }, (_, i) => (i >= 3 && i < 6 ? null : { ...speakerFace, y: speakerFace.y + (i % 2) * 6 })),
+    };
+
+    it("Studio Pop on an already-edited upload: a part without the speaker plays the upload as it is; the measured speaker replaces the old guess", async () => {
+      const { outcome, input, row } = await studioRun(WEBM, true, undefined, undefined, { trackSpeaker: async () => editedTrack });
+      expect(outcome.status).toBe("edited");
+      const props = input!.props as unknown as { as_is: [number, number][]; beats: { start: number; els: unknown[] }[]; face_place?: { fit: unknown }; end_card?: { still_s: number } };
+      expect(props.as_is).toEqual([[1.5, 3]]);
+      expect(props.beats.find((b) => b.start === 1.5)!.els).toEqual([]);
+      expect(props.beats.find((b) => b.start === 0)!.els.length).toBeGreaterThan(0);
+      expect(props.face_place?.fit).toMatchObject({ x: 320, size: 340 });
+      // The end card's still is never a number screen.
+      expect(props.end_card!.still_s < 1.5 || props.end_card!.still_s >= 3).toBe(true);
+      const manifest = editManifestSchema.parse(row.edit_manifest);
+      expect(manifest.template_plan?.face_fit).toMatchObject({ x: 320, size: 340 });
+    });
+
+    it("Studio Pop's safety net: a drawn picture that is empty where the upload is not → the plain edit is made instead", async () => {
+      const flat = () => new Uint8Array(54 * 96 * 3);
+      const busy = (k: number) => Uint8Array.from({ length: 54 * 96 * 3 }, (_, i) => (i * 37 + k * 101) % 251);
+      const smallFrames = vi.fn(async (file: string) => Array.from({ length: 12 }, (_, i) => (file.endsWith("studio.mp4") && i >= 2 && i < 8 ? flat() : busy(i))));
+      const { outcome, row } = await studioRun(WEBM, true, undefined, undefined, { trackSpeaker: async () => editedTrack, smallFrames });
+      expect(outcome.status).toBe("edited");
+      expect(smallFrames).toHaveBeenCalledTimes(2);
+      const manifest = editManifestSchema.parse(row.edit_manifest);
+      expect(manifest).toMatchObject({ scenes_renderer: "fallback", captions_renderer: "ass" });
+    });
+
+    it("Studio Pop's safety net passes a full picture (the Studio Pop video is kept)", async () => {
+      const busy = (k: number) => Uint8Array.from({ length: 54 * 96 * 3 }, (_, i) => (i * 37 + k * 101) % 251);
+      const { outcome, row } = await studioRun(WEBM, true, undefined, undefined, { smallFrames: async () => Array.from({ length: 12 }, (_, i) => busy(i)) });
+      expect(outcome.status).toBe("edited");
+      expect(editManifestSchema.parse(row.edit_manifest)).toMatchObject({ scenes_renderer: "remotion" });
+    });
 
     it("Studio Pop: a transparent HeyGen render is flattened for the edit and the speaker comes from its alpha (no MODNet)", async () => {
       const { outcome, transparentCalls, cutout, input } = await studioRun(WEBM, true);
@@ -407,7 +453,7 @@ describe("runEditJob", () => {
       expect(input!.face.file).toMatch(/raw\.mp4$/);
     });
 
-    it("Studio Pop through the real edit (17 Dec 2026): a part with no picture gets a moving app card; a search bar or chart nobody asked for is refused", async () => {
+    it("Studio Pop through the real edit (17 Dec 2026): no app card, search bar or chart unless the line is about one", async () => {
       // What Claude might answer: a cards block with no card, a search bar and a chart where the line asks for neither.
       const { outcome, input } = await studioRun(WEBM, true, undefined, {
         by: "ai",
@@ -422,8 +468,10 @@ describe("runEditJob", () => {
       const beats = (input!.props as unknown as { beats: { start: number; els: { kind: string; card?: string }[] }[] }).beats;
       const els = beats.flatMap((b) => b.els);
       const cards = els.filter((e) => e.kind === "card").map((e) => e.card);
-      expect(cards.length).toBeGreaterThan(0);
-      expect(cards.every((c) => c === "menu" || c === "doc")).toBe(true);
+      // Every line here is just "words": nothing about an app, a document or growth, so no card at all
+      // (owner, 17 Dec 2026: the edit follows the script; a card on every part was noise).
+      expect(cards.filter((c) => c !== "menu")).toEqual([]);
+      expect(cards.length).toBeLessThanOrEqual(1);
       expect(els.some((e) => e.kind === "alert")).toBe(false);
     });
 

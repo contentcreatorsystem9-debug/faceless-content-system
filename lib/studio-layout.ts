@@ -22,9 +22,14 @@ export type StudioLayoutPart = {
   choice: StudioChoice;
   /** Media labels (stock clips / photos) for this part, best first. */
   media: string[];
+  /**
+   * Is the speaker in this part, and where is the face (lib/speaker-track.ts). Absent = assume the
+   * speaker at the video's face. Not present = the part plays the upload as it is.
+   */
+  speaker?: { present: boolean; face: FaceFit | null };
 };
 
-export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet">;
+export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is">;
 
 const W = 1080;
 const H_FRAME = 1920;
@@ -155,7 +160,7 @@ export function layoutStudio(input: {
   followAt?: number;
   seed: string;
 }): StudioLayout {
-  const face = input.face ?? FACE_REF;
+  const videoFace = input.face ?? FACE_REF;
   const rand = seeded(input.seed);
   const beats: StudioBeat[] = [];
   const whips: number[] = [];
@@ -163,11 +168,24 @@ export function layoutStudio(input: {
   const shots: StudioLayout["shots"] = [];
   const zooms: StudioLayout["zooms"] = [];
   const quiet: [number, number][] = [];
+  const asIs: [number, number][] = [];
 
   input.parts.forEach((part, index) => {
     const s = round(part.start_s);
     const e = round(Math.max(part.end_s, part.start_s + 0.4));
     const dur = e - s;
+    // No speaker in this part (owner, 17 Dec 2026: an upload can be any kind of video): the upload
+    // plays as it is, full frame, with nothing drawn on it and no captions over its own picture.
+    if (part.speaker && !part.speaker.present) {
+      if (index > 0) whips.push(s);
+      shots.push({ start: s, scale: 1 });
+      asIs.push([s, e]);
+      quiet.push([s, e]);
+      beats.push({ start: s, end: e, els: [] });
+      return;
+    }
+    // The face where it is in this part (the speaker may move, or sit elsewhere in another shot).
+    const face = part.speaker?.face ?? videoFace;
     const c = part.choice;
     // The studio blocks need the cut-out speaker; without one they become side cards.
     const block = !input.cutout && (c.block === "phone" || c.block === "wall") ? (part.media.length >= 2 ? "reels" : "photos") : c.block;
@@ -213,7 +231,9 @@ export function layoutStudio(input: {
     const card = c.card !== "none" ? c.card : undefined;
     // A part with no picture still gets a moving app card (owner, 17 Dec 2026): bars typing or a
     // document being clicked; neither claims anything the line did not say.
-    const plain: "menu" | "doc" | undefined = part.media.length === 0 ? (rand() < 0.5 ? "menu" : "doc") : undefined;
+    // Only the card the director chose for what the line says (owner, 17 Dec 2026: no app card on
+    // every part without a picture); the cards block always has one, a menu when none was chosen.
+    const plain: "menu" | undefined = c.block === "cards" ? "menu" : undefined;
 
     if (index > 0) (block === "wall" || block === "photos" ? washes : whips).push(s);
     shots.push({ start: s, scale });
@@ -456,7 +476,7 @@ export function layoutStudio(input: {
     beats.push({ start: s, end: e, els });
   });
 
-  return { beats, whips, washes, shots, zooms, quiet };
+  return { beats, whips, washes, shots, zooms, quiet, as_is: asIs };
 }
 
 export type Box = { x0: number; x1: number; y0: number; y1: number };

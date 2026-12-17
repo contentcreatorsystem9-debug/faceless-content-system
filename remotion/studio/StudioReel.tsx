@@ -147,6 +147,11 @@ export type StudioReelProps = {
    * the frame, as before.
    */
   background?: StudioBackground | null;
+  /**
+   * Stretches with no speaker (lib/speaker-track.ts): the uploaded picture plays as it is, full
+   * frame, over everything (an already-edited upload's number screens, maps, split screens...).
+   */
+  as_is?: [number, number][];
 };
 
 // ---------------------------------------------------------------------------
@@ -1619,6 +1624,7 @@ export function StudioReel(props: StudioReelProps) {
   // eslint-disable-next-line react-hooks/globals
   ON_PHOTO = !props.person || look.lightText;
   const cardAt = props.end_card?.start_s ?? props.duration_s + 1;
+  const asIs = t < cardAt && (props.as_is ?? []).some(([a, b]) => t >= a && t < b);
 
   // Whip pan (the brown-chair reel): the whole frame shoots down (or sideways, every other cut) and
   // smears along the way for 0.18 s either side, a small jump in size with it.
@@ -1696,6 +1702,12 @@ export function StudioReel(props: StudioReelProps) {
           ) : null}
           {props.person ? null : <Layer beats={props.beats} behind />}
         </AbsoluteFill>
+        {props.face && asIs ? (
+          // No speaker here: the upload as it is (a touch larger, so a whip never shows an edge).
+          <AbsoluteFill style={{ transform: "scale(1.02)" }}>
+            <OffthreadVideo src={staticFile(props.face.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          </AbsoluteFill>
+        ) : null}
         <AbsoluteFill style={{ transform: `translate(${floatX * 0.4}px, ${floatY * 0.4}px) scale(${frontZoom})`, transformOrigin: "50% 40%" }}>
           <Layer beats={props.beats} behind={false} />
         </AbsoluteFill>

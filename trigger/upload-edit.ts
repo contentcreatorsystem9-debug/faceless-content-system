@@ -10,8 +10,9 @@ import { logAdminError } from "../lib/admin-errors";
 import { runClaudeTask } from "../lib/claude";
 import { readEnv } from "../lib/config";
 import { cutOutSpeaker } from "../lib/cutout";
-import { findFace } from "../lib/face-find";
-import { editJobSchema, probeDurationS, runEditJob, runFfmpeg, type EditJob } from "../lib/edit-flow";
+import { findFace, readFrames, trackSpeaker } from "../lib/face-find";
+import { TRACK_FPS } from "../lib/speaker-track";
+import { editJobSchema, probeDurationS, runEditJob, runFfmpeg, SELF_CHECK_H, SELF_CHECK_W, type EditJob } from "../lib/edit-flow";
 import { createEditFiles, createEditProgressWriter } from "../lib/edit-store";
 import { PlainError } from "../lib/plain-error";
 import { UPLOAD_EDIT } from "../lib/qa/config";
@@ -124,6 +125,9 @@ export const uploadEditTask = schemaTask({
         runToken: ctx.run.id,
         // Where the face is, for the template's face shapes (free, on this machine).
         findFace: (file, seconds, workDir) => findFace(file, seconds, { ffmpeg: runFfmpeg, workDir }),
+        trackSpeaker: (file, workDir) => trackSpeaker(file, { ffmpeg: runFfmpeg, workDir }),
+        smallFrames: async (file, workDir, name) =>
+          (await readFrames(file, { ffmpeg: runFfmpeg, workDir }, { fps: TRACK_FPS, width: SELF_CHECK_W, height: SELF_CHECK_H, name })).frames,
         // Studio Pop only (the editor asks for it there): the speaker cut out of the room with MODNet
         // on this machine (lib/cutout.ts, free). A failure keeps the room; the edit goes on.
         cutout: async (file, _seconds, workDir, onProgress) => {

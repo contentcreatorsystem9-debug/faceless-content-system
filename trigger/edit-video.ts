@@ -1,6 +1,7 @@
 import { AbortTaskRunError, logger, schemaTask } from "@trigger.dev/sdk";
-import { findFace } from "../lib/face-find";
-import { editJobSchema, runEditJob, runFfmpeg } from "../lib/edit-flow";
+import { findFace, readFrames, trackSpeaker } from "../lib/face-find";
+import { TRACK_FPS } from "../lib/speaker-track";
+import { editJobSchema, runEditJob, runFfmpeg, SELF_CHECK_H, SELF_CHECK_W } from "../lib/edit-flow";
 import { createEditFiles, createEditProgressWriter, createEditStore } from "../lib/edit-store";
 import { runClaudeTask } from "../lib/claude";
 import { PlainError } from "../lib/plain-error";
@@ -79,6 +80,9 @@ export const editVideoTask = schemaTask({
         runToken: ctx.run.id,
         // Where the face is, for the template's face shapes (free, on this machine).
         findFace: (file, seconds, workDir) => findFace(file, seconds, { ffmpeg: runFfmpeg, workDir }),
+        trackSpeaker: (file, workDir) => trackSpeaker(file, { ffmpeg: runFfmpeg, workDir }),
+        smallFrames: async (file, workDir, name) =>
+          (await readFrames(file, { ffmpeg: runFfmpeg, workDir }, { fps: TRACK_FPS, width: SELF_CHECK_W, height: SELF_CHECK_H, name })).frames,
         // Percent for the admin pages. rawPath is raw/<brand>/<video>.mp4.
         progress: createEditProgressWriter(payload.rawPath.split("/")[1]!, payload.videoId),
         // Chooses the scenes and stock footage from the final script (lib/scene-director.ts).

@@ -63,6 +63,24 @@ export const saysAsk = (line: string) => tokens(line).some((w) => ASK_WORDS.test
 /** A chart card only where the line is about growth (it showed next to a name for no reason). */
 const GROWTH_WORDS = /^(badh|barh|grow|growth|viral|increase|profit|sale|sales|double|tarakki|taraqqi|kamai|income|revenue|munafa|zyada|ziada|upar)/;
 export const saysGrowth = (line: string) => /\d+\s*%|percent/i.test(line) || tokens(line).some((w) => GROWTH_WORDS.test(w));
+/**
+ * The phone feed and the spinning reel cards only where the line is about phones, apps, social
+ * media or videos (owner, 17 Dec 2026: every Studio Pop video got a phone and reels whatever it said).
+ */
+const SCREEN_WORDS = /^(phone|mobile|app|apps|instagram|insta|tiktok|youtube|facebook|reel|reels|short|shorts|video|videos|content|social|scroll|post|posts|story|stories|followers|views|online|internet|whatsapp|screen)$/;
+export const saysScreen = (line: string) => tokens(line).some((w) => SCREEN_WORDS.test(w));
+/** An app card only where the line is about an app, a website, a form or a document (not on every part without a picture). */
+const DOC_WORDS = /^(document|documents|file|files|form|forms|contract|agreement|paper|papers|report|invoice|bill|receipt|certificate|license|licence)$/;
+const MENU_WORDS = /^(app|apps|website|site|menu|order|orders|booking|bookings|book|portal|dashboard|account|login|software|tool|tools|online)$/;
+export function cardFor(line: string): StudioCard {
+  const words = tokens(line);
+  if (words.some((w) => DOC_WORDS.test(w))) return "doc";
+  if (words.some((w) => MENU_WORDS.test(w))) return "menu";
+  return "none";
+}
+/** Several cards only where the line lists things (tips, steps, ways, things). */
+const LIST_WORDS = /^(tips|tip|steps|step|tareeqe|tariqe|tareeke|cheezein|cheezain|cheezen|points|ways|reasons|wajah|wajahen|list|options|mistakes|ghaltiyan|ghaltiyaan)$/;
+const saysList = (line: string) => tokens(line).some((w) => LIST_WORDS.test(w));
 const cleanWords = (line: string) => line.replace(/[^\p{L}\p{N}%'$ -]+/gu, " ").split(/\s+/).filter(Boolean);
 
 /** The number said in a line, as written ("2007", "50%"), or in words as digits ("ikkees" → "21"), or undefined. */
@@ -111,14 +129,21 @@ function bigFallback(part: StudioPartInput): string | undefined {
   return longest;
 }
 
-/** Blocks a middle part may take, best first, by what it has. */
+/**
+ * Blocks a middle part may take, best first, by what it SAYS and what it has (owner, 17 Dec 2026:
+ * the edit must follow the script, not show every block in turn). A number when one is said; the
+ * pictures picked for this line (they were checked to fit it); a phone or reels only for screen
+ * talk; cards only for a list; else the words themselves.
+ */
 function pointOrder(part: StudioPartInput): StudioBlock[] {
+  const screen = saysScreen(part.line);
   return [
     ...(hasNumber(part.line) ? (["number"] as const) : []),
-    ...(part.clips >= 2 ? (["reels", "wall", "phone"] as const) : []),
+    ...(saysAsk(part.line) ? (["search_bar"] as const) : []),
+    ...(part.clips >= 2 && screen ? (["phone", "reels"] as const) : []),
+    ...(part.clips >= 3 ? (["wall"] as const) : []),
     ...(part.clips >= 1 ? (["photos"] as const) : []),
-    "cards",
-    "search_bar",
+    ...(saysList(part.line) || cardFor(part.line) !== "none" ? (["cards"] as const) : []),
     "kinetic",
     "big_word",
   ];
@@ -129,6 +154,8 @@ function allowed(block: StudioBlock, part: StudioPartInput, first: boolean, last
   if (part.clips < STUDIO_MEDIA_NEEDED[block]) return false;
   if (block === "number" && !hasNumber(part.line)) return false;
   if (block === "search_bar" && !saysAsk(part.line)) return false;
+  // The phone and the reel cards show a social feed: only when the line is about that.
+  if ((block === "phone" || block === "reels") && !saysScreen(part.line)) return false;
   if (block === "follow") return last && saysFollow(part.line);
   if (first) return block === "big_word" || block === "kinetic";
   return true;
@@ -136,12 +163,12 @@ function allowed(block: StudioBlock, part: StudioPartInput, first: boolean, last
 
 /**
  * The final choice per part. `answer` is Claude's (null = Claude failed or was not asked): its block
- * is kept when the rules allow it, else the rules pick one (the block used least so far, never the
- * one just before). Words are kept only when said in that part.
+ * is kept when the rules allow it (it has its clips, a number is said, the line is about a screen...),
+ * else the first block that fits what the part says (never the same one as just before). Words are
+ * kept only when said in that part.
  */
 export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | null): StudioDirection {
   const byN = new Map((answer ?? []).map((a) => [a.n, a]));
-  const used = new Map<StudioBlock, number>();
   const choices: StudioChoice[] = [];
   parts.forEach((part, i) => {
     const first = i === 0;
@@ -149,16 +176,15 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
     const asked = byN.get(part.n);
     const previous = choices.at(-1)?.block;
     let block: StudioBlock;
-    if (asked && allowed(asked.block, part, first, last) && asked.block !== previous) block = asked.block;
+    if (asked && allowed(asked.block, part, first, last)) block = asked.block;
     else if (first) block = "big_word";
     else if (last && saysFollow(part.line)) block = "follow";
     else {
       const order = last ? (["search_bar", "big_word", "cards", "kinetic"] as StudioBlock[]) : pointOrder(part);
-      const open = order.filter((b) => b !== previous && allowed(b, part, false, last));
-      // The number stays first when one is said; otherwise the block used least so far.
-      block = open[0] === "number" ? "number" : ([...open].sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0))[0] ?? "big_word");
+      const open = order.filter((b) => allowed(b, part, false, last));
+      // What fits best; the next one when it would repeat the part just before (two big words in a row look the same).
+      block = (open[0] === previous ? (open[1] ?? open[0]) : open[0]) ?? "big_word";
     }
-    used.set(block, (used.get(block) ?? 0) + 1);
     const word = block === "number" ? numberIn(part.line) : (said(asked?.big, part.line, "big") ?? bigFallback(part));
     // A number word chosen as the big word is shown as digits too ("IKTEES" never fills the screen).
     const big = word && block !== "number" ? (spokenNumber(word) ?? word) : word;
@@ -170,7 +196,8 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
       ...(big ? { big } : {}),
       ...(label ? { label } : {}),
       ...(sticker ? { sticker } : {}),
-      card: asked?.card === "chart" && !saysGrowth(part.line) ? "none" : (asked?.card ?? "none"),
+      // Claude's card (a chart only for growth); without Claude, a card only when the line is about an app or a document.
+      card: asked?.card === "chart" && !saysGrowth(part.line) ? "none" : (asked?.card ?? cardFor(part.line)),
     });
   });
   return { by: answer ? "ai" : "rules", parts: choices };

@@ -39,6 +39,11 @@ import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
 import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
 import { DEFAULT_BACKGROUND, type StudioBackground } from "@/lib/studio-background";
+import { EMPTY_MAX_S, emptyStretch, mainSpeaker, speakerParts, speakerStill, TRACK_FPS, type SpeakerTrack } from "@/lib/speaker-track";
+
+/** The tiny frames Studio Pop's safety net compares (two a second). */
+export const SELF_CHECK_W = 54;
+export const SELF_CHECK_H = 96;
 
 // The edit job (Phase 4, docs/EDITOR-NOTES.md): raw HeyGen MP4 → finished
 // 1080x1920 reel with word-by-word captions, b-roll, music, the AI label
@@ -215,6 +220,16 @@ export type EditDeps = {
   progress?: (percent: number, stage: string) => void;
   /** Where the face is in the raw video (lib/face-find.ts), for the template's face shapes; null = not found. */
   findFace?: (file: string, durationS: number, workDir: string) => Promise<FaceFit | null>;
+  /**
+   * Studio Pop: the speaker's face twice a second over the whole video (lib/face-find.ts
+   * trackSpeaker); parts without the speaker play the upload as it is. Null = not measured.
+   */
+  trackSpeaker?: (file: string, workDir: string) => Promise<SpeakerTrack | null>;
+  /**
+   * Studio Pop's safety net: a video as tiny RGB frames, two a second, `SELF_CHECK_W` x
+   * `SELF_CHECK_H` (lib/face-find.ts readFrames). The drawn video is compared with the upload.
+   */
+  smallFrames?: (file: string, workDir: string, name: string) => Promise<Uint8Array[]>;
   /** Renders the scenes video (the whole picture) to input.outFile. Default: lib/scenes-render.ts (loaded only when asked for). */
   scenes?: (input: {
     props: StyleTemplateProps;
@@ -855,6 +870,16 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
               return null;
             })
           : null;
+        // Where the speaker really is, part by part (owner, 17 Dec 2026: an upload can be any kind of
+        // video, also one that is already edited). The main face replaces the six-frame guess; parts
+        // without the speaker play the upload as it is. No track = every part as before.
+        const track = deps.trackSpeaker ? await deps.trackSpeaker(rawFile, workDir).catch(() => null) : null;
+        const main = track ? mainSpeaker(track) : null;
+        if (main) plan.face_fit = main;
+        const speakers = track ? speakerParts(track, plan.parts, plan.face_fit ?? null) : null;
+        console.info(
+          `[edit] speaker video=${video.id} looks=${track?.faces.length ?? 0} main=${main ? `${main.x},${main.y},${main.size}` : "none"} parts=${speakers ? speakers.map((p) => (p.present ? "S" : "-")).join("") : "not measured"}`,
+        );
         const askLine = last.line.replace(/\s+/g, " ").trim();
         const layout = layoutStudio({
           parts: plan.parts.map((p, i) => ({
@@ -865,6 +890,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             words: wordsIn(words, p.start_s, p.end_s),
             choice: direction.parts[i]!,
             media: partMedia[p.n] ?? [],
+            ...(speakers ? { speaker: speakers[i]! } : {}),
           })),
           face: plan.face_fit ?? null,
           cutout: personFile !== null,
@@ -896,7 +922,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           ...(plan.colour ? { colour: plan.colour } : {}),
           name: job.scenesBrand?.name ?? "",
           role: job.scenesBrand?.role_label ?? "",
-          ...(cardS > 0 ? { end_card: { start_s: voiceS, still_s: await stillMoment() } } : {}),
+          // The end card's still must show the speaker (an edited upload pauses on number screens too).
+          ...(cardS > 0 ? { end_card: { start_s: voiceS, still_s: speakerStill(track, await stillMoment()) } } : {}),
           ...(plan.face_fit || plan.face_adjust ? { face_place: { fit: plan.face_fit ?? null, adjust: plan.face_adjust ?? null } } : {}),
         };
         const studioFile = path.join(workDir, "studio.mp4");
@@ -917,6 +944,13 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           "studio video",
         );
         if ((await stat(studioFile)).size === 0) throw new Error("the Studio Pop video file is empty");
+        // The safety net for videos nobody thought of: where the drawn picture is empty while the
+        // upload at that moment is not, the drawing went wrong; the plain edit is made instead.
+        if (deps.smallFrames) {
+          const [drawnFrames, uploadFrames] = await Promise.all([deps.smallFrames(studioFile, workDir, "check-drawn"), deps.smallFrames(rawFile, workDir, "check-upload")]);
+          const gap = emptyStretch(drawnFrames, uploadFrames, 1 / TRACK_FPS, voiceS);
+          if (gap.length_s >= EMPTY_MAX_S) throw new Error(`the Studio Pop picture is empty for ${gap.length_s} s from ${gap.start_s} s`);
+        }
         console.info(
           `[edit] studio video=${video.id} frames=${drawn.frames} render=${drawn.render_s}s cutout=${personFile ? "yes" : "no"} blocks=${direction.parts.map((p) => p.block).join(",")}`,
         );

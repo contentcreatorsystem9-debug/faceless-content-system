@@ -237,7 +237,10 @@ export function stretchesOf(text: string, durationS: number): string[] {
 /** The same director, for videos of any length up to a few minutes. */
 export function stretchingDirector(base: Director): Director {
   return {
-    pick: base.pick,
+    // Everything the base director does (the B-roll pick, Studio Pop's block choice) stays; only
+    // `direct` is asked in stretches. (17 Dec 2026: only `pick` was passed on, so Upload & Edit never
+    // asked Claude for the Studio Pop blocks and every video got every block in turn.)
+    ...base,
     async direct(input) {
       if (input.durationS <= DIRECT_WHOLE_S) return base.direct(input);
       const stretches = stretchesOf(input.displayText, input.durationS);

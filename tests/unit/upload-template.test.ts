@@ -3,6 +3,7 @@ import type { StockCard } from "@/lib/broll";
 import type { EditJob } from "@/lib/edit-flow";
 import { uploadMetaSchema } from "@/lib/uploads/meta";
 import { templateJob, uploadTemplatePlan, withPerson } from "@/lib/uploads/template";
+import { stretchingDirector } from "@/lib/uploads/script";
 
 // Upload & Edit on a template (11 Dec 2026): the team picks a look with the upload; the AI splits
 // the words into parts and picks clips, and the template draws the video.
@@ -57,6 +58,15 @@ describe("uploadTemplatePlan", () => {
     expect(plan.parts).toHaveLength(1);
     expect(plan.parts[0]).toMatchObject({ role: "hook", media: null });
     expect(search).not.toHaveBeenCalled();
+  });
+
+  it("Studio Pop through the real upload path asks Claude for the blocks (17 Dec 2026: the stretching wrapper dropped it and the rules alone chose)", async () => {
+    const studio = vi.fn(async (input: { parts: { n: number }[] }) => input.parts.map((p) => ({ n: p.n, block: "big_word" as const, big: "", label: "", sticker: "", card: "none" as const })));
+    const base = { ...directorWith(async () => []), studio };
+    // The same wrapper trigger/upload-edit.ts puts around the director.
+    const plan = await uploadTemplatePlan(meta, "studio_pop", { director: stretchingDirector(base), search: async () => [], loadPreview: async () => ({ mediaType: "image/jpeg", data: "" }) });
+    expect(studio).toHaveBeenCalledTimes(1);
+    expect(plan.studio?.by).toBe("ai");
   });
 
   it("no words heard: a plain refusal", async () => {
