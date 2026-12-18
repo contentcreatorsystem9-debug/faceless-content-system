@@ -57,7 +57,7 @@ const isLight = (hex: string) => {
 const onColour = (hex: string) => (isLight(hex) ? "#111111" : "#FFFFFF");
 
 /** The face video stopped at one moment (no lips moving). */
-function StillFace({ face, stillS, style }: { face: EndCardProps["face"]; stillS: number; style?: CSSProperties }) {
+export function StillFace({ face, stillS, style }: { face: EndCardProps["face"]; stillS: number; style?: CSSProperties }) {
   if (!face) return <div style={{ width: W, height: H, background: "linear-gradient(180deg,#3a4150,#1d222b)", ...style }} />;
   return (
     <Freeze frame={Math.max(0, Math.round(stillS * FPS))}>

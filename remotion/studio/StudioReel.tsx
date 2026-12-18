@@ -14,10 +14,10 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { EndCard } from "../templates/EndCard";
-import { VIDEO_TEMPLATES, withColour, type FacePlacement } from "../../lib/templates";
+import { StillFace } from "../templates/EndCard";
+import { headTransform, type FacePlacement } from "../../lib/templates";
 import { backgroundLook, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
-import { CARD_TYPE_STEP_S } from "../../lib/studio-blocks";
+import { CARD_TYPE_STEP_S, CLOCK_CARD_SCALE, clockCircle, onClock, STUDIO_END, studioEndPictures } from "../../lib/studio-blocks";
 import type { CameraLook, CardLook, CutLook, FontLook, HelixLook, TextureLook, WordLook } from "../../lib/studio-looks";
 
 // Studio Pop (owner, 16 Dec 2026: "bilkul in videos jaisa", from the 15 Dec sample in
@@ -1524,35 +1524,30 @@ type Pose = { x: number; y: number; z: number; scale: number; rotY: number; rotZ
 type ReelItem = Extract<StudioEl, { kind: "reels" }>["items"][number];
 
 /** Where a reel card is `life` seconds after it starts, in this video's card look. z: 1 = at the camera, -1 = behind the head. */
-/** How far the clock circle's card middle keeps from the top and bottom of the frame (half a card + a margin). */
-const CLOCK_EDGE = 230;
-
 function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring: Ring | undefined): Pose {
   const side = it.x < 540 ? -1 : 1;
   if (motion === "clock" && ring) {
     // The owner's choice (18 Dec 2026, "C5"): a circle in FRONT of the speaker round the head, like a
-    // clock's hands, all the same way. Once round, slowing down, then into its own place, where it
-    // floats gently (MotionCard adds the float once `done` is 1). Never behind the head.
+    // clock's hands, all the same way. Once round, slowing down, and it STOPS ON THE CIRCLE round the
+    // head (owner: "gol ghoom kar wahi pe ruk jayein"), where it floats gently (MotionCard adds the
+    // float once `done` is 1). Never behind the head.
     // Not fast (owner: "jaldi na ghoomay, normal ghoomay"): about 2.4 s for the round, slow at the
     // start and the end; a short part gives it less (`fly` from the layout).
     const FLY = (it.fly ?? 2.4) * TEMPO;
     const p = clamp01(life / FLY);
     const k = 0.5 - 0.5 * Math.cos(Math.PI * p);
-    const end = Math.atan2(it.y - ring.cy, it.x - ring.cx);
+    // The card's stop is ON the circle (the layout put it there): it ends where it started its round.
+    const c = clockCircle(ring);
+    const end = Math.atan2((it.y - ring.cy) / (it.y < ring.cy ? c.rUp : c.rDown), (it.x - ring.cx) / c.r);
     const th = end - (1 - k) * Math.PI * 2;
-    const r = Math.max(ring.rx, ring.ry + 120);
-    // Up and down the circle stays inside the frame (a card never leaves it at the top or the bottom):
-    // a high head makes it an oval, still round the head.
-    const rUp = Math.min(r, ring.cy - CLOCK_EDGE);
-    const rDown = Math.min(r, 1920 - CLOCK_EDGE - ring.cy);
-    const land = smooth((p - 0.75) / 0.25);
-    const cx = ring.cx + r * Math.cos(th);
-    const cy = ring.cy + (Math.sin(th) < 0 ? rUp : rDown) * Math.sin(th);
+    const now = onClock(ring, c, th);
+    // A last small step onto its exact place (the layout may have kept it inside the frame).
+    const land = smooth((p - 0.85) / 0.15);
     return {
-      x: cx + (it.x - cx) * land,
-      y: cy + (it.y - cy) * land,
+      x: now.x + (it.x - now.x) * land,
+      y: now.y + (it.y - now.y) * land,
       z: 1,
-      scale: 0.72 + 0.28 * k,
+      scale: CLOCK_CARD_SCALE * (0.78 + 0.22 * k),
       rotY: 0,
       rotZ: it.tilt * land + (1 - land) * Math.sin(life * 2 + i) * 3,
       done: p,
@@ -2553,17 +2548,144 @@ export function StudioReel(props: StudioReelProps) {
       {props.cuts && props.cuts.length > 0 && t < cardAt ? <CutFx cuts={props.cuts} /> : null}
       {props.end_card ? (
         <Sequence from={Math.round(props.end_card.start_s * fps)}>
-          <EndCard
-            tpl={withColour(VIDEO_TEMPLATES.studio_pop, props.colour)}
+          <StudioEndCard
             face={props.face}
             stillS={props.end_card.still_s}
             {...(props.face_place ? { place: props.face_place } : {})}
             name={props.name}
             role={props.role}
-            handle=""
+            pictures={studioEndPictures(props.beats)}
           />
         </Sequence>
       ) : null}
+    </AbsoluteFill>
+  );
+}
+
+// --- Studio Pop's own end card ----------------------------------------------------------------------
+
+/**
+ * The closing card in Studio Pop's own look (owner, 18 Dec 2026: "end card bhi template se related"):
+ * the studio's light background with a glow in the brand colour and its marks, the speaker's still
+ * picture in a circle whose brand-colour ring draws itself, the video's own pictures as cards that go
+ * once round the circle like the clock circle (C5) and stay there floating, the name landing like the
+ * big words with a hand-drawn underline, the role on a white pill, and the follow bar the 3D mouse
+ * clicks. Times in STUDIO_END (lib/studio-blocks.ts), shared with the sounds. Something always moves.
+ */
+const END_CX = 540;
+const END_CY = 700;
+const END_R = 220;
+function StudioEndCard({ face, stillS, place, name, role, pictures }: { face: StudioReelProps["face"]; stillS: number; place?: FacePlacement; name: string; role: string; pictures: string[] }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = frame / fps;
+  const since = (at: number) => t - at;
+  const pop = spring({ frame: frame - Math.round(STUDIO_END.circle * fps), fps, config: { damping: 12, stiffness: 170 } });
+  const head = headTransform({ x: END_R, y: END_R + 45, scale: 0.7 }, place, { x0: 0, y0: 0, x1: 2 * END_R, y1: 2 * END_R });
+  const ringR = END_R + 22;
+  const ringLen = 2 * Math.PI * ringR;
+  const draw = easeOut(clamp01(since(STUDIO_END.circle + 0.1) / 0.55));
+  // The cards: once round the circle (the clock circle), then they stay on it and float.
+  const ring = { cx: END_CX, cy: END_CY, rx: 390, ry: 260 };
+  const circle = { r: 390, rUp: 300, rDown: 330 };
+  const angles = (pictures.length >= 4 ? [-150, -30, 150, 30] : pictures.length === 3 ? [-150, -30, 90] : pictures.length === 2 ? [180, 0] : [0]).map((d) => (d * Math.PI) / 180);
+  const letters = [...name];
+  const nameSize = Math.min(118, Math.floor(940 / Math.max(1, letters.length * 0.72)));
+  const nameY = END_CY + END_R + 150;
+  const under = easeOut(clamp01(since(STUDIO_END.name + 0.25) / 0.4));
+  const roleS = spring({ frame: frame - Math.round(STUDIO_END.role * fps), fps, config: { damping: 13, stiffness: 190 } });
+  const barS = spring({ frame: frame - Math.round(STUDIO_END.bar * fps), fps, config: { damping: 16, stiffness: 190 } });
+  const barY = 1560;
+  const text = "Follow for more";
+  const shown = Math.round(text.length * clamp01(since(STUDIO_END.bar + 0.1) / 0.45));
+  const clicked = t >= STUDIO_END.click;
+  const press = clicked && t < STUDIO_END.click + 0.12 ? 0.82 : 1;
+  const bubble = spring({ frame: frame - Math.round((STUDIO_END.click + 0.1) * fps), fps, config: { damping: 14, stiffness: 230 } });
+  // The 3D mouse: in from the lower right on a curve, onto the bar's button, presses it.
+  const mouseFrom = STUDIO_END.click - 0.55;
+  const mouse = (u: number) => {
+    const k = easeOut(clamp01(u));
+    return { x: 1160 - (1160 - 900) * k - 120 * Math.sin(Math.PI * k), y: 1880 - (1880 - (barY - 10)) * k };
+  };
+  const mNow = mouse((t - mouseFrom) / 0.5);
+  const mBefore = mouse((t - 1 / fps - mouseFrom) / 0.5);
+  return (
+    <AbsoluteFill style={{ background: "#F3F3F6", overflow: "hidden" }}>
+      <AbsoluteFill style={{ background: `radial-gradient(circle at ${END_CX}px ${END_CY}px, rgba(${C.rgb},${0.2 * Math.min(1, pop)}) 0px, rgba(${C.softRgb},0.08) 420px, transparent 760px)` }} />
+      <Texture kind="dots" t={t} light />
+      {/* The studio's marks, popping in round the edges. */}
+      {([[120, 220, "+"], [960, 300, "×"], [140, 1260, "○"], [950, 1180, "□"], [520, 120, "+"]] as const).map(([x, y, ch], i) => {
+        const m = spring({ frame: frame - 4 - i * 3, fps, config: { damping: 11, stiffness: 200 } });
+        return (
+          <div key={i} style={centred(x, y + Math.sin(t * 2 + i) * 6, { transform: `translate(-50%, -50%) scale(${m}) rotate(${t * 20 * (i % 2 ? 1 : -1)}deg)` })}>
+            <MarkShape ch={ch} red={i % 2 === 0} />
+          </div>
+        );
+      })}
+      {/* Pixel squares in two corners, in the brand colour. */}
+      {[0, 1, 2, 3, 4, 5].map((i) => {
+        const q = spring({ frame: frame - 6 - i * 2, fps, config: { damping: 14, stiffness: 200 } });
+        const corner = i < 3 ? { x: 70 + i * 46, y: 60 + (i % 2) * 46 } : { x: 1010 - (i - 3) * 46, y: 1860 - ((i - 3) % 2) * 46 };
+        return <div key={`p${i}`} style={{ position: "absolute", left: corner.x - 18, top: corner.y - 18, width: 36, height: 36, background: i % 2 ? C.red : tint(0.45), transform: `scale(${q})` }} />;
+      })}
+      {/* The speaker's still picture in a circle, white rim, and the brand ring drawing itself. */}
+      <div style={{ position: "absolute", left: END_CX - END_R, top: END_CY - END_R, width: 2 * END_R, height: 2 * END_R, transform: `scale(${Math.max(0, pop)})` }}>
+        <div style={{ position: "absolute", inset: 0, borderRadius: "50%", overflow: "hidden", background: "#d9d9de", border: "12px solid #fff", boxShadow: `0 26px 60px rgba(${C.deepRgb},0.28)` }}>
+          <div style={{ position: "absolute", left: head.left - 12, top: head.top - 12, width: 1080, height: 1920, transform: `scale(${head.scale})`, transformOrigin: "0 0" }}>
+            <StillFace face={face} stillS={stillS} />
+          </div>
+        </div>
+      </div>
+      <svg width={1080} height={1920} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+        <circle cx={END_CX} cy={END_CY} r={ringR} fill="none" stroke={C.red} strokeWidth={9} strokeLinecap="round" strokeDasharray={ringLen} strokeDashoffset={ringLen * (1 - draw)} transform={`rotate(${-90 + t * 30} ${END_CX} ${END_CY})`} />
+        <circle cx={END_CX + ringR * Math.cos(((t * 30 - 90 + 360 * draw) * Math.PI) / 180)} cy={END_CY + ringR * Math.sin(((t * 30 - 90 + 360 * draw) * Math.PI) / 180)} r={draw > 0 && draw < 1 ? 13 : 0} fill={C.red} />
+      </svg>
+      {/* The video's pictures: once round the circle, then they stay on it, floating. */}
+      {pictures.map((src, i) => {
+        const life = since(STUDIO_END.cards + i * 0.06);
+        if (life < 0) return null;
+        const p = clamp01(life / STUDIO_END.round);
+        const k = 0.5 - 0.5 * Math.cos(Math.PI * p);
+        const th = angles[i % angles.length]! - (1 - k) * Math.PI * 2;
+        const at = onClock(ring, circle, th);
+        const bob = p >= 1 ? Math.sin(t * 2.2 + i * 1.7) * 7 : 0;
+        const tilt = (i % 2 ? 6 : -6) * k + (p >= 1 ? Math.sin(t * 1.4 + i) * 2 : 0);
+        return (
+          <div key={`c${i}`} style={centred(at.x, at.y + bob, { width: 190, height: 290, borderRadius: 24, overflow: "hidden", background: "#fff", border: "8px solid #fff", boxShadow: `0 18px 36px rgba(${C.deepRgb},0.25)`, transform: `translate(-50%, -50%) rotate(${tilt}deg) scale(${0.6 + 0.4 * k})`, opacity: Math.min(1, life * 8) })}>
+            <Media src={src} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 16 }} />
+          </div>
+        );
+      })}
+      {/* The name, landing letter by letter like the big words, with a hand-drawn underline. */}
+      <div style={{ position: "absolute", left: 0, width: 1080, top: nameY - nameSize * 0.62, textAlign: "center", whiteSpace: "nowrap" }}>
+        {letters.map((ch, i) => {
+          const q = easeOut(clamp01((since(STUDIO_END.name) - i * 0.03) / 0.22));
+          return (
+            <span key={i} style={{ display: "inline-block", fontFamily: BIG_FONT, fontSize: nameSize, color: INK, opacity: q, transform: `translateY(${(1 - q) * 50}px) scale(${1.4 - 0.4 * q})`, filter: q < 0.97 ? mb(0, (1 - q) * 24) : undefined, textShadow: "4px 5px 0 #d6d6dd" }}>
+              {ch === " " ? "\u00a0" : ch}
+            </span>
+          );
+        })}
+      </div>
+      <svg width={1080} height={80} style={{ position: "absolute", left: 0, top: nameY + nameSize * 0.42 }}>
+        <path d="M250 40 C 420 10, 660 70, 830 30" fill="none" stroke={C.red} strokeWidth={12} strokeLinecap="round" strokeDasharray={640} strokeDashoffset={640 * (1 - under)} />
+      </svg>
+      {role ? (
+        <div style={centred(540, nameY + nameSize * 0.42 + 120, { transform: `translate(-50%, -50%) scale(${roleS}) rotate(-2deg)`, background: "#fff", color: INK, fontFamily: "PoppinsSB", fontSize: 44, padding: "14px 40px", borderRadius: 999, boxShadow: "0 14px 28px rgba(0,0,0,0.14)", whiteSpace: "nowrap" })}>
+          {role}
+        </div>
+      ) : null}
+      {/* The follow bar, typed, then the mouse clicks its button. */}
+      {clicked ? <Bubble text="Following!" s={bubble} x={420} y={barY - 140} /> : null}
+      <div style={centred(540, barY, { transform: `translate(-50%, -50%) translateY(${(1 - barS) * 90}px)`, opacity: Math.min(1, Math.max(0, barS) * 1.4) })}>
+        <Bar
+          width={900}
+          text={<>{text.slice(0, shown)}<span style={{ color: C.red, opacity: !clicked && Math.floor(t * 3) % 2 === 0 ? 1 : 0 }}>|</span></>}
+          button={clicked ? <IconSvg name="check" size={46} stroke={3.4} /> : <SendIcon />}
+          pressed={press}
+        />
+      </div>
+      {t >= mouseFrom ? <MouseAt x={mNow.x} y={mNow.y} vx={(mNow.x - mBefore.x) * fps} vy={(mNow.y - mBefore.y) * fps} pressed={press < 1} opacity={1} /> : null}
     </AbsoluteFill>
   );
 }

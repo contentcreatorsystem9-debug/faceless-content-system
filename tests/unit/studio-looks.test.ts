@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyStudioRules, type StudioPartInput } from "@/lib/studio-director";
 import { bigWordBox, eventTimes, hairBox, headBox, hiddenByHead, layoutStudio, MAX_HIDDEN_WORD, MAX_QUIET_S, SHOT, textBox, thinSize, type StudioLayoutPart } from "@/lib/studio-layout";
+import { clockCircle } from "@/lib/studio-blocks";
 import { CARD_LOOKS, CLASSIC_LOOKS, FONT_LOOKS, guessMood, ROUND_CARDS, roundCards, paceOf, pickLooks, readLooks, STUDIO_MOODS, studioLooksSchema, type StudioLooks } from "@/lib/studio-looks";
 import { studioSfxCues } from "@/lib/studio-sounds";
 import { FACE_REF } from "@/lib/templates";
@@ -260,6 +261,21 @@ describe("3–4 cards always go round the head (owner's rule)", () => {
         const starts = r.items.map((it) => it.at);
         expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(0.3);
         expect(new Set(r.items.map((it) => it.dir))).toEqual(new Set([1]));
+        // They STOP on the circle round the head (owner: "gol ghoom kar wahi pe ruk jayein"): two above
+        // the head's middle, two below, left and right of it, never slid down to the bottom.
+        const ring = r.orbit!;
+        const circle = clockCircle(ring);
+        if (r.items.length === 4) {
+          expect(r.items.filter((it) => it.y < ring.cy)).toHaveLength(2);
+          expect(r.items.filter((it) => it.y > ring.cy)).toHaveLength(2);
+        }
+        for (const it of r.items) {
+          const reach = it.y < ring.cy ? circle.rUp : circle.rDown;
+          const onIt = Math.hypot((it.x - ring.cx) / circle.r, (it.y - ring.cy) / reach);
+          expect(onIt, `cutout ${cutout}`).toBeGreaterThan(0.8);
+          expect(onIt).toBeLessThan(1.05);
+          expect(Math.abs(it.x - ring.cx)).toBeGreaterThan(200);
+        }
         // Not fast: up to 2.4 s a round, never under 1.6 s.
         for (const it of r.items) {
           expect(it.fly).toBeGreaterThanOrEqual(1.6);

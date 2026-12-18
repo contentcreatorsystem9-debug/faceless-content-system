@@ -4,6 +4,7 @@ import { WORD_FIX_LIMITS, type WordFix } from "@/lib/word-fix";
 export { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
 import { normalizeToken } from "@/lib/captions";
 import type { StudioChoice } from "@/lib/studio-director";
+import { CLOCK_ANGLES, CLOCK_CARD_SCALE, clockCircle, onClock } from "@/lib/studio-blocks";
 import { CLASSIC_LOOKS, roundCards, tempoOf, type CutLook, type FontLook, type StudioLooks } from "@/lib/studio-looks";
 import { FACE_REF, type FaceFit } from "@/lib/templates";
 import type { StudioBeat, StudioEl, StudioReelProps, WordIconName } from "@/remotion/studio/StudioReel";
@@ -340,52 +341,57 @@ export function layoutStudio(input: {
         break;
       }
       case "reels": {
-        const size = room(fit(big.toUpperCase(), 250));
+        // The owner's clock circle (C5, 18 Dec 2026): the cards go once round the head and STAY on the
+        // circle round it, two above and two below ("gol ghoom kar wahi pe ruk jayein", never sliding
+        // down to the bottom). The big word sits ABOVE the upper cards so no card covers it.
+        const ring = headRing(face, scale);
+        const circle = clockCircle(ring);
+        const count = Math.min(4, Math.max(2, part.media.length >= 3 ? 4 : 2)) as 2 | 4;
+        const cardH = 390;
+        const halfW = (250 * CLOCK_CARD_SCALE) / 2;
+        const stops = CLOCK_ANGLES[count].map((deg, i) => {
+          const at_ = onClock(ring, circle, (deg * Math.PI) / 180);
+          return {
+            x: round(clamp(at_.x, halfW + 30, 1080 - halfW - 30)),
+            y: round(at_.y),
+            tilt: [-7, 7, 6, -6][i]!,
+            // The four go round together, a breath apart so they read as four.
+            off: 0.2 + i * 0.08,
+          };
+        });
+        const upperTop = Math.min(...stops.map((st) => st.y - cardH / 2));
+        // The big word above the upper cards; smaller when there is little room, none when there is none.
+        let size = room(fit(big.toUpperCase(), 250));
+        const wordFloor = upperTop - 20;
+        if (big && wordFloor - 0.84 * size < 110) size = Math.floor((wordFloor - 110) / 0.84);
+        const showBig = !!big && size >= 90;
+        const wordY = showBig ? round(Math.min(bigY(H - 20, size), wordFloor - 0.42 * size)) : 0;
         if (behind) els.push({ kind: "disc", at: at(0.02), x: X, y: H + 60, r: 380 });
-        const flyUntil = big ? bigAt : at(dur * 0.4);
-        els.push({ kind: "kinetic", at: s, until: flyUntil, y: big && behind ? labelY(size) : H - 200, size: 52, words: flyWords(part.words, s, flyUntil, 3) });
-        if (big) {
-          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H - 20, size), size, tone: "ink", behind });
-          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.25, e - 0.25)), x: X, y: bigY(H - 25, size), w: 740, h: 290, ghost: true, tilt: 3 });
+        const flyUntil = showBig ? bigAt : at(dur * 0.4);
+        const kineticY = showBig ? round(wordY - 0.36 * size - 52) : round(Math.max(150, upperTop - 60));
+        els.push({ kind: "kinetic", at: s, until: flyUntil, y: kineticY, size: 52, words: flyWords(part.words, s, flyUntil, 3) });
+        if (showBig) {
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: wordY, size, tone: "ink", behind: behind && wordY + 0.42 * size > ring.cy - (ring.ry + 60) });
+          els.push({ kind: "loop", at: round(Math.min(bigAt + 0.25, e - 0.25)), x: X, y: wordY - 5, w: 740, h: 290, ghost: true, tilt: 3 });
         }
-        // The top cards start just under the word (never on it); the lower pair keeps its gap.
-        const drop = clearOfWord(H + 200, 390 + 40, size) - (H + 200);
-        const slots = [
-          // The four go round together (owner's C5), a breath apart so they read as four.
-          { x: 185, y: H + 200 + drop, tilt: -7, dir: 1 as const, off: 0.2 },
-          { x: 895, y: H + 180 + drop, tilt: 7, dir: 1 as const, off: 0.28 },
-          { x: 170, y: H + 610 + drop, tilt: 6, dir: 1 as const, off: 0.36 },
-          { x: 910, y: H + 590 + drop, tilt: -6, dir: 1 as const, off: 0.44 },
-        ];
-        const count = Math.min(4, Math.max(2, part.media.length >= 3 ? 4 : 2));
-        // A low face would put the lower pair under the frame: the four move up TOGETHER (never one
-        // row squeezed onto the other).
-        const lift = Math.min(0, 1400 - Math.max(...slots.slice(0, count).map((slot) => slot.y)));
-        const captions = [big ? `*${big}` : undefined, ...cardWords(part.words, 3, [big])];
-        // With the cut-out the cards fly once round the head (behind it, then in front past the chest,
-        // never over the face) and the camera pulls back as they come (the reference reels); without
-        // it they spin in on the spot.
+        const captions = [showBig ? `*${big}` : undefined, ...cardWords(part.words, 3, [big])];
         if (behind) zooms.push({ start: at(0.15), end: at(0.15) + 0.9, from: 1.1, to: 1 });
         els.push({
           kind: "reels",
           at: at(0.2),
           w: 250,
-          h: 390,
-          // Round the HEAD (owner, 18 Dec 2026: "sir ke gird matlab head ke gird"): the ring's middle is
-          // the middle of the head; it is tilted, so the cards go behind the head above it and pass in
-          // front below the chin, wide enough to clear the face at the sides.
-          // The clock circle (owner's C5) stays in front of the speaker, so it needs no cut-out.
-          orbit: headRing(face, scale),
-          items: slots.slice(0, count).map((slot, i) => ({
+          h: cardH,
+          orbit: ring,
+          items: stops.map((st, i) => ({
             src: part.media[i % part.media.length]!,
-            x: slot.x,
-            y: round(slot.y + lift),
-            tilt: slot.tilt,
-            at: at(slot.off),
-            dir: slot.dir,
+            x: st.x,
+            y: st.y,
+            tilt: st.tilt,
+            at: at(st.off),
+            dir: 1 as const,
             // One slow round (owner: "normal", not fast): 2.4 s, less in a short part (never under
             // 1.6 s) so a card stops and floats before the part ends when there is time.
-            fly: round(clamp(e - at(slot.off) - 0.4, CLOCK_MIN_S, CLOCK_ROUND_S)),
+            fly: round(clamp(e - at(st.off) - 0.4, CLOCK_MIN_S, CLOCK_ROUND_S)),
             ...(captions[i] ? { caption: captions[i] } : {}),
           })),
         });
@@ -894,8 +900,8 @@ const moveText = (el: StudioEl, dy: number) => {
 };
 
 /** The picture cards of a part, each with its box and a way to move it up or down. */
-export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => void; group?: object }[] {
-  const out: { box: Box; move: (dy: number) => void; group?: object }[] = [];
+export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => void; group?: object; fixed?: boolean }[] {
+  const out: { box: Box; move: (dy: number) => void; group?: object; fixed?: boolean }[] = [];
   for (const el of els) {
     if (el.kind === "card") {
       const w = el.w ?? 260;
@@ -908,7 +914,10 @@ export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => vo
     } else if (el.kind === "names") {
       for (const it of el.items) out.push({ box: around(it.x, it.y, 330, 400), move: (dy) => (it.y = round(it.y + dy)), group: el });
     } else if (el.kind === "reels") {
-      for (const it of el.items) out.push({ box: around(it.x, it.y, el.w * 1.08, el.h * 1.04), move: (dy) => (it.y = round(it.y + dy)), group: el });
+      // On the clock circle the cards stop round the head and stay there (the owner's rule): the
+      // others make room for them, they never move off the circle.
+      const k = el.orbit ? CLOCK_CARD_SCALE : 1;
+      for (const it of el.items) out.push({ box: around(it.x, it.y, el.w * 1.08 * k, el.h * 1.04 * k), move: (dy) => (it.y = round(it.y + dy)), group: el, ...(el.orbit ? { fixed: true } : {}) });
     }
   }
   return out;
@@ -1023,6 +1032,8 @@ function tidy(els: StudioEl[], head: Box, cutout: boolean, font: FontLook = "arc
     if (same) same.push(card);
     else groups.push([card]);
   }
+  // The clock circle's cards are placed first: they stay round the head, everything else makes room.
+  groups.sort((a, b) => Number(!!b[0]!.fixed) - Number(!!a[0]!.fixed));
   for (const group of groups) {
     // The nearest shift (up or down, as one group) that touches nothing placed and stays in the frame;
     // when there is none, the in-frame shift that touches the fewest.
@@ -1030,7 +1041,7 @@ function tidy(els: StudioEl[], head: Box, cutout: boolean, font: FontLook = "arc
     const bottom = Math.max(...group.map((c) => c.box.y1));
     const shifted = (dy: number) => group.map((c) => ({ ...c.box, y0: c.box.y0 + dy, y1: c.box.y1 + dy }));
     const clashes = (dy: number) => shifted(dy).reduce((n, box) => n + placed.filter((b) => touches(box, b, GAP)).length, 0);
-    if (clashes(0) > 0) {
+    if (!group[0]!.fixed && clashes(0) > 0) {
       const candidates = new Set<number>([0]);
       for (const c of group)
         for (const b of placed) {

@@ -1,6 +1,6 @@
 import type { SfxCue, SfxKind } from "@/lib/sfx";
 import type { StudioLayout } from "@/lib/studio-layout";
-import { CARD_TYPE_STEP_S } from "@/lib/studio-blocks";
+import { CARD_TYPE_STEP_S, STUDIO_END } from "@/lib/studio-blocks";
 
 // Studio Pop's sounds (17 Dec 2026, owner: "the brown-chair reel has sounds: mouse clicks and the
 // others"). The reel's sound track has a rising tone at the start, a deep hit when a big word
@@ -25,6 +25,16 @@ const QUIET_START_S = 1;
 
 /** Most taps in one video (a long video would otherwise patter all the way through). */
 const MAX_TICKS = 140;
+
+/** The sounds of Studio Pop's end card (see STUDIO_END): the circle's pop, the cards' swipe, the click. */
+export function studioEndCardCues(startS: number, hasCards: boolean): SfxCue[] {
+  const at = (s: number) => Math.round((startS + s) * 1000) / 1000;
+  return [
+    { at_s: at(STUDIO_END.circle), kind: "pop" as SfxKind },
+    ...(hasCards ? [{ at_s: at(STUDIO_END.cards), kind: "swipe" as SfxKind }] : []),
+    { at_s: at(STUDIO_END.click), kind: "click" as SfxKind },
+  ];
+}
 
 export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "washes" | "zooms"> & Partial<Pick<StudioLayout, "cuts">>, durationS: number): SfxCue[] {
   const raw: SfxCue[] = [];

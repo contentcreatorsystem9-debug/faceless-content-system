@@ -23,7 +23,8 @@ import { timeBeats } from "@/lib/scene-timing";
 import type { ClaudeImage } from "@/lib/claude";
 import type { Director } from "@/lib/scene-director";
 import { buildSfxArgs, sfxCues, type SfxCue } from "@/lib/sfx";
-import { studioSfxCues } from "@/lib/studio-sounds";
+import { studioEndCardCues, studioSfxCues } from "@/lib/studio-sounds";
+import { studioEndPictures } from "@/lib/studio-blocks";
 import { ctaButtons } from "@/lib/cta-buttons";
 import { SCENES_RENDER_END, SCENES_SEARCH_END, STAGE_START } from "@/lib/edit-progress";
 import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
@@ -1017,7 +1018,11 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           ],
           clicks,
           // Studio Pop has the brown-chair reel's sounds (taps, hits, whooshes), read from what it draws.
-          cues: studioSfxCues(layout, studioProps.duration_s),
+          cues: [
+            ...studioSfxCues(layout, studioProps.duration_s),
+            // Its own end card's pop, swipe and click (remotion/studio/StudioReel.tsx StudioEndCard).
+            ...(cardS > 0 ? studioEndCardCues(voiceS, studioEndPictures(layout.beats).length > 0) : []),
+          ].sort((a, b) => a.at_s - b.at_s),
           plan,
           cardS,
         };
