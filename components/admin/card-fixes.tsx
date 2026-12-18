@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { announce } from "@/components/progress/announcer";
 import { PreviewPair, previewCardList, previewWord } from "@/components/admin/scene-preview";
 import { Button } from "@/components/ui/button";
-import { CARD_SHOW_LABELS, CARD_SHOWS, isPlainCardFix, type CardFix, type CardShow } from "@/lib/card-fix";
+import { CARD_PLACE_LABELS, CARD_PLACES, CARD_SHOW_LABELS, CARD_SHOWS, isPlainCardFix, type CardFix, type CardPlace, type CardShow } from "@/lib/card-fix";
 import { IDLE_REVISION, type RevisionState } from "@/lib/qa/revision-form";
 import type { FaceSettings } from "@/lib/template-edit";
 
@@ -20,7 +20,7 @@ type Cards = NonNullable<FaceSettings["cards"]>;
 const field = "border-input bg-background rounded-md border px-2 py-1 text-sm";
 const blank = (part: number): CardFix => ({ part, show: "auto", hide: [] });
 const same = (a: CardFix, b: CardFix) =>
-  a.show === b.show && !!a.renew === !!b.renew && (a.search ?? "") === (b.search ?? "") && a.hide.length === b.hide.length && a.hide.every((id) => b.hide.includes(id));
+  a.show === b.show && (a.place ?? "auto") === (b.place ?? "auto") && !!a.renew === !!b.renew && (a.search ?? "") === (b.search ?? "") && a.hide.length === b.hide.length && a.hide.every((id) => b.hide.includes(id));
 // The team's own words go with "New pictures" only, and only when long enough to search.
 const sent = (f: CardFix): CardFix => {
   const { search, ...rest } = f;
@@ -44,7 +44,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
   const edit = (part: number, change: (f: CardFix) => CardFix) => setFixes((all) => all.map((f) => (f.part === part ? change(f) : f)));
   const toggle = (part: number, id: string) => edit(part, (f) => ({ ...f, hide: f.hide.includes(id) ? f.hide.filter((x) => x !== id) : [...f.hide, id] }));
   // New pictures replace all of this part's pictures, so leaving some out no longer means anything.
-  const renew = (part: number) => edit(part, (f) => (f.renew ? { part: f.part, show: f.show, hide: [] } : { part: f.part, show: f.show, hide: [], renew: true }));
+  const renew = (part: number) => edit(part, (f) => ({ part: f.part, show: f.show, hide: [], ...(f.place ? { place: f.place } : {}), ...(f.renew ? {} : { renew: true }) }));
 
   if (cards.parts.length === 0) return null;
   return (
@@ -107,13 +107,26 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
                 })}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <select aria-label={`How part ${p.part} shows its pictures`} className={field} value={f.show} onChange={(e) => edit(p.part, (x) => ({ ...x, show: e.target.value as CardShow }))}>
+                <select aria-label={`How part ${p.part} shows its pictures`} className={field} value={f.show} onChange={(e) => {
+                    const show = e.target.value as CardShow;
+                    // The place is only for one or two pictures.
+                    edit(p.part, ({ place, ...x }) => ({ ...x, show, ...(place && (show === "two" || show === "one") ? { place } : {}) }));
+                  }}>
                   {CARD_SHOWS.map((show) => (
                     <option key={show} value={show}>
                       {show === "auto" && p.placed ? `${CARD_SHOW_LABELS.auto} (${CARD_SHOW_LABELS[p.placed].toLowerCase()})` : CARD_SHOW_LABELS[show]}
                     </option>
                   ))}
                 </select>
+                {f.show === "two" || f.show === "one" ? (
+                  <select aria-label={`Where part ${p.part}'s pictures sit`} className={field} value={f.place ?? "auto"} onChange={(e) => edit(p.part, (x) => ({ ...x, place: e.target.value as CardPlace }))}>
+                    {CARD_PLACES.map((place) => (
+                      <option key={place} value={place}>
+                        {CARD_PLACE_LABELS[place]}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
                 <Button type="button" size="sm" variant={f.renew ? "default" : "outline"} aria-pressed={!!f.renew} onClick={() => renew(p.part)}>
                   <RefreshCw className="size-4" /> {f.renew ? "New pictures: on" : "New pictures"}
                 </Button>

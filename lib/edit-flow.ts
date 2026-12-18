@@ -964,7 +964,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         const layout = layoutStudio({
           ...layoutInput(partMedia),
           ...(plan.word_fixes?.length ? { wordFixes: plan.word_fixes } : {}),
-          ...(plan.card_fixes?.length ? { cardShows: plan.card_fixes.map((f) => ({ part: f.part, show: f.show })) } : {}),
+          ...(plan.card_fixes?.length ? { cardShows: plan.card_fixes.map((f) => ({ part: f.part, show: f.show, ...(f.place ? { place: f.place } : {}) })) } : {}),
         });
         // The system's own choice, without the team's hand fixes: what the QA boxes show as "the system's".
         const handFixed = Boolean(plan.word_fixes?.length || plan.card_fixes?.length);

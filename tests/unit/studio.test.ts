@@ -169,10 +169,12 @@ describe("studio layout", () => {
     const out = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow @test", followAt: parts[5]!.words[0]!.start_s, seed: "v1" });
     expect(out.beats).toHaveLength(parts.length);
     expect(out.whips.length + out.washes.length).toBe(parts.length - 1);
+    // A middle part takes the writing mouse, so the hook's word lands as a big word when it is said
+    // ("Airbnb" is the 4th word of the hook).
     const hookBig = out.beats[0]!.els.find((e) => e.kind === "big");
     expect(hookBig).toMatchObject({ text: "AIRBNB", behind: true });
-    // "Airbnb" is the 4th word of the hook.
     expect(hookBig!.at).toBeCloseTo(parts[0]!.words[3]!.start_s, 3);
+    expect(out.beats.filter((b) => b.els.some((e) => e.kind === "retro"))).toHaveLength(1);
     // Every block starts inside its part.
     out.beats.forEach((beat, i) => {
       for (const el of beat.els) {
@@ -620,3 +622,54 @@ describe("QA boxes' live preview (owner, 18 Dec 2026)", () => {
     expect(signed[0]).toMatchObject({ plate: "https://signed/final/b/v/previews/r-p1-plate.jpg", person: "https://signed/final/b/v/previews/r-p1-person.png", word: { src: "https://signed/final/b/v/previews/r-p1-word.png" } });
   });
 });
+
+describe("the writing mouse (owner, 19 Dec 2026)", () => {
+  // Five big word parts; the director asked for the mouse in two of them.
+  const parts = (): StudioLayoutPart[] => {
+    const lines = ["Suno ye kahani Airbnb ki", "Unke paas rent nahi tha bilkul", "Phir aik din conference aayi shehar mein", "Mehman aaye", "Business ban gaya duniya bhar mein"];
+    let t = 0;
+    return lines.map((line, i) => {
+      const n = i + 1;
+      const w = line.split(" ");
+      const big = w.at(-1 - (i % 2))!;
+      const part: StudioLayoutPart = {
+        n,
+        role: i === 0 ? "hook" : "point",
+        start_s: t,
+        end_s: t + w.length * 0.5 + 0.8,
+        words: words(line, t, 0.5),
+        choice: { n, block: i === 1 || i === 3 ? "kinetic" : "big_word", big, card: "none" },
+        media: [],
+      };
+      t = part.end_s;
+      return part;
+    });
+  };
+  for (const cutout of [true, false]) {
+    it(`writes ONE big word a video, in the middle part with the most time before the word (cutout ${cutout})`, () => {
+      const out = layoutStudio({ parts: parts(), face: FACE_REF, cutout, followText: "follow", seed: "w" });
+      const writes = out.beats.map((b, i) => (b.els.some((e) => e.kind === "retro") ? i : -1)).filter((i) => i >= 0);
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toBeGreaterThan(0);
+      // The other big words still land as big words, the director's second mouse part too.
+      expect(out.beats.filter((b) => b.els.some((e) => e.kind === "big")).length).toBeGreaterThanOrEqual(3);
+      const drag = out.beats[writes[0]!]!.els.find((e) => e.kind === "drag");
+      if (drag?.kind === "drag") expect(drag.releaseAt - drag.pressAt).toBeGreaterThanOrEqual(0.5);
+    });
+  }
+});
+
+describe("the team's place for two pictures (owner, 19 Dec 2026)", () => {
+  it("puts a photos part's two pictures where the team chose", () => {
+    const parts = layoutParts().map((p) => (p.n === 4 ? { ...p, media: ["x1", "x2"] } : p));
+    const photosOf = (place?: "top" | "left" | "right") => {
+      const out = layoutStudio({ parts, face: FACE_REF, cutout: false, followText: "follow", seed: "v1", cardShows: [{ part: 4, show: "two", ...(place ? { place } : {}) }] });
+      const el = out.beats[3]!.els.find((e) => e.kind === "photos");
+      return el?.kind === "photos" ? el.items.map((it) => [it.x, it.y]) : [];
+    };
+    expect(photosOf("right").map(([x]) => x)).toEqual([905, 905]);
+    expect(photosOf("left").map(([x]) => x)).toEqual([175, 175]);
+    expect(photosOf().length).toBe(2);
+  });
+});
+

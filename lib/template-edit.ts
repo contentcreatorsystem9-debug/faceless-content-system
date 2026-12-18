@@ -6,7 +6,7 @@ import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
 import { studioDirectionSchema } from "@/lib/studio-director";
 import { studioBackgroundSchema } from "@/lib/studio-background";
 import { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
-import { CARD_SHOWS, MAX_HIDDEN_CARDS, type CardFix, type PlacedShow } from "@/lib/card-fix";
+import { CARD_PLACES, CARD_SHOWS, MAX_HIDDEN_CARDS, type CardFix, type PlacedShow } from "@/lib/card-fix";
 import { partPreviewSchema, signPreviews, type PartPreview } from "@/lib/qa-preview";
 import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
@@ -84,6 +84,8 @@ export const cardFixSchema = z.object({
   renew: z.boolean().optional(),
   /** With renew: the team's own words to look for (replaces the part's search for good). */
   search: z.string().trim().min(2).max(80).optional(),
+  /** With show two / one: where the pictures sit. */
+  place: z.enum(CARD_PLACES).optional(),
 });
 
 /**

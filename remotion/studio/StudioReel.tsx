@@ -1683,7 +1683,8 @@ function BigLetters({ el, fill }: { el: Extract<StudioEl, { kind: "big" }>; fill
   const t = useT();
   const life = t - el.at;
   const letters = [...el.text];
-  const entry: WordLook = el.entry ?? "rise";
+  // flap is no longer used (owner, 19 Dec 2026): a saved video with it lands as drop.
+  const entry: WordLook = el.entry === "flap" ? "drop" : (el.entry ?? "rise");
   if (entry === "stamp") {
     // The whole word comes down from the camera, hits, and the hit shakes it.
     const p = clamp01(life / (0.24 * TEMPO));
@@ -1707,19 +1708,6 @@ function BigLetters({ el, fill }: { el: Extract<StudioEl, { kind: "big" }>; fill
           return (
             <span key={i} style={{ ...fill, display: "inline-block", opacity: Math.min(1, p * 4), transform: `translateY(${fall}px)`, filter: p < 0.95 ? mb(0, (1 - p) * 36) : undefined }}>
               {ch === " " ? "\u00a0" : ch}
-            </span>
-          );
-        }
-        if (entry === "flap") {
-          // An airport board: each letter flips down through other letters before it shows its own.
-          const p = clamp01(at / (0.42 * TEMPO));
-          const flips = Math.floor(p * 6);
-          const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-          const shown = p >= 1 || ch === " " ? ch : abc[(ch.charCodeAt(0) + flips * 7 + i * 3) % abc.length]!;
-          const turn = p >= 1 ? 0 : -90 + ((p * 6) % 1) * 90;
-          return (
-            <span key={i} style={{ ...fill, display: "inline-block", opacity: at > 0 ? 1 : 0, transform: `perspective(600px) rotateX(${turn}deg)`, transformOrigin: "50% 50%" }}>
-              {shown === " " ? "\u00a0" : shown}
             </span>
           );
         }

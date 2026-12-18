@@ -27,7 +27,25 @@ export const CARD_SHOW_LABELS: Record<PlacedShow | "auto", string> = {
  * part on the next edit (the AI checks them like the first pick; owner, 19 Dec 2026). It is used once:
  * the edit that fetches them saves the fix without it.
  */
-export type CardFix = { part: number; show: CardShow; hide: string[]; renew?: boolean; search?: string };
+/**
+ * Where one or two pictures sit (owner, 19 Dec 2026: "two pics ki position upar, left, right, jaise
+ * neeche ki bhi hai"): auto = beside the speaker, low (the system's place), top = both up high, left /
+ * right = stacked on that side.
+ */
+export const CARD_PLACES = ["auto", "top", "left", "right"] as const;
+export type CardPlace = (typeof CARD_PLACES)[number];
+export const CARD_PLACE_LABELS: Record<CardPlace, string> = { auto: "Low, beside the speaker", top: "Up high", left: "Left side", right: "Right side" };
+
+/** The middles of the pictures for a place (frame 1080 x 1920); null = the system's own place. */
+export function placedSpots(place: CardPlace | undefined, count: number): { x: number; y: number }[] | null {
+  const n = Math.min(2, Math.max(1, count));
+  if (!place || place === "auto") return null;
+  if (place === "top") return n === 1 ? [{ x: 250, y: 330 }] : [{ x: 250, y: 330 }, { x: 830, y: 330 }];
+  const x = place === "left" ? 175 : 905;
+  return n === 1 ? [{ x, y: 900 }] : [{ x, y: 720 }, { x, y: 1150 }];
+}
+
+export type CardFix = { part: number; show: CardShow; hide: string[]; renew?: boolean; search?: string; place?: CardPlace };
 export type PlacedCards = { part: number; show: PlacedShow };
 
 export const MAX_HIDDEN_CARDS = 8;
@@ -45,7 +63,7 @@ export const NEW_BROLL_STARTED =
   "New B-roll is being picked: the AI looks for new clips for every part that shows B-roll (never the ones in this video; where none fits, the old one stays). The words, the look and the music stay. A few minutes; a few cents of AI, no HeyGen.";
 
 /** A fix that changes nothing is not saved. */
-export const isPlainCardFix = (f: CardFix) => f.show === "auto" && f.hide.length === 0 && !f.renew;
+export const isPlainCardFix = (f: CardFix) => f.show === "auto" && f.hide.length === 0 && !f.renew && (!f.place || f.place === "auto");
 
 /** What the team is told after "Apply" in the "B-roll per scene" box. */
 export function brollAppliedMessage(fixes: { part: number; action: "new" | "none" }[]): string {

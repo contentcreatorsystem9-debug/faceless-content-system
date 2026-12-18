@@ -31,7 +31,11 @@ export type RoundCardLook = (typeof ROUND_CARDS)[number];
 export function roundCards(_look: CardLook): RoundCardLook {
   return "clock";
 }
-/** How a big word lands. extrude = a thick 3D word that turns into place. */
+/**
+ * How a big word lands. extrude = a thick 3D word that turns into place. flap (an airport board, each
+ * letter flipping through other letters) is no longer chosen (owner, 19 Dec 2026: the passing letters
+ * "T+D", "0B5~WQW" looked like broken text); a saved video with it is drawn as drop.
+ */
 export const WORD_LOOKS = ["rise", "drop", "stamp", "flap", "extrude"] as const;
 /** The red line over the speaker (one of them in every video). */
 export const HELIX_LOOKS = ["dna", "ribbon", "saturn", "lightning", "comet"] as const;
@@ -87,7 +91,7 @@ export const CLASSIC_LOOKS: StudioLooks = {
 const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: HelixLook[]; cuts: CutLook[]; camera: CameraLook[]; texture: TextureLook[]; fonts: FontLook[] }> = {
   story: {
     cards: ["clock"],
-    words: ["rise", "flap", "drop", "extrude"],
+    words: ["rise", "drop", "extrude", "stamp"],
     helix: ["comet", "ribbon", "dna", "saturn"],
     cuts: ["leak", "flash", "wipe", "ink", "whip"],
     camera: ["drift", "focus", "push"],
@@ -96,7 +100,7 @@ const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: H
   },
   tips: {
     cards: ["clock"],
-    words: ["drop", "rise", "flap", "extrude", "stamp"],
+    words: ["drop", "rise", "extrude", "stamp"],
     helix: ["dna", "saturn", "ribbon", "comet", "lightning"],
     cuts: ["whip", "wipe", "pixel", "flash", "ink", "tear"],
     camera: ["push", "zoomblur", "drift"],
@@ -105,7 +109,7 @@ const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: H
   },
   sales: {
     cards: ["clock"],
-    words: ["stamp", "extrude", "drop", "flap"],
+    words: ["stamp", "extrude", "drop", "rise"],
     helix: ["lightning", "dna", "saturn", "ribbon"],
     cuts: ["whip", "glitch", "pixel", "wipe", "tear"],
     camera: ["zoomblur", "push", "focus"],

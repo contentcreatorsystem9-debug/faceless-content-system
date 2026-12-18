@@ -385,4 +385,19 @@ describe("New B-roll (owner, 19 Dec 2026): Pick new B-roll on an upload, New pic
     expect(job.audioOnly).toBeUndefined();
     await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", broll: [{ part: 2, action: "none" }] }, { store: store(ctxWith(manifest)), start: vi.fn() })).rejects.toThrow(NEW_BROLL_TEMPLATE_ONLY);
   });
+
+  it("Cards on screen: one or two pictures can sit up high, left or right; the layout and the preview put them there", async () => {
+    const { placedSpots } = await import("@/lib/card-fix");
+    const { previewCards } = await import("@/lib/qa-preview");
+    const fix = { part: 2, show: "two" as const, hide: [], place: "left" as const };
+    expect(startFromForm(form({ card_change: "1", card_fixes: JSON.stringify([fix]) }))?.cards).toEqual([fix]);
+    expect(startFromForm(form({ card_change: "1", card_fixes: JSON.stringify([{ ...fix, place: "middle" }]) }))).toBeNull();
+    expect(placedSpots("auto", 2)).toBeNull();
+    expect(placedSpots("top", 2)!.map((p) => p.y)).toEqual([330, 330]);
+    expect(placedSpots("right", 1)).toEqual([{ x: 905, y: 900 }]);
+    const spot = (x: number, id: string) => ({ x, y: 1300, w: 280, h: 390, tilt: 0, id });
+    const cards = { auto: [spot(170, "a"), spot(905, "b")], two: [spot(170, "a"), spot(905, "b")] };
+    expect(previewCards(cards as never, "two", [], ["a", "b"], "left").map((s) => [s.x, s.y])).toEqual([[175, 720], [175, 1150]]);
+  });
 });
+

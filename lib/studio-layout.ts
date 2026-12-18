@@ -1,7 +1,7 @@
 import type { TimedWord } from "@/lib/broll";
 import { headInPart, maskCoverage, masksIn, type PersonMask } from "@/lib/person-mask";
 import { fixedWord, type PlacedWord, type WordFix, type WordSpot } from "@/lib/word-fix";
-import type { CardShow, PlacedCards } from "@/lib/card-fix";
+import { placedSpots, type CardPlace, type CardShow, type PlacedCards } from "@/lib/card-fix";
 export { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
 import { normalizeToken } from "@/lib/captions";
 import type { StudioChoice } from "@/lib/studio-director";
@@ -188,7 +188,7 @@ export function layoutStudio(input: {
   /** The team's own fixes from the QA box "Words on screen" (no AI): they win over the automatic place. */
   wordFixes?: WordFix[];
   /** QA box "Cards on screen": how the team wants a part's pictures shown (its hidden pictures are already left out of `media`). */
-  cardShows?: { part: number; show: CardShow }[];
+  cardShows?: { part: number; show: CardShow; place?: CardPlace }[];
 }): StudioLayout {
   const videoFace = input.face ?? FACE_REF;
   const looks = input.looks ?? CLASSIC_LOOKS;
@@ -253,6 +253,27 @@ export function layoutStudio(input: {
   let wallShown = false;
   let fewerTurn = 0;
 
+  // The 3D mouse that writes the big word letter by letter (the "kinetic" block) comes ONCE a video,
+  // always (owner, 19 Dec 2026: "mouse ke saath likhne wali animation kyun nahi aati"; before, it came
+  // only when the director happened to pick that block, and then every time it did). It takes the big
+  // word part with the most time before the word is said (the mouse needs about a second to fly in and
+  // write); the writing may run on a little after the word is said. A part the director already gave
+  // the mouse wins a tie.
+  const WRITE_PART_S = 1.8;
+  const writePart = (() => {
+    const fits = input.parts
+      .map((p, i) => {
+        const big = (p.choice.big ?? "").trim();
+        const said = saidAt(big, p.words, p.start_s + Math.min(0.6, (p.end_s - p.start_s) * 0.3));
+        const kind = wantedBlock(p);
+        return { i, lead: said - p.start_s, tail: p.end_s - said, mine: kind === "kinetic", ok: big.length >= 2 && speakerHere(p) && (kind === "big_word" || kind === "kinetic") && !input.cardShows?.some((f) => f.part === p.n && f.show !== "auto") };
+      })
+      .filter((c) => c.ok && c.lead + c.tail >= WRITE_PART_S && c.tail >= 0.5);
+    // A middle part first (the hook's word lands at once); the hook only when no other part fits.
+    const middle = fits.filter((c) => c.i > 0);
+    return (middle.length ? middle : fits).sort((a, b) => Math.min(b.lead, 2) - Math.min(a.lead, 2) || Number(b.mine) - Number(a.mine))[0]?.i ?? -1;
+  })();
+
   input.parts.forEach((part, index) => {
     const s = round(part.start_s);
     const e = round(Math.max(part.end_s, part.start_s + 0.4));
@@ -297,6 +318,9 @@ export function layoutStudio(input: {
         pics = part.media.slice(0, shown === "one" ? 1 : 2);
       } else if (shown === "none") block = c.big ? "big_word" : "kinetic";
     }
+    // The writing mouse only in its one part; another big word part lands as a big word.
+    if (index === writePart) block = "kinetic";
+    else if (block === "kinetic" && (c.big ?? "").trim()) block = "big_word";
     if (part.media.length > 0) {
       const how: PlacedCards["show"] =
         block === "reels" ? "circle" : block === "wall" ? "wall" : block === "phone" ? "phone" : block === "photos" ? (pics.length >= 2 ? "two" : "one") : "none";
@@ -379,8 +403,9 @@ export function layoutStudio(input: {
           // and runs along the big word's place; the word is written under it letter by letter
           // (Bungee is about 0.72 em a letter), finishing as the word is said.
           const half = Math.min(490, (big.length * size * 0.72) / 2);
-          const pressAt = round(Math.max(s + 0.35, Math.min(bigAt - 0.3, e - 0.9)));
-          const releaseAt = round(Math.max(pressAt + 0.35, Math.min(bigAt + 0.3, e - 0.4)));
+          // At least 0.7 s of writing (a word said early is finished a little after it is said).
+          const pressAt = round(Math.max(s + 0.35, Math.min(bigAt - 0.3, e - 1.2)));
+          const releaseAt = round(Math.min(e - 0.4, Math.max(pressAt + 0.7, bigAt + 0.3)));
           const flyFrom = round(Math.max(s, pressAt - 0.75));
           const under = round(wordY + size * 0.28);
           els.push({ kind: "drag", at: flyFrom, path: [[1120, H + 380], [X + 260, H + 60], [X - half - 80, under - 150], [X - 20 - half, under]], pressAt, releaseAt, x1: X - 20 + half });
@@ -537,6 +562,10 @@ export function layoutStudio(input: {
           { src: pics[0]!, x: 170, y: round(H + 402), w: 280, h: 390, tilt: -7, at: at(0.8), from: "left" },
         ];
         if (pics[1]) items.push({ src: pics[1], x: 905, y: round(H + 372), w: 290, h: 390, tilt: 7, at: at(Math.min(1.5, dur * 0.5)), from: "right" });
+        // The team's place for one or two pictures (QA box "Cards on screen").
+        const teamFix = input.cardShows?.find((f) => f.part === part.n);
+        const placed = teamFix && (teamFix.show === "two" || teamFix.show === "one") ? placedSpots(teamFix.place, items.length) : null;
+        if (placed) placed.forEach((spot, k) => Object.assign(items[k]!, spot, { from: spot.x < 540 ? "left" : "right" }));
         els.push({ kind: "photos", at: at(0.8), items });
         if (card) {
           els.push({ kind: "card", at: at(1.9), card, x: 900, y: round(Math.min(H + 742, 1450)), w: 170, tilt: 6, tick: at(2.6) });

@@ -21,7 +21,7 @@ export function previewWord(preview: SignedPreview, fix: WordFix | undefined): W
 /** The cards drawn with this fix, each with its picture's thumbnail. */
 export function previewCardList(preview: SignedPreview, fix: CardFix | undefined, pictures: PreviewPicture[]): { spot: CardSpot; thumb: string | null }[] {
   const ids = pictures.map((p) => p.id);
-  const spots = previewCards(preview.cards, fix?.show ?? "auto", fix?.hide ?? [], ids);
+  const spots = previewCards(preview.cards, fix?.show ?? "auto", fix?.hide ?? [], ids, fix?.place);
   return spots.map((spot) => ({ spot, thumb: pictures.find((p) => p.id === spot.id)?.thumb ?? null }));
 }
 

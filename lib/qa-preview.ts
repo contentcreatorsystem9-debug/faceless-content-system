@@ -9,7 +9,7 @@
 // word "behind the person" is hidden exactly as much as in the video. Small and pure (zod only), so
 // the admin page can use it.
 import { z } from "zod";
-import type { CardShow } from "@/lib/card-fix";
+import { placedSpots, type CardPlace, type CardShow } from "@/lib/card-fix";
 
 /** The preview pictures are this size of the 1080 x 1920 frame (432 x 768). */
 export const PREVIEW_SCALE = 0.4;
@@ -47,7 +47,13 @@ export type SignedPreview = PartPreview;
  * The cards to draw for a way of showing them, without the pictures the team left out. Round the
  * head and the wall need two pictures or more; with fewer, one picture beside the speaker (as the video).
  */
-export function previewCards(cards: PartPreview["cards"], show: CardShow, hidden: string[], pictureIds: string[]): CardSpot[] {
+export function previewCards(cards: PartPreview["cards"], show: CardShow, hidden: string[], pictureIds: string[], place?: CardPlace): CardSpot[] {
+  const spots = previewCardsAt(cards, show, hidden, pictureIds);
+  const placed = show === "two" || show === "one" ? placedSpots(place, spots.length) : null;
+  return placed ? spots.map((s, k) => ({ ...s, ...(placed[k] ?? {}) })) : spots;
+}
+
+function previewCardsAt(cards: PartPreview["cards"], show: CardShow, hidden: string[], pictureIds: string[]): CardSpot[] {
   if (!cards || show === "none") return [];
   const left = pictureIds.filter((id) => !hidden.includes(id));
   if (left.length === 0) return [];
