@@ -1524,6 +1524,9 @@ type Pose = { x: number; y: number; z: number; scale: number; rotY: number; rotZ
 type ReelItem = Extract<StudioEl, { kind: "reels" }>["items"][number];
 
 /** Where a reel card is `life` seconds after it starts, in this video's card look. z: 1 = at the camera, -1 = behind the head. */
+/** How far the clock circle's card middle keeps from the top and bottom of the frame (half a card + a margin). */
+const CLOCK_EDGE = 230;
+
 function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring: Ring | undefined): Pose {
   const side = it.x < 540 ? -1 : 1;
   if (motion === "clock" && ring) {
@@ -1538,9 +1541,13 @@ function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring:
     const end = Math.atan2(it.y - ring.cy, it.x - ring.cx);
     const th = end - (1 - k) * Math.PI * 2;
     const r = Math.max(ring.rx, ring.ry + 120);
+    // Up and down the circle stays inside the frame (a card never leaves it at the top or the bottom):
+    // a high head makes it an oval, still round the head.
+    const rUp = Math.min(r, ring.cy - CLOCK_EDGE);
+    const rDown = Math.min(r, 1920 - CLOCK_EDGE - ring.cy);
     const land = smooth((p - 0.75) / 0.25);
     const cx = ring.cx + r * Math.cos(th);
-    const cy = ring.cy + r * Math.sin(th);
+    const cy = ring.cy + (Math.sin(th) < 0 ? rUp : rDown) * Math.sin(th);
     return {
       x: cx + (it.x - cx) * land,
       y: cy + (it.y - cy) * land,

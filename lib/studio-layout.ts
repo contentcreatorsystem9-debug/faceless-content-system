@@ -383,9 +383,9 @@ export function layoutStudio(input: {
             tilt: slot.tilt,
             at: at(slot.off),
             dir: slot.dir,
-            // One slow round (owner: "normal", not fast): 2.4 s, less in a short part, so every card
-            // stops and floats for at least half a second before the part ends.
-            fly: round(clamp(e - at(slot.off) - 0.5, 1.2, CLOCK_ROUND_S)),
+            // One slow round (owner: "normal", not fast): 2.4 s, less in a short part (never under
+            // 1.6 s) so a card stops and floats before the part ends when there is time.
+            fly: round(clamp(e - at(slot.off) - 0.4, CLOCK_MIN_S, CLOCK_ROUND_S)),
             ...(captions[i] ? { caption: captions[i] } : {}),
           })),
         });
@@ -672,6 +672,8 @@ export const iconForWord = (word: string): WordIconName | undefined => {
 /** The tilted ring the reel cards fly round: centred on the head, its front arc below the chin. */
 /** Seconds of the clock circle's one round when the part has time (owner's C5, "normal" speed). */
 export const CLOCK_ROUND_S = 2.4;
+/** ...and never faster than this, even in a short part (owner: "jaldi na ghoomay"). */
+export const CLOCK_MIN_S = 1.6;
 
 export function headRing(face: FaceFit, scale: number): { cx: number; cy: number; rx: number; ry: number } {
   const head = headBox(face, scale);

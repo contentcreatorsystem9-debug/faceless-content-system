@@ -260,9 +260,9 @@ describe("3–4 cards always go round the head (owner's rule)", () => {
         const starts = r.items.map((it) => it.at);
         expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(0.3);
         expect(new Set(r.items.map((it) => it.dir))).toEqual(new Set([1]));
-        // Not fast: up to 2.4 s a round, never under 1.2 s.
+        // Not fast: up to 2.4 s a round, never under 1.6 s.
         for (const it of r.items) {
-          expect(it.fly).toBeGreaterThanOrEqual(1.2);
+          expect(it.fly).toBeGreaterThanOrEqual(1.6);
           expect(it.fly).toBeLessThanOrEqual(2.4);
         }
       }
