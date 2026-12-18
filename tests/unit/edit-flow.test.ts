@@ -373,8 +373,10 @@ describe("runEditJob", () => {
       const m = memory();
       if (rawBytes) m.stored.set(RAW, { bytes: rawBytes, type: "video/webm" });
       if (background?.photo) m.stored.set(background.photo.path, { bytes: background.photo.bytes, type: "image/jpeg" });
-      const studio = vi.fn(async (input: { outFile: string }) => {
+      const studio = vi.fn(async (input: { outFile: string; stills?: { out: string }[] }) => {
         await writeFile(input.outFile, Buffer.from("studio picture"));
+        // The QA preview pictures (lib/studio-preview.ts) are drawn after the video.
+        for (const still of input.stills ?? []) await writeFile(still.out, Buffer.from("preview picture"));
         return { render_s: 20, frames: 240 };
       });
       const cutout = vi.fn(async (_file: string, _d: number, workDir: string) => path.join(workDir, "modnet.webm"));
@@ -404,7 +406,7 @@ describe("runEditJob", () => {
       const input = studio.mock.calls[0]?.[0] as unknown as
         | { person: { file: string } | null; face: { file: string }; media: Record<string, { file: string; still?: boolean }>; props: { background?: { kind: string } } }
         | undefined;
-      return { outcome, transparentCalls, maskCalls, cutout, input, calls, row: m.row as Record<string, unknown> };
+      return { outcome, transparentCalls, maskCalls, cutout, input, calls, row: m.row as Record<string, unknown>, stored: m.stored };
     };
     const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
 
@@ -446,6 +448,26 @@ describe("runEditJob", () => {
       const { outcome, row } = await studioRun(WEBM, true, undefined, undefined, { smallFrames: async () => Array.from({ length: 12 }, (_, i) => busy(i)) });
       expect(outcome.status).toBe("edited");
       expect(editManifestSchema.parse(row.edit_manifest)).toMatchObject({ scenes_renderer: "remotion" });
+    });
+
+    it("Studio Pop saves the QA boxes' live preview (owner, 18 Dec 2026): per part the scene, the word and the speaker, from the system's own layout", async () => {
+      const { outcome, row, stored } = await studioRun(WEBM, true);
+      expect(outcome.status).toBe("edited");
+      const manifest = editManifestSchema.parse(row.edit_manifest);
+      const previews = manifest.template_plan?.previews ?? [];
+      expect(previews.length).toBeGreaterThan(0);
+      for (const p of previews) {
+        // Stored beside the video, never on the laptop's disk.
+        expect(p.plate).toMatch(new RegExp(`^final/[^/]+/[^/]+/previews/[^/]+-p${p.part}-plate\\.jpg$`));
+        expect(p.person).toMatch(/-person\.png$/);
+        expect(p.t).toBeGreaterThanOrEqual(0);
+      }
+      expect(previews.some((p) => p.word && p.word.src.endsWith("-word.png") && p.word.spot.size > 0)).toBe(true);
+      // The pictures are in the videos bucket, as pictures.
+      for (const p of previews) {
+        expect(stored.get(p.plate)?.type).toBe("image/jpeg");
+        expect(stored.get(p.person!)?.type).toBe("image/png");
+      }
     });
 
     it("Studio Pop: a transparent HeyGen render is flattened for the edit and the speaker comes from its alpha (no MODNet)", async () => {

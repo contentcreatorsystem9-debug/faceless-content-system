@@ -5,7 +5,9 @@ import type { Beat } from "@/lib/style-kits";
 import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
 import { studioDirectionSchema } from "@/lib/studio-director";
 import { studioBackgroundSchema } from "@/lib/studio-background";
-import { WORD_FIX_LIMITS, WORD_PLACES, type WordFix } from "@/lib/word-fix";
+import { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
+import { CARD_SHOWS, MAX_HIDDEN_CARDS, type CardFix, type PlacedShow } from "@/lib/card-fix";
+import { partPreviewSchema, signPreviews, type PartPreview } from "@/lib/qa-preview";
 import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
@@ -74,6 +76,13 @@ export const wordFixSchema = z.object({
   hide: z.boolean(),
 });
 
+/** One part's picture cards fixed by hand in the QA box "Cards on screen". */
+export const cardFixSchema = z.object({
+  part: z.number().int().min(1).max(40),
+  show: z.enum(CARD_SHOWS),
+  hide: z.array(z.string().min(1).max(200)).max(MAX_HIDDEN_CARDS),
+});
+
 export const templatePlanSchema = z.object({
   template: z.enum(TEMPLATE_IDS),
   parts: z
@@ -102,6 +111,20 @@ export const templatePlanSchema = z.object({
   background: studioBackgroundSchema.nullable().optional(),
   /** Studio Pop: the team's hand fixes of the big words (QA box "Words on screen"). Kept for re-edits. */
   word_fixes: z.array(wordFixSchema).max(40).optional(),
+  /** Studio Pop: where the system put each part's big word in the last edit (shown in the QA box). */
+  word_places: z
+    .array(z.object({ part: z.number().int().min(1).max(40), place: z.enum(["behind", "front", "above", "chest"]) }))
+    .max(40)
+    .optional(),
+  /** Studio Pop: the team's hand fixes of the picture cards (QA box "Cards on screen"). Kept for re-edits. */
+  card_fixes: z.array(cardFixSchema).max(40).optional(),
+  /** Studio Pop: how the system showed each part's pictures in the last edit (shown in the QA box). */
+  card_places: z
+    .array(z.object({ part: z.number().int().min(1).max(40), show: z.enum(["circle", "wall", "two", "one", "none", "phone"]) }))
+    .max(40)
+    .optional(),
+  /** Studio Pop: the QA boxes' live preview pictures of the last edit (lib/qa-preview.ts). */
+  previews: z.array(partPreviewSchema).max(40).optional(),
 });
 export type TemplatePlan = z.infer<typeof templatePlanSchema>;
 
@@ -114,7 +137,14 @@ export type FaceSettings = {
   adjust: FaceAdjust | null;
   noCircle: boolean;
   /** Studio Pop: each part's big word and its saved fix, for the "Words on screen" box. Null = not Studio Pop. */
-  words: { parts: { part: number; text: string }[]; fixes: WordFix[] } | null;
+  words: { parts: { part: number; text: string; placed?: Exclude<WordPlace, "auto"> }[]; fixes: WordFix[] } | null;
+  /** Studio Pop: each part's pictures and their saved fix, for the "Cards on screen" box. Null = not Studio Pop. */
+  cards: {
+    parts: { part: number; line: string; placed?: PlacedShow; pictures: { id: string; thumb: string; kind: "video" | "photo" }[] }[];
+    fixes: CardFix[];
+  } | null;
+  /** Studio Pop: the live preview pictures of the last edit per part (storage paths here; the page signs them). */
+  previews: PartPreview[];
 };
 
 /** The face settings saved in a template plan. Pure. */
@@ -128,10 +158,34 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
     words:
       plan.template === "studio_pop" && plan.studio
         ? {
-            parts: plan.studio.parts.filter((p) => (p.big ?? "").trim()).map((p) => ({ part: p.n, text: p.big!.trim().toUpperCase() })),
+            parts: plan.studio.parts
+              .filter((p) => (p.big ?? "").trim())
+              .map((p) => {
+                const placed = plan.word_places?.find((w) => w.part === p.n)?.place;
+                return { part: p.n, text: p.big!.trim().toUpperCase(), ...(placed ? { placed } : {}) };
+              }),
             fixes: plan.word_fixes ?? [],
           }
         : null,
+    cards:
+      plan.template === "studio_pop" && plan.studio
+        ? {
+            parts: plan.parts
+              .map((p) => {
+                const all = p.media ? [p.media, ...(p.more_media ?? [])] : [];
+                const placed = plan.card_places?.find((c) => c.part === p.n)?.show;
+                return {
+                  part: p.n,
+                  line: p.line.slice(0, 90),
+                  ...(placed ? { placed } : {}),
+                  pictures: all.map((m) => ({ id: m.id, thumb: m.thumb, kind: m.kind })),
+                };
+              })
+              .filter((p) => p.pictures.length > 0),
+            fixes: plan.card_fixes ?? [],
+          }
+        : null,
+    previews: plan.template === "studio_pop" ? (plan.previews ?? []) : [],
   };
 }
 
@@ -269,4 +323,9 @@ export function templatePartsFor(plan: TemplatePlan, labels: Record<number, stri
       ...(p.giant ? { giant: p.giant } : {}),
     };
   });
+}
+
+/** The face settings with the preview pictures' storage paths swapped for short signed links (for the page). */
+export async function withSignedPreviews(face: FaceSettings, sign: (path: string) => Promise<string | null>): Promise<FaceSettings> {
+  return face.previews.length ? { ...face, previews: await signPreviews(face.previews, sign) } : face;
 }

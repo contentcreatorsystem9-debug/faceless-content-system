@@ -5,7 +5,7 @@ import path from "node:path";
 import { readEnv } from "@/lib/config";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
-import type { StudioReelProps } from "@/remotion/studio/StudioReel";
+import type { StudioBeat, StudioReelProps } from "@/remotion/studio/StudioReel";
 import { bundleRemotion } from "@/lib/remotion-bundle";
 
 // Renders the whole PICTURE of a scenes video (remotion/StyleTemplate.tsx): the twin, b-roll,
@@ -142,6 +142,8 @@ export async function renderStudioVideo(input: {
   outFile: string;
   timeoutMs?: number;
   onProgress?: (fraction: number) => void;
+  /** QA preview pictures, drawn after the video from the same bundle (StudioReelProps.preview); a failure only leaves them out. */
+  stills?: StudioStill[];
 }): Promise<RenderScenesResult> {
   const started = Date.now();
   const publicDir = path.join(input.workDir, "studio-public");
@@ -166,10 +168,18 @@ export async function renderStudioVideo(input: {
     person: input.person ? { src: await publish(input.person.file, "person") } : null,
     media,
   };
-  return renderComposition({ id: STUDIO_COMPOSITION_ID, props, publicDir, input, started });
+  const stills = input.stills?.length
+    ? input.stills.map((st) => ({ t: st.t, out: st.out, format: st.layer === "plate" ? ("jpeg" as const) : ("png" as const), props: { ...props, ...(st.props ?? {}), beats: st.beats, preview: st.layer } }))
+    : undefined;
+  return renderComposition({ id: STUDIO_COMPOSITION_ID, props, publicDir, input, started, ...(stills ? { stills } : {}) });
 }
 
 export const STUDIO_COMPOSITION_ID = "StudioReel";
+
+/** One QA preview picture of a Studio Pop video (lib/studio-preview.ts). `props` overrides the video's (the system's own layout). */
+export type StudioStill = { t: number; layer: "plate" | "word" | "person"; beats: StudioBeat[]; out: string; props?: Partial<StudioReelProps> };
+/** The preview pictures' size next to the 1080 x 1920 video (lib/qa-preview.ts PREVIEW_SCALE). */
+const STILL_SCALE = 0.4;
 
 /** Bundles, renders `id` with `props` to input.outFile (silent H.264), and always removes the bundle. */
 async function renderComposition(args: {
@@ -178,6 +188,7 @@ async function renderComposition(args: {
   publicDir: string;
   started: number;
   input: { outFile: string; scale?: number; timeoutMs?: number; concurrency?: number | null; onProgress?: (fraction: number) => void };
+  stills?: { t: number; out: string; format: "jpeg" | "png"; props: StudioReelProps }[];
 }): Promise<RenderScenesResult> {
   const { input, props, publicDir, started } = args;
   const { renderMedia, selectComposition } = await import("@remotion/renderer");
@@ -218,6 +229,7 @@ async function renderComposition(args: {
       browserExecutable,
       licenseKey: readEnv("REMOTION_LICENSE_KEY") ?? null,
     });
+    if (args.stills?.length) await renderStills(serveUrl, args.id, composition, args.stills, browserExecutable);
   } finally {
     // Each bundle is a ~40 MB folder in the temp folder (it holds a copy of the media): never leave it.
     await rm(serveUrl, { recursive: true, force: true }).catch(() => undefined);
@@ -230,4 +242,55 @@ async function renderComposition(args: {
     bundle_s: s(bundled - started),
     render_s: s(Date.now() - bundled),
   };
+}
+
+/**
+ * The QA preview pictures (one browser for all of them). Never stops the edit: a picture that could
+ * not be drawn is simply missing and the QA box shows no preview for that part.
+ */
+async function renderStills(
+  serveUrl: string,
+  id: string,
+  composition: Awaited<ReturnType<typeof import("@remotion/renderer").selectComposition>>,
+  stills: { t: number; out: string; format: "jpeg" | "png"; props: StudioReelProps }[],
+  browserExecutable: string | null,
+): Promise<void> {
+  const started = Date.now();
+  const { openBrowser, renderStill } = await import("@remotion/renderer");
+  const chromiumOptions = process.platform === "win32" ? { gl: "angle" as const } : {};
+  let browser: Awaited<ReturnType<typeof openBrowser>> | null = null;
+  let made = 0;
+  try {
+    browser = await openBrowser("chrome", { browserExecutable, chromiumOptions });
+    for (const still of stills) {
+      try {
+        await renderStill({
+          serveUrl,
+          // Remotion draws `composition.props` (inputProps alone is not enough): each picture its own.
+          composition: { ...composition, id, props: still.props },
+          inputProps: still.props,
+          frame: Math.max(0, Math.min(composition.durationInFrames - 1, Math.round(still.t * composition.fps))),
+          output: still.out,
+          imageFormat: still.format,
+          // Remotion takes a quality only for JPEG (a PNG is refused with one).
+          ...(still.format === "jpeg" ? { jpegQuality: 80 } : {}),
+          scale: STILL_SCALE,
+          overwrite: true,
+          puppeteerInstance: browser,
+          browserExecutable,
+          chromiumOptions,
+          timeoutInMilliseconds: 60_000,
+          licenseKey: readEnv("REMOTION_LICENSE_KEY") ?? null,
+        });
+        made++;
+      } catch (error) {
+        console.warn(`[edit] a QA preview picture was not drawn (${path.basename(still.out)}): ${error instanceof Error ? error.message.slice(0, 200) : "unknown"}`);
+      }
+    }
+  } catch (error) {
+    console.warn(`[edit] QA preview pictures not drawn: ${error instanceof Error ? error.message.slice(0, 200) : "unknown"}`);
+  } finally {
+    await browser?.close({ silent: true }).catch(() => undefined);
+    console.info(`[edit] qa previews made=${made}/${stills.length} in ${Math.round((Date.now() - started) / 100) / 10}s`);
+  }
 }

@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus, RotateCcw } from "lucide-react";
 import { useActionState, useState } from "react";
 import { announce } from "@/components/progress/announcer";
+import { PreviewPair, previewCardList, previewWord } from "@/components/admin/scene-preview";
 import { Button } from "@/components/ui/button";
 import { IDLE_REVISION, type RevisionState } from "@/lib/qa/revision-form";
 import type { FaceSettings } from "@/lib/template-edit";
@@ -23,8 +24,12 @@ const blank = (part: number): WordFix => ({ part, place: "auto", size: 1, dx: 0,
 const isBlank = (f: WordFix) => !f.hide && f.place === "auto" && f.size === 1 && f.dx === 0 && f.dy === 0;
 const same = (a: WordFix, b: WordFix) => a.hide === b.hide && a.place === b.place && a.size === b.size && a.dx === b.dx && a.dy === b.dy;
 
-export function WordFixes({ videoId, words, start }: { videoId: string; words: Words; start: Action }) {
+export function WordFixes({ videoId, words, start, previews = [], cards = null }: { videoId: string; words: Words; start: Action; previews?: FaceSettings["previews"]; cards?: FaceSettings["cards"] }) {
   const saved = (part: number) => words.fixes.find((f) => f.part === part) ?? blank(part);
+  // The live preview: the scene of each part with its word where it would go (cards as they are now).
+  const sceneOf = (part: number) => previews.find((v) => v.part === part);
+  const picturesOf = (part: number) => cards?.parts.find((c) => c.part === part)?.pictures ?? [];
+  const cardFixOf = (part: number) => cards?.fixes.find((c) => c.part === part);
   const [fixes, setFixes] = useState<WordFix[]>(() => words.parts.map((p) => saved(p.part)));
   const changed = fixes.some((f) => !same(f, saved(f.part)));
   const [, action, applying] = useActionState(async (previous: RevisionState, formData: FormData) => {
@@ -49,7 +54,7 @@ export function WordFixes({ videoId, words, start }: { videoId: string; words: W
       <div>
         <h4 className="text-sm font-medium">Words on screen</h4>
         <p className="text-muted-foreground text-xs">
-          A big word is hidden behind the head, cut at the edge, or too small? Fix it here. The video is drawn again with the same clips and music. Free: no AI, no HeyGen.
+          A big word is hidden behind the head, cut at the edge, or too small? Fix it here and watch the picture beside it change. When it looks right, apply: the video is drawn again with the same clips and music. Free: no AI, no HeyGen.
         </p>
       </div>
       <input type="hidden" name="video_id" value={videoId} />
@@ -62,11 +67,24 @@ export function WordFixes({ videoId, words, start }: { videoId: string; words: W
       <ul className="space-y-2">
         {words.parts.map((p) => {
           const f = fixes.find((x) => x.part === p.part) ?? blank(p.part);
+          const scene = sceneOf(p.part);
+          const sceneCards = scene ? previewCardList(scene, cardFixOf(p.part), picturesOf(p.part)) : [];
           return (
-            <li key={p.part} className="rounded-md border p-2">
+            <li key={p.part} className="flex flex-col gap-3 rounded-md border p-2 sm:flex-row">
+              {scene ? (
+                <PreviewPair
+                  preview={scene}
+                  now={{ word: previewWord(scene, saved(p.part)), cards: sceneCards }}
+                  after={{ word: previewWord(scene, f), cards: sceneCards }}
+                  changed={!same(f, saved(p.part))}
+                />
+              ) : null}
+              <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground w-14 text-xs">Part {p.part}</span>
                 <span className={`font-semibold ${f.hide ? "text-muted-foreground line-through" : ""}`}>{p.text}</span>
+                {/* What the system chose by itself (owner, 18 Dec 2026: "hamein kya pata kaise place kiya"). */}
+                <span className="text-muted-foreground text-xs">System put it: {p.placed ? WORD_PLACE_LABELS[p.placed].toLowerCase() : "not known yet (shown after the next edit)"}</span>
                 <label className="ml-auto flex items-center gap-1 text-xs">
                   <input type="checkbox" checked={f.hide} onChange={(e) => edit(p.part, (x) => ({ ...x, hide: e.target.checked }))} />
                   Remove this word
@@ -77,7 +95,7 @@ export function WordFixes({ videoId, words, start }: { videoId: string; words: W
                   <select aria-label={`Where ${p.text} goes`} className={field} value={f.place} onChange={(e) => edit(p.part, (x) => ({ ...x, place: e.target.value as WordPlace }))}>
                     {WORD_PLACES.map((place) => (
                       <option key={place} value={place}>
-                        {WORD_PLACE_LABELS[place]}
+                        {place === "auto" ? (p.placed ? `Keep the system's choice (${WORD_PLACE_LABELS[p.placed].toLowerCase()})` : "Keep the system's choice") : WORD_PLACE_LABELS[place]}
                       </option>
                     ))}
                   </select>
@@ -100,6 +118,8 @@ export function WordFixes({ videoId, words, start }: { videoId: string; words: W
                   {f.dx !== 0 || f.dy !== 0 ? <span className="text-muted-foreground text-xs">moved {f.dx > 0 ? "right" : "left"} {Math.abs(f.dx)}, {f.dy > 0 ? "down" : "up"} {Math.abs(f.dy)}</span> : null}
                 </div>
               )}
+              {scene ? null : <p className="text-muted-foreground mt-2 text-xs">No preview yet: it comes with the next edit of this video.</p>}
+              </div>
             </li>
           );
         })}

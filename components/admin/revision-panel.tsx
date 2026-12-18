@@ -4,6 +4,7 @@ import { Check, Play } from "lucide-react";
 import { useActionState, useState } from "react";
 import { FacePosition } from "@/components/admin/face-position";
 import { WordFixes } from "@/components/admin/word-fixes";
+import { CardFixes } from "@/components/admin/card-fixes";
 import { MusicPicker, type Track } from "@/components/admin/music-picker";
 import { announce } from "@/components/progress/announcer";
 import { Button } from "@/components/ui/button";
@@ -91,7 +92,9 @@ export function RevisionPanel({
         <h3 className="text-sm font-medium">Change and re-edit</h3>
         <p className="text-muted-foreground text-xs">
           {musicOnly
-            ? "This video is on a template: change its clips with “Pick new B-roll” above. Here you can change the face position and the music. No HeyGen cost."
+            ? face?.template === "studio_pop"
+              ? "This video is on Studio Pop: change its clips with “Pick new B-roll” above. Here you can change the words, the cards and the music. No HeyGen cost."
+              : "This video is on a template: change its clips with “Pick new B-roll” above. Here you can change the face position and the music. No HeyGen cost."
             : uploaded
               ? "Only the scenes you name change."
               : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}
@@ -129,8 +132,10 @@ export function RevisionPanel({
           )}
         </form>
       ) : null}
-      {face ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
-      {face?.words ? <WordFixes videoId={videoId} words={face.words} start={start} /> : null}
+      {/* Studio Pop has no face circle or split shapes (owner, 18 Dec 2026: "is video mein circle wala edit kyun aata hai"): its speaker is placed by the measured face, and its words and cards have their own boxes. */}
+      {face && face.template !== "studio_pop" ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
+      {face?.words ? <WordFixes videoId={videoId} words={face.words} start={start} previews={face.previews} cards={face.cards} /> : null}
+      {face?.cards ? <CardFixes videoId={videoId} cards={face.cards} start={start} previews={face.previews} words={face.words} /> : null}
       {musicOnly ? null : (
       <form action={previewAction} className="space-y-3" aria-busy={reading}>
         <input type="hidden" name="video_id" value={videoId} />

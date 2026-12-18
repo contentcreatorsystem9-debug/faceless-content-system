@@ -134,6 +134,13 @@ export type StudioBeat = { start: number; end: number; els: StudioEl[] };
 
 export type StudioReelProps = {
   duration_s: number;
+  /**
+   * QA box live preview (owner, 18 Dec 2026): one still picture of a single layer. plate = the scene
+   * without its big word, picture cards and captions (the caller leaves those out of `beats`);
+   * word = only the words in `beats` on a see-through background; person = only the cut-out
+   * speaker on a see-through background. Absent = the whole video.
+   */
+  preview?: "plate" | "word" | "person";
   /** The speaker cut out (transparent video), or null: then `face` fills the frame. */
   person: { src: string } | null;
   /** The speaker's own video (the end card's still picture, and the picture when there is no cut-out). */
@@ -2506,47 +2513,56 @@ export function StudioReel(props: StudioReelProps) {
       .filter(Boolean)
       .join(" ") || undefined;
   const plainBackdrop = look.kind === "studio" || look.kind === "solid" || look.kind === "gradient" || look.kind === "moving";
+  // A preview layer draws only its own part (see StudioReelProps.preview).
+  const only = props.preview;
+  const room = !only || only === "plate";
+  const wordsOn = only !== "person";
+  const speakerOn = only !== "word";
 
   return (
-    <AbsoluteFill style={{ background: props.person ? look.base : "#e6e6ea", overflow: "hidden" }}>
+    <AbsoluteFill style={{ background: !room ? "transparent" : props.person ? look.base : "#e6e6ea", overflow: "hidden" }}>
       <MotionBlurDefs />
       <AbsoluteFill style={{ transform: `translate(${cutX}px, ${cutY}px) scale(${cutScale})`, transformOrigin: "50% 40%", filter: cutFilter }}>
         <AbsoluteFill style={{ transform: `translate(${floatX}px, ${floatY}px) scale(${zoom})`, transformOrigin: "50% 40%" }}>
           {props.person ? (
             <>
-              <AbsoluteFill style={{ transform: `translate(${drift.x}px, ${drift.y}px) scale(${drift.s})`, filter: roomBlur > 0.4 ? `blur(${roomBlur.toFixed(1)}px)` : undefined }}>
-                <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
-                {plainBackdrop && props.texture && props.texture !== "clean" ? <Texture kind={props.texture} t={t} light={look.lightText} /> : null}
-              </AbsoluteFill>
-              <Layer beats={props.beats} behind />
-              <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
-                <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
-              </AbsoluteFill>
+              {room ? (
+                <AbsoluteFill style={{ transform: `translate(${drift.x}px, ${drift.y}px) scale(${drift.s})`, filter: roomBlur > 0.4 ? `blur(${roomBlur.toFixed(1)}px)` : undefined }}>
+                  <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
+                  {plainBackdrop && props.texture && props.texture !== "clean" ? <Texture kind={props.texture} t={t} light={look.lightText} /> : null}
+                </AbsoluteFill>
+              ) : null}
+              {wordsOn ? <Layer beats={props.beats} behind /> : null}
+              {speakerOn ? (
+                <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
+                  <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
+                </AbsoluteFill>
+              ) : null}
               {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). */}
-              {look.floor ? <AbsoluteFill style={{ background: `linear-gradient(180deg, ${look.floor}00 88%, ${look.floor} 97%)` }} /> : null}
+              {look.floor && room ? <AbsoluteFill style={{ background: `linear-gradient(180deg, ${look.floor}00 88%, ${look.floor} 97%)` }} /> : null}
             </>
-          ) : props.face ? (
+          ) : props.face && room ? (
             // No cut-out: the speaker's own video fills the frame (never made smaller: the edges would show).
             <AbsoluteFill style={{ transform: `scale(${Math.max(1, shot.scale)})`, transformOrigin: "50% 40%" }}>
               <OffthreadVideo src={staticFile(props.face.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             </AbsoluteFill>
           ) : null}
-          {props.person ? null : <Layer beats={props.beats} behind />}
+          {props.person || !wordsOn ? null : <Layer beats={props.beats} behind />}
         </AbsoluteFill>
-        {props.face && asIs ? (
+        {props.face && asIs && room ? (
           // No speaker here: the upload as it is (a touch larger, so a whip never shows an edge).
           <AbsoluteFill style={{ transform: "scale(1.02)" }}>
             <OffthreadVideo src={staticFile(props.face.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           </AbsoluteFill>
         ) : null}
         <AbsoluteFill style={{ transform: `translate(${floatX * 0.4}px, ${floatY * 0.4}px) scale(${frontZoom})`, transformOrigin: "50% 40%" }}>
-          <Layer beats={props.beats} behind={false} />
+          {wordsOn ? <Layer beats={props.beats} behind={false} /> : null}
         </AbsoluteFill>
-        <Captions words={props.words} quiet={props.quiet} until={cardAt} />
+        {only ? null : <Captions words={props.words} quiet={props.quiet} until={cardAt} />}
       </AbsoluteFill>
-      {wash > 0 ? <AbsoluteFill style={{ background: "#f7f7f9", opacity: wash * 0.75 }} /> : null}
-      {props.cuts && props.cuts.length > 0 && t < cardAt ? <CutFx cuts={props.cuts} /> : null}
-      {props.end_card ? (
+      {wash > 0 && !only ? <AbsoluteFill style={{ background: "#f7f7f9", opacity: wash * 0.75 }} /> : null}
+      {props.cuts && props.cuts.length > 0 && t < cardAt && !only ? <CutFx cuts={props.cuts} /> : null}
+      {props.end_card && !only ? (
         <Sequence from={Math.round(props.end_card.start_s * fps)}>
           <StudioEndCard
             face={props.face}

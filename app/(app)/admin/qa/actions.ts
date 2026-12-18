@@ -83,7 +83,9 @@ export async function startRevisionAction(_prev: RevisionState, formData: FormDa
     const applied = [input.music ? trackLabel(input.music) : "", input.volume ? `volume ${input.volume}%` : ""].filter(Boolean).join(", ");
     return {
       status: "ok",
-      message: input.words
+      message: input.cards
+        ? "Cards on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen."
+        : input.words
         ? "Words on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen."
         : input.face
         ? "Face position applied. The video is being drawn again (a few minutes), with the same clips and music."

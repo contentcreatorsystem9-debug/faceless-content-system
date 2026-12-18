@@ -1,5 +1,5 @@
 import "server-only";
-import { faceSettingsOf, type FaceSettings } from "@/lib/template-edit";
+import { faceSettingsOf, withSignedPreviews, type FaceSettings } from "@/lib/template-edit";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { HumanReviewRow, HumanReviewStore, ReviewOutcome } from "@/lib/qa/human-review";
@@ -164,7 +164,7 @@ export async function listQueue(): Promise<QueueItem[]> {
         playsRaw: !video.final_path && Boolean(video.raw_path),
         scenes: plan ? sceneRows(plan) : null,
         template: manifest.success && manifest.data.template_plan ? true : false,
-        face: manifest.success && manifest.data.template_plan ? faceSettingsOf(manifest.data.template_plan) : null,
+        face: manifest.success && manifest.data.template_plan ? await withSignedPreviews(faceSettingsOf(manifest.data.template_plan), (p) => files.signedUrl(p, QUEUE_PLAYBACK_SECONDS).catch(() => null)) : null,
         music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,
       };
     }),

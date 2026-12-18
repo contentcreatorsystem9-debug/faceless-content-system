@@ -28,7 +28,7 @@ import { studioEndPictures } from "@/lib/studio-blocks";
 import { ctaButtons } from "@/lib/cta-buttons";
 import { SCENES_RENDER_END, SCENES_SEARCH_END, STAGE_START } from "@/lib/edit-progress";
 import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
-import type { ScenesMedia } from "@/lib/scenes-render";
+import type { ScenesMedia, StudioStill } from "@/lib/scenes-render";
 import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat, type SceneType } from "@/lib/style-kits";
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { StudioReelProps } from "@/remotion/studio/StudioReel";
@@ -38,6 +38,7 @@ import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } fro
 import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
+import { previewPathFor, savePreviews, studioPreviewPlan } from "@/lib/studio-preview";
 import { personMaskArgs, readMasks, type PersonMask } from "@/lib/person-mask";
 import { paceOf, pickLooks, readLooks } from "@/lib/studio-looks";
 import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
@@ -269,6 +270,8 @@ export type EditDeps = {
     workDir: string;
     outFile: string;
     onProgress?: (fraction: number) => void;
+    /** QA preview pictures (lib/studio-preview.ts), drawn after the video; may be left out. */
+    stills?: StudioStill[];
   }) => Promise<{ render_s: number; frames: number }>;
   /** True when a WebM carries an alpha channel. Default: lib/transparent-video.ts probeAlpha (ffprobe). */
   probeAlpha?: (file: string) => Promise<boolean>;
@@ -837,6 +840,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         // Studio Pop (owner, 16 Dec 2026): the other fitting pictures of each part are downloaded too
         // (reel cards, wall cards, the phone feed); a failed one is left out.
         const partMedia: Record<number, string[]> = {};
+        // Every picture of the part, also the ones the team left out (the QA preview shows the system's choice).
+        const allPartMedia: Record<number, string[]> = {};
         for (const part of plan.parts) {
           const list = labels[part.n] ? [labels[part.n]!] : [];
           for (const [k, card] of (part.media ? (part.more_media ?? []) : []).entries()) {
@@ -853,7 +858,10 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
               logAdminError("[edit] an extra Studio Pop picture could not be downloaded; left out", { videoId: video.id, clip: card.id }, error);
             }
           }
-          partMedia[part.n] = list;
+          // The team left these pictures out (QA box "Cards on screen"): never shown in this part.
+          const hidden = new Set(plan.card_fixes?.find((f) => f.part === part.n)?.hide ?? []);
+          allPartMedia[part.n] = list;
+          partMedia[part.n] = list.filter((label) => !hidden.has(idOf[label] ?? ""));
         }
         // The saved blocks, checked again against the pictures that really arrived (a block that lost its clips changes).
         const counts = Object.fromEntries(plan.parts.map((p) => [p.n, partMedia[p.n]?.length ?? 0]));
@@ -916,7 +924,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             cutout: personFile !== null,
           });
         plan.studio.looks = looks;
-        const layout = layoutStudio({
+        const layoutInput = (pictures: Record<number, string[]>): Parameters<typeof layoutStudio>[0] => ({
           parts: plan.parts.map((p, i) => ({
             n: p.n,
             role: p.role,
@@ -924,7 +932,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             end_s: p.end_s,
             words: wordsIn(words, p.start_s, p.end_s),
             choice: direction.parts[i]!,
-            media: partMedia[p.n] ?? [],
+            media: pictures[p.n] ?? [],
             ...(speakers ? { speaker: speakers[i]! } : {}),
           })),
           face: plan.face_fit ?? null,
@@ -934,9 +942,19 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           seed: video.id,
           looks,
           ...(masks?.length ? { masks } : {}),
-          ...(plan.word_fixes?.length ? { wordFixes: plan.word_fixes } : {}),
         });
-        const { busy, ...drawnLayout } = layout;
+        const layout = layoutStudio({
+          ...layoutInput(partMedia),
+          ...(plan.word_fixes?.length ? { wordFixes: plan.word_fixes } : {}),
+          ...(plan.card_fixes?.length ? { cardShows: plan.card_fixes.map((f) => ({ part: f.part, show: f.show })) } : {}),
+        });
+        // The system's own choice, without the team's hand fixes: what the QA boxes show as "the system's".
+        const handFixed = Boolean(plan.word_fixes?.length || plan.card_fixes?.length);
+        const system = handFixed ? layoutStudio(layoutInput(allPartMedia)) : layout;
+        const { busy, word_places: _wordPlaces, card_places: _cardPlaces, word_spots: _wordSpots, ...drawnLayout } = layout;
+        // Where the system put each big word and how it showed the pictures, for the QA boxes.
+        plan.word_places = system.word_places;
+        plan.card_places = system.card_places;
         console.info(
           `[edit] studio looks video=${video.id} mood=${looks.mood} pace=${looks.pace} cards=${looks.cards} words=${looks.words.join("+")} helix=${looks.helix} cuts=${looks.cuts.join("+")} camera=${looks.camera} texture=${looks.texture} fonts=${looks.fonts} longest_quiet=${busy.longest_gap_s}s new_per_10s=${busy.per_10s} filled=${busy.filled} self_check_parts=${busy.parts_measured} words_moved=${busy.words_moved}`,
         );
@@ -969,6 +987,18 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           ...(plan.face_fit || plan.face_adjust ? { face_place: { fit: plan.face_fit ?? null, adjust: plan.face_adjust ?? null } } : {}),
         };
         const studioFile = path.join(workDir, "studio.mp4");
+        // The QA boxes' live preview (owner, 18 Dec 2026): per part with a big word or pictures, one
+        // moment drawn as separate pictures (lib/studio-preview.ts), from the system's own layout.
+        const preview = studioPreviewPlan({
+          system,
+          cutout: personFile !== null,
+          parts: plan.parts.map((p) => ({ n: p.n, pictures: allPartMedia[p.n] ?? [] })),
+          idOf,
+          workDir,
+          options: (n, show) => layoutStudio({ ...layoutInput(allPartMedia), cardShows: [{ part: n, show }] }),
+        });
+        const { word_places: _sp, card_places: _sc, word_spots: _sw, busy: _sb, ...systemDrawn } = system;
+        const stills = preview.stills.map((st) => ({ ...st, props: systemDrawn }));
         const drawStudio = deps.studio ?? (async (input: Parameters<NonNullable<EditDeps["studio"]>>[0]) => (await import("@/lib/scenes-render")).renderStudioVideo(input));
         deps.progress?.(SCENES_SEARCH_END, "drawing");
         const drawn = await withTimeout(
@@ -981,10 +1011,16 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
             workDir,
             outFile: studioFile,
             onProgress: (fraction: number) => deps.progress?.(SCENES_SEARCH_END + fraction * (SCENES_RENDER_END - SCENES_SEARCH_END), "drawing"),
+            ...(stills.length ? { stills } : {}),
           }),
           Math.max(SCENES.render_timeout_s, durationS * SCENES.render_timeout_per_video_s) * 1000,
           "studio video",
         );
+        // The preview pictures that were drawn go next to the video; the last edit's are removed.
+        const oldPreviews = (plan.previews ?? []).flatMap((p) => [p.plate, p.person, p.word?.src]).filter((x): x is string => Boolean(x));
+        plan.previews = await savePreviews(preview.previews, deps.files, (name) => previewPathFor(video.brand_id, video.id, run, name));
+        const keep = new Set(plan.previews.flatMap((p) => [p.plate, p.person, p.word?.src]));
+        for (const old of oldPreviews) if (!keep.has(old)) await deps.files.remove(old).catch(() => undefined);
         if ((await stat(studioFile)).size === 0) throw new Error("the Studio Pop video file is empty");
         // The safety net for videos nobody thought of: where the drawn picture is empty while the
         // upload at that moment is not, the drawing went wrong; the plain edit is made instead.

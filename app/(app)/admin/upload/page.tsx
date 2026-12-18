@@ -1,5 +1,5 @@
 import { AdminPage } from "@/components/admin/admin-page";
-import { faceSettingsOf } from "@/lib/template-edit";
+import { faceSettingsOf, withSignedPreviews } from "@/lib/template-edit";
 import { UploadCard, type UploadCardData } from "@/components/admin/upload-card";
 import { UploadForm } from "@/components/admin/upload-form";
 import { BeingMadeBar } from "@/components/progress/being-made-bar";
@@ -77,7 +77,7 @@ async function cardOf(meta: UploadMeta, progress: Progress): Promise<UploadCardD
     scenes: plan ? sceneRows(plan) : null,
     // A template video: only its music can be changed here; its look through "Change the look".
     onTemplate: Boolean(manifest.success && manifest.data.template_plan),
-    face: manifest.success && manifest.data.template_plan ? faceSettingsOf(manifest.data.template_plan) : null,
+    face: manifest.success && manifest.data.template_plan ? await withSignedPreviews(faceSettingsOf(manifest.data.template_plan), (p) => videoLink(p)) : null,
     look: { template: meta.template, personName: meta.person_name ?? "", personRole: meta.person_role ?? "", colour: meta.colour, background: meta.background },
     music: bed ? { name: bed.bed_id.startsWith("storage:") ? bed.bed_id.slice("storage:".length) : null, percent: percentForGain(bed.gain_db) } : null,
   };

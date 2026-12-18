@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { studioDirectorInput, studioDirectorOutput } from "@/lib/ai-schemas";
 import { mockStudioDirector } from "@/lib/claude-mocks";
 import { applyStudioRules, directStudio, numberIn, saidIn, studioDirectorInputFor, type StudioPartInput } from "@/lib/studio-director";
-import { cardBoxes, fit, headBox, layoutStudio, SHOT, textBox, touches, wideWordEm, type StudioLayoutPart } from "@/lib/studio-layout";
+import { applyWordFix, cardBoxes, fit, headBox, layoutStudio, SHOT, textBox, touches, wideWordEm, type StudioLayoutPart } from "@/lib/studio-layout";
+import { cardSpotsOf, plateBeat, previewMoment, studioPreviewPlan, wordBeat } from "@/lib/studio-preview";
+import { previewCards, signPreviews } from "@/lib/qa-preview";
+import { fixedWord, type WordFix } from "@/lib/word-fix";
 import { studioSfxCues } from "@/lib/studio-sounds";
 import { FACE_REF } from "@/lib/templates";
 
@@ -337,7 +340,9 @@ describe("studio layout", () => {
     }
     expect(out.shots.every((s) => s.scale === 1)).toBe(true);
     expect(out.beats[2]!.els.some((e) => e.kind === "collage")).toBe(false);
-    expect(out.beats[2]!.els.some((e) => e.kind === "reels")).toBe(true);
+    // The phone becomes side pictures: the turning cards come once a video (part 2 has them).
+    expect(out.beats[2]!.els.some((e) => e.kind === "photos")).toBe(true);
+    expect(out.beats.filter((b) => b.els.some((e) => e.kind === "reels"))).toHaveLength(1);
   });
 
   it("shows only the part's own clips and script words on its cards", () => {
@@ -454,5 +459,164 @@ describe("studio layout", () => {
     // Without the cut-out the speaker fills the frame: no helix.
     const flat = layoutStudio({ parts: layoutIn, face: null, cutout: false, followText: "follow", seed: "v1" });
     expect(flat.beats.flatMap((b) => b.els).some((e) => e.kind === "helix")).toBe(false);
+  });
+});
+
+describe("cards once a video (owner, 18 Dec 2026)", () => {
+  // Five picture parts that each have four pictures and ask for the turning cards; one is short.
+  const many = (): StudioLayoutPart[] => {
+    const lines = ["Ye kahani hai Airbnb ki", "Do doston ke paas rent nahi tha", "Unhon ne apna flat diya", "Pehle mehman aa gaye", "Phir shehar shehar log aaye", "Business bada ho gaya", "Follow kar lo"];
+    const lengths = [2, 4, 2, 4.5, 3.5, 4, 2];
+    let t = 0;
+    return lines.map((line, i) => {
+      const n = i + 1;
+      const role = i === 0 ? ("hook" as const) : i === lines.length - 1 ? ("cta" as const) : ("point" as const);
+      const block = i === 0 ? ("big_word" as const) : i === lines.length - 1 ? ("follow" as const) : ("reels" as const);
+      const part: StudioLayoutPart = {
+        n,
+        role,
+        start_s: t,
+        end_s: t + lengths[i]!,
+        words: words(line, t, lengths[i]! / (line.split(" ").length + 1)),
+        choice: { n, block, big: line.split(" ").sort((a, b) => b.length - a.length)[0]!, card: "none" },
+        media: block === "reels" ? [`part-${n}-0`, `part-${n}-1`, `part-${n}-2`, `part-${n}-3`] : [],
+      };
+      t = part.end_s;
+      return part;
+    });
+  };
+  const kinds = (out: ReturnType<typeof layoutStudio>) => out.beats.map((b) => (b.els.find((e) => e.kind === "reels" || e.kind === "photos" || e.kind === "wall")?.kind ?? "-"));
+
+  for (const cutout of [true, false]) {
+    it(`the turning cards come once, in the part with the most time; the others show one or two pictures (cutout ${cutout})`, () => {
+      const out = layoutStudio({ parts: many(), face: FACE_REF, cutout, followText: "follow", seed: "v1" });
+      const k = kinds(out);
+      expect(k.filter((x) => x === "reels")).toHaveLength(1);
+      // The longest of the reels parts (4.5 s, part 4) takes it; the 2 s part never does.
+      expect(k[3]).toBe("reels");
+      expect(k[2]).not.toBe("reels");
+      // The others take turns: two pictures, then one, then two...
+      const photos = out.beats.flatMap((b) => b.els.filter((e) => e.kind === "photos")).map((e) => (e as { items: unknown[] }).items.length);
+      expect(photos.length).toBeGreaterThanOrEqual(3);
+      expect(photos.every((n) => n === 1 || n === 2)).toBe(true);
+      expect(new Set(photos).size).toBe(2);
+      // The QA boxes learn what the system chose.
+      expect(out.card_places.find((c) => c.part === 4)?.show).toBe("circle");
+      expect(out.card_places.every((c) => ["circle", "two", "one", "wall", "phone", "none"].includes(c.show))).toBe(true);
+      expect(out.word_places.length).toBeGreaterThan(0);
+      // The cards stop and stay at least a second before the part ends.
+      const reels = out.beats[3]!.els.find((e) => e.kind === "reels") as { items: { at: number; fly?: number }[] };
+      for (const it of reels.items) expect(it.at + (it.fly ?? 0)).toBeLessThanOrEqual(out.beats[3]!.end - 0.99);
+    });
+  }
+
+  it("the team's choice in Cards on screen wins: a circle where they ask, no pictures where they say none", () => {
+    const out = layoutStudio({
+      parts: many(),
+      face: FACE_REF,
+      cutout: true,
+      followText: "follow",
+      seed: "v1",
+      cardShows: [
+        { part: 2, show: "circle" },
+        { part: 4, show: "none" },
+        { part: 5, show: "one" },
+      ],
+    });
+    const k = kinds(out);
+    expect(k[1]).toBe("reels");
+    expect(k[3]).toBe("-");
+    expect((out.beats[4]!.els.find((e) => e.kind === "photos") as { items: unknown[] }).items).toHaveLength(1);
+    expect(out.card_places.find((c) => c.part === 4)?.show).toBe("none");
+  });
+});
+
+describe("QA boxes' live preview (owner, 18 Dec 2026)", () => {
+  it("the preview moves a word exactly as the video does (one shared rule)", () => {
+    const head = { x0: 380, x1: 700, y0: 520, y1: 900 };
+    const fixes: WordFix[] = [
+      { part: 1, place: "auto", size: 1.3, dx: 40, dy: -80, hide: false },
+      { part: 1, place: "above", size: 0.8, dx: 0, dy: 0, hide: false },
+      { part: 1, place: "chest", size: 1, dx: -120, dy: 40, hide: false },
+      { part: 1, place: "behind", size: 1, dx: 0, dy: 0, hide: false },
+      { part: 1, place: "front", size: 1.8, dx: 900, dy: 900, hide: false },
+    ];
+    for (const fix of fixes) {
+      const el = { kind: "big" as const, text: "PANI", x: 540, y: 700, size: 200, tone: "gloss" as const, at: 1, behind: fix.place === "front" };
+      const [video] = applyWordFix([{ ...el }], fix, head) as (typeof el)[];
+      const preview = fixedWord({ kind: "big", x: 540, y: 700, size: 200, behind: el.behind }, fix, head);
+      expect({ x: video!.x, y: video!.y, size: video!.size, behind: video!.behind === true }).toEqual({ x: preview.x, y: preview.y, size: preview.size, behind: preview.behind });
+    }
+  });
+
+  it("the scene picture leaves out the word and the picture cards; the word picture has only the word", () => {
+    const beat = {
+      start: 2,
+      end: 6,
+      els: [
+        { kind: "big" as const, text: "MEHMAN", y: 300, size: 180, tone: "gloss" as const, at: 2.2 },
+        { kind: "loop" as const, x: 540, y: 310, w: 400, h: 120, at: 2.4 },
+        { kind: "reels" as const, w: 260, h: 460, at: 2.5, items: [{ src: "part-2-0", x: 300, y: 600, tilt: -6, at: 2.5 }, { src: "part-2-1", x: 780, y: 600, tilt: 6, at: 2.6 }], orbit: { cx: 540, cy: 700, rx: 300, ry: 260 } },
+        { kind: "icon" as const, icon: "home" as never, x: 900, y: 1100, until: 6, at: 3 },
+      ],
+    };
+    expect(plateBeat(beat).els.map((e) => e.kind)).toEqual(["icon"]);
+    expect(wordBeat(beat)!.els.map((e) => e.kind)).toEqual(["big", "loop"]);
+    expect(previewMoment(beat)).toBeCloseTo(5.55, 2);
+    // A word said near the part's end: the moment waits for it to land, but stays inside the part.
+    expect(previewMoment({ ...beat, els: [{ ...beat.els[0]!, at: 5.5 }] })).toBeCloseTo(5.78, 2);
+    expect(previewMoment({ start: 0, end: 2.88, els: [{ ...beat.els[0]!, at: 2.16 }] })).toBeCloseTo(2.66, 2);
+    const spots = cardSpotsOf(beat, { "part-2-0": "pexels:1", "part-2-1": "pexels:2" });
+    expect(spots.map((s) => s.id)).toEqual(["pexels:1", "pexels:2"]);
+    expect(spots[0]!.w).toBeLessThan(260);
+  });
+
+  it("cards: a left-out picture is not drawn; round the head with one picture left shows one beside the speaker; none shows nothing", () => {
+    const cards = {
+      auto: [{ x: 300, y: 600, w: 200, h: 360, tilt: -6, id: "a" }, { x: 780, y: 600, w: 200, h: 360, tilt: 6, id: "b" }],
+      one: [{ x: 820, y: 900, w: 300, h: 420, tilt: 4, id: "a" }],
+      two: [{ x: 250, y: 900, w: 300, h: 420, tilt: -4, id: "a" }, { x: 830, y: 900, w: 300, h: 420, tilt: 4, id: "b" }],
+    };
+    expect(previewCards(cards, "auto", ["a"], ["a", "b"]).map((s) => s.id)).toEqual(["b"]);
+    expect(previewCards(cards, "circle", ["a"], ["a", "b"])).toEqual([{ ...cards.one[0], id: "b" }]);
+    expect(previewCards(cards, "two", [], ["a", "b"])).toHaveLength(2);
+    expect(previewCards(cards, "none", [], ["a", "b"])).toEqual([]);
+    expect(previewCards(cards, "one", ["a", "b"], ["a", "b"])).toEqual([]);
+  });
+
+  it("plans a preview for every part with a word or pictures, with the cards of each way of showing them", () => {
+    const parts = layoutParts();
+    const system = layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1" });
+    const idOf = Object.fromEntries(parts.flatMap((p) => p.media.map((m) => [m, `id-${m}`])));
+    const plan = studioPreviewPlan({
+      system,
+      cutout: true,
+      parts: parts.map((p) => ({ n: p.n, pictures: p.media })),
+      idOf,
+      workDir: "/tmp/w",
+      options: (n, show) => layoutStudio({ parts, face: FACE_REF, cutout: true, followText: "follow", seed: "v1", cardShows: [{ part: n, show }] }),
+    });
+    expect(plan.previews.length).toBeGreaterThan(0);
+    for (const p of plan.previews) {
+      expect(plan.stills.filter((s) => s.out.includes(`-p${p.part}-`)).map((s) => s.layer)).toEqual(expect.arrayContaining(["plate", "person"]));
+      const beat = system.beats[parts.findIndex((x) => x.n === p.part)]!;
+      expect(p.t).toBeGreaterThanOrEqual(beat.start);
+      expect(p.t).toBeLessThan(beat.end);
+    }
+    // Part 2 has three pictures: every way of showing them is previewed.
+    const two = plan.previews.find((p) => p.part === 2)!;
+    expect(Object.keys(two.cards ?? {}).sort()).toEqual(["auto", "circle", "one", "two", "wall"]);
+    expect(two.cards!.two!.length).toBe(2);
+    expect(two.cards!.one!.length).toBe(1);
+  });
+
+  it("signs the pictures for the page; a part whose scene cannot be signed is left out", async () => {
+    const previews = [
+      { part: 1, t: 1, plate: "final/b/v/previews/r-p1-plate.jpg", person: "final/b/v/previews/r-p1-person.png", word: { src: "final/b/v/previews/r-p1-word.png", spot: { kind: "big" as const, x: 540, y: 300, size: 200, behind: false }, head: { x0: 0, x1: 1, y0: 0, y1: 1 } } },
+      { part: 2, t: 3, plate: "missing" },
+    ];
+    const signed = await signPreviews(previews, async (p) => (p === "missing" ? null : `https://signed/${p}`));
+    expect(signed).toHaveLength(1);
+    expect(signed[0]).toMatchObject({ plate: "https://signed/final/b/v/previews/r-p1-plate.jpg", person: "https://signed/final/b/v/previews/r-p1-person.png", word: { src: "https://signed/final/b/v/previews/r-p1-word.png" } });
   });
 });

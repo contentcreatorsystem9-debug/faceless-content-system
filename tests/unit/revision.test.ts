@@ -1,6 +1,6 @@
 // QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
 import { describe, expect, it, vi } from "vitest";
-import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY, WORDS_STUDIO_ONLY } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY, WORDS_STUDIO_ONLY, CARDS_STUDIO_ONLY } from "@/lib/qa/revision";
 import { faceSettingsOf, templatePlanSchema } from "@/lib/template-edit";
 import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
 import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
@@ -297,5 +297,28 @@ describe("Words on screen (owner, 18 Dec 2026): the team fixes a big word by han
       return ctx;
     };
     await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", words: [fix] }, { store: store(other()), start: vi.fn() })).rejects.toThrow(WORDS_STUDIO_ONLY);
+  });
+
+  it("Cards on screen (owner, 18 Dec 2026): a left-out picture or a new way to show them is saved in the plan; only Studio Pop", async () => {
+    const card = { part: 2, show: "two" as const, hide: ["pexels-123"] };
+    const form = (fields: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ video_id: videoId, changes: "[]", ...fields })) f.set(k, v);
+      return f;
+    };
+    // The box sends every part; a part left as the system made it is not saved.
+    expect(startFromForm(form({ card_change: "1", card_fixes: JSON.stringify([{ part: 1, show: "auto", hide: [] }, card]) }))?.cards).toEqual([card]);
+    expect(startFromForm(form({ card_change: "1", card_fixes: JSON.stringify([{ ...card, show: "huge" }]) }))).toBeNull();
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "Cards on screen", admin: "a@b.c", cards: [card] }, { store: store(studio()), start });
+    const job = (start.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(job).toMatchObject({ templatePlan: { template: "studio_pop", card_fixes: [card] } });
+    expect(job.audioOnly).toBeUndefined();
+    const other = () => {
+      const ctx = context("team_review", { ...studioManifest, template_plan: { ...studioManifest.template_plan, template: "clean_minimal" } });
+      Object.assign(ctx.video, { final_path: "final/b/v/runs/run_1.mp4" });
+      return ctx;
+    };
+    await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", cards: [card] }, { store: store(other()), start: vi.fn() })).rejects.toThrow(CARDS_STUDIO_ONLY);
   });
 });

@@ -83,10 +83,14 @@ export async function removeUpload(id: string): Promise<void> {
   const runs = `final/${UPLOAD_BRAND}/${id}/runs`;
   const { data: files, error } = await videos().list(runs, { limit: 1000 });
   if (error) fail("list the finished files", error);
+  // The QA boxes' preview pictures (lib/studio-preview.ts previewPathFor).
+  const previewFolder = `final/${UPLOAD_BRAND}/${id}/previews`;
+  const { data: previewFiles } = await videos().list(previewFolder, { limit: 1000 });
   // Its Studio Pop background photo too (each upload sends its own photo to backgrounds/uploads/).
   const photo = (await getUpload(id))?.background?.photo;
   const paths = [
     ...(files ?? []).map((f) => `${runs}/${f.name}`),
+    ...(previewFiles ?? []).map((f) => `${previewFolder}/${f.name}`),
     `raw/${UPLOAD_BRAND}/${id}.mp4`,
     progressPath(UPLOAD_BRAND, id),
     ...(photo?.startsWith("backgrounds/uploads/") ? [photo] : []),
