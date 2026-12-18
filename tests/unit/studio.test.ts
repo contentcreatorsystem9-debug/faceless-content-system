@@ -275,6 +275,32 @@ describe("studio layout", () => {
     }
   });
 
+  it("a block's cards stay one group, all inside the frame: never one card alone (owner, 18 Dec 2026)", () => {
+    for (const face of [FACE_REF, { x: 540, y: 620, size: 420 }, { x: 600, y: 900, size: 300 }, { x: 540, y: 1100, size: 380 }]) {
+      for (const block of ["wall", "reels", "photos"] as const) {
+        for (const big of ["TAYYAR", "POHANCHANE", undefined]) {
+          const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, media: ["c1", "c2", "c3", "c4"], choice: { ...p.choice, block, big, label: "kya baat hai" } } : p));
+          const beat = layoutStudio({ parts, face, cutout: true, followText: "follow", seed: "v1" }).beats[1]!;
+          for (const el of beat.els) {
+            if (el.kind !== "wall" && el.kind !== "reels" && el.kind !== "photos") continue;
+            const items = el.items.map((it) => ({ x: it.x, y: it.y, h: "h" in it ? it.h : (el as { h: number }).h, w: "w" in it ? it.w : (el as { w: number }).w }));
+            const where = `${block} ${big} face y ${face.y}`;
+            for (const it of items) {
+              expect(it.y - it.h / 2, `${where} top`).toBeGreaterThanOrEqual(0);
+              expect(it.y + it.h / 2, `${where} bottom`).toBeLessThanOrEqual(1920);
+              expect(it.x - it.w / 2, `${where} left`).toBeGreaterThanOrEqual(0);
+              expect(it.x + it.w / 2, `${where} right`).toBeLessThanOrEqual(1080);
+            }
+            // The two cards of a row stay side by side (same height within 60 px), the rows keep their gap.
+            const rows = [items.slice(0, 2), items.slice(2, 4)].filter((r) => r.length === 2);
+            for (const row of rows) expect(Math.abs(row[0]!.y - row[1]!.y), `${where} row apart`).toBeLessThanOrEqual(60);
+            if (rows.length === 2) expect(rows[1]![0]!.y - rows[0]![0]!.y, `${where} rows`).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+  });
+
   it("picture cards never cover the big word behind the head (17 Dec 2026)", () => {
     for (const block of ["reels", "wall"] as const) {
       const parts = layoutParts().map((p) => (p.n === 2 ? { ...p, choice: { ...p.choice, block, big: "POHANCHANE" } } : p));

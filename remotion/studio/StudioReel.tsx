@@ -122,7 +122,8 @@ export type StudioEl =
       kind: "reels";
       w: number;
       h: number;
-      items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string }[];
+      /** fly = seconds for the clock circle's one round (it lands, then floats). */
+      items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string; fly?: number }[];
       /** With the cut-out: the ring round the head the orbit and wheel cards travel on (behind it, then in front). */
       orbit?: { cx: number; cy: number; rx: number; ry: number };
       /** How the cards come (lib/studio-looks.ts); absent = orbit with a ring, else spin on the spot. */
@@ -1525,6 +1526,31 @@ type ReelItem = Extract<StudioEl, { kind: "reels" }>["items"][number];
 /** Where a reel card is `life` seconds after it starts, in this video's card look. z: 1 = at the camera, -1 = behind the head. */
 function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring: Ring | undefined): Pose {
   const side = it.x < 540 ? -1 : 1;
+  if (motion === "clock" && ring) {
+    // The owner's choice (18 Dec 2026, "C5"): a circle in FRONT of the speaker round the head, like a
+    // clock's hands, all the same way. Once round, slowing down, then into its own place, where it
+    // floats gently (MotionCard adds the float once `done` is 1). Never behind the head.
+    // Not fast (owner: "jaldi na ghoomay, normal ghoomay"): about 2.4 s for the round, slow at the
+    // start and the end; a short part gives it less (`fly` from the layout).
+    const FLY = (it.fly ?? 2.4) * TEMPO;
+    const p = clamp01(life / FLY);
+    const k = 0.5 - 0.5 * Math.cos(Math.PI * p);
+    const end = Math.atan2(it.y - ring.cy, it.x - ring.cx);
+    const th = end - (1 - k) * Math.PI * 2;
+    const r = Math.max(ring.rx, ring.ry + 120);
+    const land = smooth((p - 0.75) / 0.25);
+    const cx = ring.cx + r * Math.cos(th);
+    const cy = ring.cy + r * Math.sin(th);
+    return {
+      x: cx + (it.x - cx) * land,
+      y: cy + (it.y - cy) * land,
+      z: 1,
+      scale: 0.72 + 0.28 * k,
+      rotY: 0,
+      rotZ: it.tilt * land + (1 - land) * Math.sin(life * 2 + i) * 3,
+      done: p,
+    };
+  }
   if ((motion === "orbit" || motion === "wheel") && ring) {
     if (motion === "orbit") {
       const o = orbitAt(it, ring, life);
@@ -1622,6 +1648,8 @@ function MotionCard({ it, i, w, h, ring, motion, side }: { it: ReelItem; i: numb
   const vy = now.y - before.y;
   const near = (now.z + 1) / 2;
   const floatY = now.done >= 1 ? Math.sin(life * 1.6 + i * 1.7) * 8 : 0;
+  // The clock circle's stop (owner's C5): besides floating up and down, a card rocks a little.
+  const rock = motion === "clock" && now.done >= 1 ? Math.sin(life * 1.3 + i * 2.1) * 2.5 : 0;
   const depthBlur = (1 - near) * 4;
   const filter = [mb(Math.min(40, Math.abs(vx) * 0.55), Math.min(40, Math.abs(vy) * 0.55)), depthBlur > 0.4 ? `blur(${depthBlur.toFixed(1)}px)` : undefined].filter(Boolean).join(" ") || undefined;
   return (
@@ -1629,7 +1657,7 @@ function MotionCard({ it, i, w, h, ring, motion, side }: { it: ReelItem; i: numb
       style={centred(now.x, now.y + floatY, {
         width: w,
         height: h,
-        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${now.rotY}deg) rotate(${now.rotZ}deg) scale(${now.scale})`,
+        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${now.rotY}deg) rotate(${now.rotZ + rock}deg) scale(${now.scale})`,
         filter,
         opacity: Math.min(1, life * 7) * (0.75 + 0.25 * near),
       })}

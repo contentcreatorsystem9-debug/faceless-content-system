@@ -92,13 +92,12 @@ describe("studio looks", () => {
       for (let i = 0; i < 6; i++) made.unshift(pickLooks({ seed: `brand-video-${i}`, mood, pace: "normal", recent: made, cutout: true }));
       for (let i = 0; i < made.length - 1; i++) {
         const [now, before] = [made[i]!, made[i + 1]!];
-        // The main pieces never repeat the video just before.
-        expect(now.cards, `${mood} cards`).not.toBe(before.cards);
+        // The main pieces never repeat the video just before (the cards are the owner's one choice).
         expect(now.helix, `${mood} helix`).not.toBe(before.helix);
         expect(now.camera, `${mood} camera`).not.toBe(before.camera);
       }
-      // Over six videos at least three different card looks and helixes are used.
-      expect(new Set(made.map((l) => l.cards)).size).toBeGreaterThanOrEqual(3);
+      // Over six videos at least three different helixes are used (the cards are always the owner's clock circle).
+      expect(new Set(made.map((l) => l.cards))).toEqual(new Set(["clock"]));
       expect(new Set(made.map((l) => l.helix)).size).toBeGreaterThanOrEqual(3);
     }
   });
@@ -238,16 +237,36 @@ describe("3–4 cards always go round the head (owner's rule)", () => {
       expect(ROUND_CARDS, `${mood} ${i}`).toContain(l.cards);
       made.push(l);
     }
-    // ...and the round looks still change from video to video.
-    expect(new Set(made.map((l) => l.cards)).size).toBe(ROUND_CARDS.length);
+    // The owner chose one way for them (18 Dec 2026, "C5"): the clock circle, in every video.
+    expect(new Set(made.map((l) => l.cards))).toEqual(new Set(["clock"]));
   });
 
-  it("a video saved with an old straight look (edges, stack, fan) is drawn going round", () => {
-    for (const old of ["edges", "stack", "fan"] as const) expect(roundCards(old)).toBe("orbit");
-    for (const round of ROUND_CARDS) expect(roundCards(round)).toBe(round);
+  it("a video saved with an older look (orbit, wheel, halo, spiral, edges, stack, fan) is drawn with the clock circle", () => {
+    for (const old of CARD_LOOKS) expect(roundCards(old)).toBe("clock");
     const out = layoutStudio({ parts: partsFor(SCRIPTS.estate!), face: FACE_REF, cutout: true, followText: "follow", seed: "old", looks: { ...CLASSIC_LOOKS, cards: "stack" } });
     const reels = out.beats.flatMap((b) => b.els).filter((e) => e.kind === "reels");
-    for (const r of reels) if (r.kind === "reels" && r.orbit) expect(r.motion).toBe("orbit");
+    expect(reels.length).toBeGreaterThan(0);
+    for (const r of reels) if (r.kind === "reels") expect(r.motion).toBe("clock");
+  });
+
+  it("the clock circle goes round the head with or without the cut-out, the four together", () => {
+    for (const cutout of [true, false]) {
+      const out = layoutStudio({ parts: partsFor(SCRIPTS.estate!), face: FACE_REF, cutout, followText: "follow", seed: "clock" });
+      const reels = out.beats.flatMap((b) => b.els).filter((e) => e.kind === "reels");
+      for (const r of reels) {
+        if (r.kind !== "reels") continue;
+        expect(r.orbit, `cutout ${cutout}`).toBeDefined();
+        expect(r.motion).toBe("clock");
+        const starts = r.items.map((it) => it.at);
+        expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(0.3);
+        expect(new Set(r.items.map((it) => it.dir))).toEqual(new Set([1]));
+        // Not fast: up to 2.4 s a round, never under 1.2 s.
+        for (const it of r.items) {
+          expect(it.fly).toBeGreaterThanOrEqual(1.2);
+          expect(it.fly).toBeLessThanOrEqual(2.4);
+        }
+      }
+    }
   });
 });
 

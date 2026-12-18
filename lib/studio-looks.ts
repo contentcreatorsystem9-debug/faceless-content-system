@@ -18,18 +18,18 @@ export type StudioPace = (typeof STUDIO_PACES)[number];
 
 /**
  * Reel cards (3 or 4 pictures). Owner's rule (17 Dec 2026, again 18 Dec): 3–4 cards always go ROUND
- * the head, then settle. So only the round looks are ever chosen: orbit (once round the head), wheel
- * (a carousel), halo (a tilted ring, the other way round), spiral (out from behind the head, widening).
- * They pass behind the head, so they need the cut-out speaker; without it the cards spin on the spot.
- * edges / stack / fan were chosen on 18 Dec for a few hours and broke the rule: they stay readable on
- * saved videos only, and are drawn as orbit (see `roundCards`).
+ * the head, then settle. Owner's choice (18 Dec 2026, "C5" of the animations shown to her): `clock`,
+ * a circle in front of the speaker round the head, like a clock's hands, ONCE, then each card stops
+ * in its place and floats gently. It never goes behind the head, so it needs no cut-out.
+ * orbit / wheel / halo / spiral / edges / stack / fan are older looks: they stay readable on saved
+ * videos only and are all drawn as clock now (see `roundCards`).
  */
-export const CARD_LOOKS = ["orbit", "wheel", "halo", "spiral", "edges", "stack", "fan"] as const;
-export const ROUND_CARDS = ["orbit", "wheel", "halo", "spiral"] as const;
+export const CARD_LOOKS = ["clock", "orbit", "wheel", "halo", "spiral", "edges", "stack", "fan"] as const;
+export const ROUND_CARDS = ["clock"] as const;
 export type RoundCardLook = (typeof ROUND_CARDS)[number];
-/** The round look a saved card look is drawn with (an old straight one becomes orbit). */
-export function roundCards(look: CardLook): RoundCardLook {
-  return (ROUND_CARDS as readonly string[]).includes(look) ? (look as RoundCardLook) : "orbit";
+/** The look a saved card look is drawn with: always the owner's clock circle. */
+export function roundCards(_look: CardLook): RoundCardLook {
+  return "clock";
 }
 /** How a big word lands. extrude = a thick 3D word that turns into place. */
 export const WORD_LOOKS = ["rise", "drop", "stamp", "flap", "extrude"] as const;
@@ -71,7 +71,7 @@ export type StudioLooks = z.infer<typeof studioLooksSchema>;
 export const CLASSIC_LOOKS: StudioLooks = {
   mood: "tips",
   pace: "normal",
-  cards: "orbit",
+  cards: "clock",
   words: ["rise"],
   helix: "dna",
   cuts: ["whip"],
@@ -86,7 +86,7 @@ export const CLASSIC_LOOKS: StudioLooks = {
  */
 const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: HelixLook[]; cuts: CutLook[]; camera: CameraLook[]; texture: TextureLook[]; fonts: FontLook[] }> = {
   story: {
-    cards: ["spiral", "orbit", "halo", "wheel"],
+    cards: ["clock"],
     words: ["rise", "flap", "drop", "extrude"],
     helix: ["comet", "ribbon", "dna", "saturn"],
     cuts: ["leak", "flash", "wipe", "ink", "whip"],
@@ -95,7 +95,7 @@ const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: H
     fonts: ["barlow", "archivo", "anton"],
   },
   tips: {
-    cards: ["orbit", "wheel", "halo", "spiral"],
+    cards: ["clock"],
     words: ["drop", "rise", "flap", "extrude", "stamp"],
     helix: ["dna", "saturn", "ribbon", "comet", "lightning"],
     cuts: ["whip", "wipe", "pixel", "flash", "ink", "tear"],
@@ -104,7 +104,7 @@ const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: H
     fonts: ["archivo", "anton"],
   },
   sales: {
-    cards: ["wheel", "halo", "orbit", "spiral"],
+    cards: ["clock"],
     words: ["stamp", "extrude", "drop", "flap"],
     helix: ["lightning", "dna", "saturn", "ribbon"],
     cuts: ["whip", "glitch", "pixel", "wipe", "tear"],
@@ -113,7 +113,7 @@ const PREFS: Record<StudioMood, { cards: CardLook[]; words: WordLook[]; helix: H
     fonts: ["anton", "archivo", "barlow"],
   },
   emotional: {
-    cards: ["halo", "orbit", "spiral", "wheel"],
+    cards: ["clock"],
     words: ["rise", "drop", "extrude"],
     helix: ["ribbon", "comet", "saturn", "dna"],
     cuts: ["leak", "flash", "ink", "wipe"],
@@ -184,7 +184,7 @@ export function pickLooks(input: { seed: string; mood: StudioMood; pace: StudioP
     });
     return scored.sort((a, b) => a.score - b.score).slice(0, count).map((s) => s.option);
   };
-  // Every card look is round; without the cut-out the layout spins them on the spot instead.
+  // The cards always take the owner's clock circle (it needs no cut-out).
   const cards = prefs.cards;
   const camera = prefs.camera.filter((c) => input.cutout || (c !== "drift" && c !== "focus"));
   // The pace moves the cuts: a slow speaker gets the soft ones first, a fast one the sharp ones.
