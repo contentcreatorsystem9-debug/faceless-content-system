@@ -16,7 +16,7 @@ import { proposeRevision, startEditAnyway, startRevision } from "@/lib/qa/revisi
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
 import { ACTION_LABELS } from "@/lib/scene-revision";
 import type { editVideoTask } from "@/trigger/edit-video";
-import { cardsAppliedMessage, NEW_BROLL_STARTED } from "@/lib/card-fix";
+import { brollAppliedMessage, cardsAppliedMessage, NEW_BROLL_STARTED } from "@/lib/card-fix";
 
 // p5-b3: Admin → QA queue → Approve / Reject (Gate 6). Admin FIRST, then zod (approve: every
 // checklist box; reject: a reason), then rpc review_queued_video (only a video still in the queue,
@@ -86,6 +86,8 @@ export async function startRevisionAction(_prev: RevisionState, formData: FormDa
       status: "ok",
       message: input.renew
         ? NEW_BROLL_STARTED
+        : input.broll
+        ? brollAppliedMessage(input.broll)
         : input.cards
         ? cardsAppliedMessage(input.cards)
         : input.words

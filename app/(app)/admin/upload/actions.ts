@@ -22,7 +22,7 @@ import { extensionOf, isBusy, UPLOAD_EXTENSIONS, type UploadMeta } from "@/lib/u
 import { correctedPlan, correctedTemplatePlan, ctaOf, hookOf } from "@/lib/uploads/script";
 import { getUpload, removeUpload, saveUpload, sourceExists, sourceUploadLink, uploadContext, uploadRevisionStore } from "@/lib/uploads/store";
 import type { uploadEditTask } from "@/trigger/upload-edit";
-import { cardsAppliedMessage, NEW_BROLL_STARTED } from "@/lib/card-fix";
+import { brollAppliedMessage, cardsAppliedMessage, NEW_BROLL_STARTED } from "@/lib/card-fix";
 
 // Admin → Upload & Edit. Admin FIRST in every action, then the input is checked.
 
@@ -268,6 +268,8 @@ export async function startUploadRevisionAction(_prev: RevisionState, formData: 
       status: "ok",
       message: input.renew
         ? NEW_BROLL_STARTED
+        : input.broll
+        ? brollAppliedMessage(input.broll)
         : input.cards
         ? cardsAppliedMessage(input.cards)
         : input.words

@@ -53,10 +53,20 @@ export const CLOCK_EDGE = 230;
 /** Where the cards stop on the circle, in degrees (0 = right of the head, 90 = below it). */
 export const CLOCK_ANGLES: Record<2 | 4, number[]> = { 4: [-150, -30, 150, 30], 2: [180, 0] };
 
-/** The circle round the head: one width, and an up / down reach that keeps every card in the frame. */
-export function clockCircle(ring: { cx: number; cy: number; rx: number; ry: number }): { r: number; rUp: number; rDown: number } {
-  const r = Math.max(ring.rx, ring.ry + 120);
-  return { r, rUp: Math.max(60, Math.min(r, ring.cy - CLOCK_EDGE)), rDown: Math.max(60, Math.min(r, 1920 - CLOCK_EDGE - ring.cy)) };
+/** How far a stopped card's inner edge keeps from the side of the head (owner, 19 Dec 2026: "head ke thore paas"). */
+export const CLOCK_GAP = 30;
+const CLOCK_HALF_CARD = (250 * CLOCK_CARD_SCALE) / 2;
+
+/**
+ * The circle round the head: one width, and an up / down reach that keeps every card in the frame.
+ * With the head's half width (`hw`) the width is just enough for a stopped card to sit CLOSE beside
+ * the head (CLOCK_GAP); the up / down reach stays wide, so on its way round a card passes above the
+ * hair and under the chin, never over the face. Without `hw` (an older layout) the old round circle.
+ */
+export function clockCircle(ring: { cx: number; cy: number; rx: number; ry: number; hw?: number }): { r: number; rUp: number; rDown: number } {
+  const wide = Math.max(ring.rx, ring.ry + 120);
+  const r = ring.hw ? Math.min(wide, Math.round((ring.hw + CLOCK_GAP + CLOCK_HALF_CARD) / Math.cos(Math.PI / 6))) : wide;
+  return { r, rUp: Math.max(60, Math.min(wide, ring.cy - CLOCK_EDGE)), rDown: Math.max(60, Math.min(wide, 1920 - CLOCK_EDGE - ring.cy)) };
 }
 
 /** A point of the circle at angle `th` (radians). */

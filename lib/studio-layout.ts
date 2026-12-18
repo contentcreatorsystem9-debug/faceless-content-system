@@ -410,7 +410,8 @@ export function layoutStudio(input: {
           return {
             x: round(clamp(at_.x, halfW + 30, 1080 - halfW - 30)),
             y: round(at_.y),
-            tilt: [-7, 7, 6, -6][i]!,
+            // Straight (owner, 19 Dec 2026: "tirchi kyun hai, seedhe"): no tilt.
+            tilt: 0,
             // The four go round together, a breath apart so they read as four.
             off: 0.2 + i * 0.08,
           };
@@ -755,7 +756,7 @@ const CLOCK_LAST_START_S = 0.2 + 3 * 0.08;
  */
 export const REELS_MIN_S = Math.round((CLOCK_LAST_START_S + CLOCK_MIN_S + CLOCK_HOLD_S) * 100) / 100;
 
-export function headRing(face: FaceFit, scale: number): { cx: number; cy: number; rx: number; ry: number } {
+export function headRing(face: FaceFit, scale: number): { cx: number; cy: number; rx: number; ry: number; hw: number } {
   const head = headBox(face, scale);
   const faceS = face.size * scale;
   const cy = round((head.y0 + head.y1) / 2);
@@ -766,6 +767,8 @@ export function headRing(face: FaceFit, scale: number): { cx: number; cy: number
     // Front arc: a whole card (390 px tall, full size in front) passes under the chin, never the face;
     // the back arc goes behind the head and above the hair.
     ry: round(clamp(head.y1 - cy + 210, 200, 460)),
+    // Half the head's width: the clock cards stop close beside it.
+    hw: round((head.x1 - head.x0) / 2),
   };
 }
 

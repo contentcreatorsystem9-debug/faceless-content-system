@@ -373,4 +373,16 @@ describe("New B-roll (owner, 19 Dec 2026): Pick new B-roll on an upload, New pic
     const job = (start.mock.calls[0] as unknown as [{ templatePlan: { card_fixes: unknown[] } }])[0];
     expect(job.templatePlan.card_fixes).toEqual([renew]);
   });
+
+  it("B-roll per scene: the form keeps one fix a part; the edit gets the marks; never the sound-only remix", async () => {
+    expect(startFromForm(form({ broll_change: "1", broll_fixes: JSON.stringify([{ part: 2, action: "none" }, { part: 2, action: "new", search: "cafe" }]) }))?.broll).toEqual([{ part: 2, action: "new", search: "cafe" }]);
+    expect(startFromForm(form({ broll_change: "1", broll_fixes: "[]" }))).toBeNull();
+    expect(startFromForm(form({ broll_change: "1", broll_fixes: JSON.stringify([{ part: 2, action: "swap" }]) }))).toBeNull();
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "B-roll per scene", admin: "a@b.c", broll: [{ part: 4, action: "new" }, { part: 2, action: "none" }] }, { store: store(ctxWith(brollManifest)), start });
+    const job = (start.mock.calls[0] as unknown as [{ templatePlan: { renew_parts: number[]; parts: { media: unknown }[] }; audioOnly?: unknown }])[0];
+    expect(job.templatePlan.renew_parts).toEqual([4]);
+    expect(job.audioOnly).toBeUndefined();
+    await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", broll: [{ part: 2, action: "none" }] }, { store: store(ctxWith(manifest)), start: vi.fn() })).rejects.toThrow(NEW_BROLL_TEMPLATE_ONLY);
+  });
 });

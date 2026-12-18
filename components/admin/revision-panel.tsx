@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import { FacePosition } from "@/components/admin/face-position";
 import { WordFixes } from "@/components/admin/word-fixes";
 import { CardFixes } from "@/components/admin/card-fixes";
+import { BrollFixes } from "@/components/admin/broll-fixes";
 import { MusicPicker, type Track } from "@/components/admin/music-picker";
 import { announce } from "@/components/progress/announcer";
 import { Button } from "@/components/ui/button";
@@ -94,7 +95,7 @@ export function RevisionPanel({
           {musicOnly
             ? face?.template === "studio_pop"
               ? "This video is on Studio Pop: change all its clips with “Pick new B-roll”, or one part’s pictures with “New pictures” in Cards on screen. Here you can change the words, the cards and the music. No HeyGen cost."
-              : "This video is on a template: change its clips with “Pick new B-roll”. Here you can change the face position and the music. No HeyGen cost."
+              : "This video is on a template: change all its clips with “Pick new B-roll”, or one part’s clip in B-roll per scene. Here you can also change the face position and the music. No HeyGen cost."
             : uploaded
               ? "Only the scenes you name change."
               : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}
@@ -136,6 +137,7 @@ export function RevisionPanel({
       {face && face.template !== "studio_pop" ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
       {face?.words ? <WordFixes videoId={videoId} words={face.words} start={start} previews={face.previews} cards={face.cards} /> : null}
       {face?.cards ? <CardFixes videoId={videoId} cards={face.cards} start={start} previews={face.previews} words={face.words} /> : null}
+      {face?.broll ? <BrollFixes videoId={videoId} broll={face.broll} start={start} /> : null}
       {musicOnly ? null : (
       <form action={previewAction} className="space-y-3" aria-busy={reading}>
         <input type="hidden" name="video_id" value={videoId} />

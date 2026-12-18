@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { brollParts, renewBroll, withoutRenew } from "@/lib/broll-renew";
-import { cardsAppliedMessage, isPlainCardFix } from "@/lib/card-fix";
-import { templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
+import { applyBrollFixes, brollParts, renewBroll, withCardSearches, withoutRenew } from "@/lib/broll-renew";
+import { brollAppliedMessage, cardsAppliedMessage, isPlainCardFix } from "@/lib/card-fix";
+import { faceSettingsOf, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
 
 // New B-roll for some parts (owner, 19 Dec 2026). The AI's picture check is a fake here: no Claude.
 
@@ -70,5 +70,39 @@ describe("renewBroll", () => {
     expect(isPlainCardFix({ part: 2, show: "auto", hide: [], renew: true })).toBe(false);
     expect(cardsAppliedMessage([{ part: 2, show: "auto", hide: [], renew: true }])).toContain("new pictures for part 2");
     expect(cardsAppliedMessage([{ part: 2, show: "one", hide: [] }])).toContain("No AI and no HeyGen");
+  });
+});
+
+describe("B-roll per scene (owner, 19 Dec 2026): one part's clip, every template", () => {
+  it("new = a one-time mark (with the team's words kept as the part's search); none = a design there", () => {
+    const out = applyBrollFixes(plan({ template: "bold_pop", renew_parts: [3] }), [
+      { part: 2, action: "new", search: "air mattress bedroom" },
+      { part: 3, action: "none" },
+    ]);
+    expect(out.renew_parts).toEqual([2]);
+    expect(out.parts[1]).toMatchObject({ search: "air mattress bedroom", backup: null, media: { id: "old-1" } });
+    expect(out.parts[2]!.media).toBeNull();
+    expect(out.parts[2]!.more_media).toBeUndefined();
+  });
+
+  it("refuses a part with no B-roll, and a new clip with nothing to look for", () => {
+    expect(() => applyBrollFixes(plan(), [{ part: 1, action: "new" }])).toThrow("Part 1 does not show B-roll.");
+    const noSearch = plan({ parts: plan().parts.map((p) => (p.n === 3 ? { ...p, search: null } : p)) });
+    expect(() => applyBrollFixes(noSearch, [{ part: 3, action: "new" }])).toThrow("Write what to look for in part 3.");
+    expect(applyBrollFixes(noSearch, [{ part: 3, action: "new", search: "office desk" }]).parts[2]!.search).toBe("office desk");
+  });
+
+  it("the Cards box's own words become the part's search; they are not saved in the fix", () => {
+    const out = withCardSearches(plan({ card_fixes: [{ part: 2, show: "auto", hide: [], renew: true, search: "sofa bed" }] }));
+    expect(out.parts[1]!.search).toBe("sofa bed");
+    expect(out.card_fixes).toEqual([{ part: 2, show: "auto", hide: [], renew: true }]);
+  });
+
+  it("the box lists the middle parts with their clip on other templates; Studio Pop uses its Cards box", () => {
+    const other = faceSettingsOf(plan({ template: "bold_pop" })).broll!;
+    expect(other.parts.map((p) => [p.part, p.search, p.picture?.id])).toEqual([[2, "air mattress", "old-1"], [3, "conference", "old-3"]]);
+    expect(faceSettingsOf(plan()).broll).toBeNull();
+    expect(brollAppliedMessage([{ part: 2, action: "new" }, { part: 3, action: "none" }])).toMatch(/new clip for part 2.*part 3 will show a design.*few cents/);
+    expect(brollAppliedMessage([{ part: 3, action: "none" }])).toContain("No AI and no HeyGen");
   });
 });

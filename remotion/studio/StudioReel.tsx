@@ -17,7 +17,7 @@ import {
 import { StillFace } from "../templates/EndCard";
 import { headTransform, type FacePlacement } from "../../lib/templates";
 import { backgroundLook, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
-import { CARD_TYPE_STEP_S, CLOCK_CARD_SCALE, clockCircle, onClock, STUDIO_END, studioEndPictures } from "../../lib/studio-blocks";
+import { CARD_TYPE_STEP_S, CLOCK_CARD_SCALE, clockCircle, onClock, STUDIO_END } from "../../lib/studio-blocks";
 import type { CameraLook, CardLook, CutLook, FontLook, HelixLook, TextureLook, WordLook } from "../../lib/studio-looks";
 
 // Studio Pop (owner, 16 Dec 2026: "bilkul in videos jaisa", from the 15 Dec sample in
@@ -125,7 +125,7 @@ export type StudioEl =
       /** fly = seconds for the clock circle's one round (it lands, then floats). */
       items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string; fly?: number }[];
       /** With the cut-out: the ring round the head the orbit and wheel cards travel on (behind it, then in front). */
-      orbit?: { cx: number; cy: number; rx: number; ry: number };
+      orbit?: { cx: number; cy: number; rx: number; ry: number; hw?: number };
       /** How the cards come (lib/studio-looks.ts); absent = orbit with a ring, else spin on the spot. */
       motion?: CardLook | "spin";
     } & At);
@@ -1526,7 +1526,7 @@ let TEMPO = 1;
 let BIG_FONT = "Wide";
 const FONT_OF: Record<FontLook, string> = { archivo: "Wide", anton: "Anton", barlow: "HeavyItalic" };
 
-type Ring = { cx: number; cy: number; rx: number; ry: number };
+type Ring = { cx: number; cy: number; rx: number; ry: number; hw?: number };
 type Pose = { x: number; y: number; z: number; scale: number; rotY: number; rotZ: number; done: number };
 type ReelItem = Extract<StudioEl, { kind: "reels" }>["items"][number];
 
@@ -1556,7 +1556,8 @@ function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring:
       z: 1,
       scale: CLOCK_CARD_SCALE * (0.78 + 0.22 * k),
       rotY: 0,
-      rotZ: it.tilt * land + (1 - land) * Math.sin(life * 2 + i) * 3,
+      // Straight all the way (owner, 19 Dec 2026): no wobble on the way, no tilt at the stop.
+      rotZ: 0,
       done: p,
     };
   }
@@ -1657,8 +1658,7 @@ function MotionCard({ it, i, w, h, ring, motion, side }: { it: ReelItem; i: numb
   const vy = now.y - before.y;
   const near = (now.z + 1) / 2;
   const floatY = now.done >= 1 ? Math.sin(life * 1.6 + i * 1.7) * 8 : 0;
-  // The clock circle's stop (owner's C5): besides floating up and down, a card rocks a little.
-  const rock = motion === "clock" && now.done >= 1 ? Math.sin(life * 1.3 + i * 2.1) * 2.5 : 0;
+  // The clock circle's stop: the card floats up and down only, straight (owner, 19 Dec 2026).
   const depthBlur = (1 - near) * 4;
   const filter = [mb(Math.min(40, Math.abs(vx) * 0.55), Math.min(40, Math.abs(vy) * 0.55)), depthBlur > 0.4 ? `blur(${depthBlur.toFixed(1)}px)` : undefined].filter(Boolean).join(" ") || undefined;
   return (
@@ -1666,7 +1666,7 @@ function MotionCard({ it, i, w, h, ring, motion, side }: { it: ReelItem; i: numb
       style={centred(now.x, now.y + floatY, {
         width: w,
         height: h,
-        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${now.rotY}deg) rotate(${now.rotZ + rock}deg) scale(${now.scale})`,
+        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${now.rotY}deg) rotate(${now.rotZ}deg) scale(${now.scale})`,
         filter,
         opacity: Math.min(1, life * 7) * (0.75 + 0.25 * near),
       })}
@@ -2570,7 +2570,8 @@ export function StudioReel(props: StudioReelProps) {
             {...(props.face_place ? { place: props.face_place } : {})}
             name={props.name}
             role={props.role}
-            pictures={studioEndPictures(props.beats)}
+            // Simple (owner, 19 Dec 2026: "end card bhi simple ho, B-roll wala nahi"): no pictures going round.
+            pictures={[]}
           />
         </Sequence>
       ) : null}

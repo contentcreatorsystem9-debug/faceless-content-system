@@ -27,7 +27,7 @@ export const CARD_SHOW_LABELS: Record<PlacedShow | "auto", string> = {
  * part on the next edit (the AI checks them like the first pick; owner, 19 Dec 2026). It is used once:
  * the edit that fetches them saves the fix without it.
  */
-export type CardFix = { part: number; show: CardShow; hide: string[]; renew?: boolean };
+export type CardFix = { part: number; show: CardShow; hide: string[]; renew?: boolean; search?: string };
 export type PlacedCards = { part: number; show: PlacedShow };
 
 export const MAX_HIDDEN_CARDS = 8;
@@ -46,3 +46,16 @@ export const NEW_BROLL_STARTED =
 
 /** A fix that changes nothing is not saved. */
 export const isPlainCardFix = (f: CardFix) => f.show === "auto" && f.hide.length === 0 && !f.renew;
+
+/** What the team is told after "Apply" in the "B-roll per scene" box. */
+export function brollAppliedMessage(fixes: { part: number; action: "new" | "none" }[]): string {
+  const list = (ns: number[]) => (ns.length === 1 ? `part ${ns[0]}` : `parts ${ns.join(", ")}`);
+  const fresh = fixes.filter((f) => f.action === "new").map((f) => f.part);
+  const none = fixes.filter((f) => f.action === "none").map((f) => f.part);
+  const said = [
+    fresh.length ? `the AI is picking a new clip for ${list(fresh)} (it looks at it first; if none fits, the old one stays)` : "",
+    none.length ? `${list(none)} will show a design instead of a clip` : "",
+  ].filter(Boolean);
+  const cost = fresh.length ? "A few minutes; a few cents of AI, no HeyGen." : "A few minutes. No AI and no HeyGen.";
+  return `B-roll applied: ${said.join("; ")}. The rest of the video, the words and the music stay. ${cost}`;
+}

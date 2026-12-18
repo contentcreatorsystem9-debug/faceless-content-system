@@ -1,8 +1,9 @@
 import type { StockCard } from "@/lib/broll";
 import { autoPicks, offersFor, type AutoPickDeps, type ReviewScene } from "@/lib/broll-review";
+import { PlainError } from "@/lib/plain-error";
 import type { CardSearch } from "@/lib/stock-cards";
 import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
-import type { TemplatePlan } from "@/lib/template-edit";
+import type { BrollFix, TemplatePlan } from "@/lib/template-edit";
 
 // New B-roll for some parts of a template video (owner, 19 Dec 2026: "Pick new B-roll" on an upload,
 // and "New pictures" for one part in the Cards box). The rest of the plan stays as it is: the same
@@ -35,6 +36,54 @@ export function withoutRenew(plan: TemplatePlan): TemplatePlan {
   const { renew_parts: _renew, ...rest } = plan;
   void _renew;
   return rest.card_fixes ? { ...rest, card_fixes: rest.card_fixes.map(({ renew: _r, ...f }) => (void _r, f)) } : rest;
+}
+
+/** Why a B-roll fix cannot be applied (the team sees it). */
+export const brollFixProblem = {
+  noPart: (n: number) => `Part ${n} does not show B-roll.`,
+  noSearch: (n: number) => `Write what to look for in part ${n}.`,
+};
+
+/**
+ * "B-roll per scene" and the Cards box's own search words, applied to the plan before the edit (pure).
+ * none → the part shows no clip (a design). new → the part's search (the team's words, kept for good)
+ * and a one-time renew mark. Throws a plain message for a part that cannot take it.
+ */
+type FixablePlan = { parts: { n: number; role: string; search: string | null; backup?: string | null; media?: unknown; more_media?: unknown }[]; renew_parts?: number[] };
+export function applyBrollFixes<P extends FixablePlan>(plan: P, fixes: readonly BrollFix[]): P {
+  const renew = new Set(plan.renew_parts ?? []);
+  const parts = plan.parts.map((p) => ({ ...p }));
+  for (const fix of fixes) {
+    const part = parts.find((p) => p.n === fix.part);
+    if (!part || part.role !== "point") throw new PlainError(brollFixProblem.noPart(fix.part));
+    if (fix.action === "none") {
+      part.media = null;
+      delete part.more_media;
+      renew.delete(part.n);
+      continue;
+    }
+    if (fix.search) {
+      part.search = fix.search;
+      part.backup = null;
+    }
+    if (!part.search) throw new PlainError(brollFixProblem.noSearch(part.n));
+    renew.add(part.n);
+  }
+  return { ...plan, parts, ...(renew.size ? { renew_parts: [...renew].sort((a, b) => a - b) } : {}) };
+}
+
+/** The Cards box's "New pictures" with the team's own words: the part searches for those from now on. */
+export function withCardSearches<P extends { parts: { n: number; search: string | null; backup?: string | null }[]; card_fixes?: { part: number; renew?: boolean; search?: string }[] }>(plan: P): P {
+  const asked = (plan.card_fixes ?? []).filter((f) => f.renew && f.search);
+  if (asked.length === 0) return plan;
+  return {
+    ...plan,
+    parts: plan.parts.map((p) => {
+      const words = asked.find((f) => f.part === p.n)?.search;
+      return words ? { ...p, search: words, backup: null } : p;
+    }),
+    card_fixes: plan.card_fixes!.map(({ search: _s, ...f }) => (void _s, f)),
+  };
 }
 
 export async function renewBroll(plan: TemplatePlan, deps: RenewDeps, avoid: ReadonlySet<string> = new Set()): Promise<RenewResult> {

@@ -1,6 +1,7 @@
 import type { RunTask } from "@/lib/qa/script-pipeline";
 import type { WordFix } from "@/lib/word-fix";
 import type { CardFix } from "@/lib/card-fix";
+import type { BrollFix } from "@/lib/template-edit";
 import type { FaceChange } from "@/lib/qa/revision-form";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { editJobFor } from "@/lib/qa/edit-job";
@@ -12,7 +13,7 @@ import { applyChanges, canChange, describeScene, type SceneChange, type ScenePla
 import { gainForPercent } from "@/lib/music-levels";
 import { PlainError } from "@/lib/plain-error";
 import type { EditJob } from "@/lib/edit-flow";
-import { brollParts } from "@/lib/broll-renew";
+import { applyBrollFixes, brollParts, withCardSearches } from "@/lib/broll-renew";
 
 // QA queue → "Re-edit" (owner, 2 Dec 2026). The team's comment (and any per-scene picks) become a
 // change list they confirm; then the SAME HeyGen video is edited again with only those scenes
@@ -118,6 +119,8 @@ export async function startRevision(
     cards?: CardFix[];
     /** "Pick new B-roll" (Upload & Edit): new pictures for every part that shows B-roll; the rest stays. */
     renew?: "all";
+    /** "B-roll per scene" (every template): a new clip or no clip for single parts. */
+    broll?: BrollFix[];
   },
   deps: {
     store: RevisionStore;
@@ -125,7 +128,7 @@ export async function startRevision(
     now?: () => Date;
   },
 ): Promise<{ revision: number }> {
-  if (input.changes.length === 0 && !input.music && !input.volume && !input.face && !input.words && !input.cards && !input.renew) throw new PlainError("There is nothing to change.");
+  if (input.changes.length === 0 && !input.music && !input.volume && !input.face && !input.words && !input.cards && !input.renew && !input.broll?.length) throw new PlainError("There is nothing to change.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
   if (!plan && input.changes.length > 0) throw new PlainError(TEMPLATE_MUSIC_ONLY);
   // A template video keeps its template plan (editJobFor); only the music changes.
@@ -146,12 +149,14 @@ export async function startRevision(
         }
       : base.templatePlan;
   const withWords = input.words && withFace ? { ...withFace, word_fixes: input.words } : withFace;
-  const withCards = input.cards && withWords ? { ...withWords, card_fixes: input.cards } : withWords;
+  const withCards = input.cards && withWords ? withCardSearches({ ...withWords, card_fixes: input.cards }) : withWords;
   // "Pick new B-roll": every B-roll part gets new pictures (lib/broll-renew.ts, in the edit).
   if (input.renew && !withCards) throw new PlainError(NEW_BROLL_TEMPLATE_ONLY);
   const renewParts = input.renew && withCards ? brollParts(withCards) : [];
   if (input.renew && renewParts.length === 0) throw new PlainError(NO_BROLL_PARTS);
-  const templatePlan = withCards && renewParts.length > 0 ? { ...withCards, renew_parts: renewParts } : withCards;
+  const renewed = withCards && renewParts.length > 0 ? { ...withCards, renew_parts: renewParts } : withCards;
+  if (input.broll?.length && !renewed) throw new PlainError(NEW_BROLL_TEMPLATE_ONLY);
+  const templatePlan = renewed && input.broll?.length ? applyBrollFixes(renewed, input.broll) : renewed;
   const job: EditJob = {
     ...base,
     sceneRenderer: "remotion",
@@ -166,7 +171,7 @@ export async function startRevision(
     ].slice(-10),
     avoidBrollClips: [...new Set([...(base.avoidBrollClips ?? []), ...changed.avoid])].slice(-20),
     // Only the music or its volume: keep the picture, mix the sound again (about a minute).
-    ...(input.changes.length === 0 && !input.face && !input.words && !input.cards && !input.renew && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
+    ...(input.changes.length === 0 && !input.face && !input.words && !input.cards && !input.renew && !input.broll?.length && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
   };
 
   // Only one click wins: the video leaves the queue before the task is started.

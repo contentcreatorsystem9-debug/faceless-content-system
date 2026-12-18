@@ -25,7 +25,6 @@ import type { ClaudeImage } from "@/lib/claude";
 import type { Director } from "@/lib/scene-director";
 import { buildSfxArgs, sfxCues, type SfxCue } from "@/lib/sfx";
 import { studioEndCardCues, studioSfxCues } from "@/lib/studio-sounds";
-import { studioEndPictures } from "@/lib/studio-blocks";
 import { ctaButtons } from "@/lib/cta-buttons";
 import { SCENES_RENDER_END, SCENES_SEARCH_END, STAGE_START } from "@/lib/edit-progress";
 import { scenePlanSchema, type ScenePlan } from "@/lib/scene-revision";
@@ -1076,7 +1075,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           cues: [
             ...studioSfxCues(layout, studioProps.duration_s),
             // Its own end card's pop, swipe and click (remotion/studio/StudioReel.tsx StudioEndCard).
-            ...(cardS > 0 ? studioEndCardCues(voiceS, studioEndPictures(layout.beats).length > 0) : []),
+            ...(cardS > 0 ? studioEndCardCues(voiceS, false) : []),
           ].sort((a, b) => a.at_s - b.at_s),
           plan,
           cardS,

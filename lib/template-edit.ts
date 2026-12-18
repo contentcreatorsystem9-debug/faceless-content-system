@@ -82,7 +82,22 @@ export const cardFixSchema = z.object({
   show: z.enum(CARD_SHOWS),
   hide: z.array(z.string().min(1).max(200)).max(MAX_HIDDEN_CARDS),
   renew: z.boolean().optional(),
+  /** With renew: the team's own words to look for (replaces the part's search for good). */
+  search: z.string().trim().min(2).max(80).optional(),
 });
+
+/**
+ * "B-roll per scene" (owner, 19 Dec 2026), every template: per part, a new clip (the AI picks it,
+ * optionally from the team's own search words) or no clip (the template draws a design there).
+ * A part left as it is sends nothing.
+ */
+export const BROLL_ACTIONS = ["new", "none"] as const;
+export const brollFixSchema = z.object({
+  part: z.number().int().min(1).max(40),
+  action: z.enum(BROLL_ACTIONS),
+  search: z.string().trim().min(2).max(80).optional(),
+});
+export type BrollFix = z.infer<typeof brollFixSchema>;
 
 export const templatePlanSchema = z.object({
   template: z.enum(TEMPLATE_IDS),
@@ -147,11 +162,13 @@ export type FaceSettings = {
   words: { parts: { part: number; text: string; placed?: Exclude<WordPlace, "auto"> }[]; fixes: WordFix[] } | null;
   /** Studio Pop: each part's pictures and their saved fix, for the "Cards on screen" box. Null = not Studio Pop. */
   cards: {
-    parts: { part: number; line: string; placed?: PlacedShow; pictures: { id: string; thumb: string; kind: "video" | "photo" }[] }[];
+    parts: { part: number; line: string; search: string | null; placed?: PlacedShow; pictures: { id: string; thumb: string; kind: "video" | "photo" }[] }[];
     fixes: CardFix[];
   } | null;
   /** Studio Pop: the live preview pictures of the last edit per part (storage paths here; the page signs them). */
   previews: PartPreview[];
+  /** Other templates: each middle part's clip and search, for the "B-roll per scene" box. Null on Studio Pop (its Cards box does this). */
+  broll: { parts: { part: number; line: string; search: string | null; picture: { id: string; thumb: string; kind: "video" | "photo" } | null }[] } | null;
 };
 
 /** The face settings saved in a template plan. Pure. */
@@ -184,6 +201,7 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
                 return {
                   part: p.n,
                   line: p.line.slice(0, 90),
+                  search: p.search,
                   ...(placed ? { placed } : {}),
                   pictures: all.map((m) => ({ id: m.id, thumb: m.thumb, kind: m.kind })),
                 };
@@ -193,6 +211,19 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
           }
         : null,
     previews: plan.template === "studio_pop" ? (plan.previews ?? []) : [],
+    broll:
+      plan.template === "studio_pop"
+        ? null
+        : {
+            parts: plan.parts
+              .filter((p) => p.role === "point")
+              .map((p) => ({
+                part: p.n,
+                line: p.line.slice(0, 90),
+                search: p.search,
+                picture: p.media ? { id: p.media.id, thumb: p.media.thumb, kind: p.media.kind } : null,
+              })),
+          },
   };
 }
 

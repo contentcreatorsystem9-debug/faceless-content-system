@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parsePercent } from "@/lib/music-levels";
-import { cardFixSchema, faceAdjustSchema, wordFixSchema } from "@/lib/template-edit";
+import { brollFixSchema, cardFixSchema, faceAdjustSchema, wordFixSchema, type BrollFix } from "@/lib/template-edit";
 import type { WordFix } from "@/lib/word-fix";
 import { isPlainCardFix, type CardFix } from "@/lib/card-fix";
 import type { FaceAdjust } from "@/lib/templates";
@@ -104,6 +104,21 @@ function cardsOf(form: FormData): CardFix[] | undefined {
   return fixes.data.filter((f) => !isPlainCardFix(f));
 }
 
+/** The "B-roll per scene" box (every template): only the parts the team changed. */
+function brollOf(form: FormData): BrollFix[] | undefined {
+  if (form.get("broll_change") !== "1") return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(String(form.get("broll_fixes") ?? "[]"));
+  } catch {
+    return undefined;
+  }
+  const fixes = z.array(brollFixSchema).max(40).safeParse(raw);
+  if (!fixes.success || fixes.data.length === 0) return undefined;
+  // One fix a part (the last one wins).
+  return [...new Map(fixes.data.map((f) => [f.part, f])).values()];
+}
+
 /** "Re-edit now" (the confirmed change list), "Apply to video" (music only) and the face section. */
 export function startFromForm(form: FormData): {
   videoId: string;
@@ -116,6 +131,7 @@ export function startFromForm(form: FormData): {
   words?: WordFix[];
   cards?: CardFix[];
   renew?: "all";
+  broll?: BrollFix[];
 } | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   let raw: unknown;
@@ -132,7 +148,8 @@ export function startFromForm(form: FormData): {
   const cards = cardsOf(form);
   // "Pick new B-roll" (Upload & Edit): new pictures for every B-roll part.
   const renew = form.get("renew_all") === "1" ? ("all" as const) : undefined;
-  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words && !cards && !renew)) return null;
+  const broll = brollOf(form);
+  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words && !cards && !renew && !broll)) return null;
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? ""),
@@ -144,5 +161,6 @@ export function startFromForm(form: FormData): {
     ...(words ? { words } : {}),
     ...(cards ? { cards } : {}),
     ...(renew ? { renew } : {}),
+    ...(broll ? { broll } : {}),
   };
 }

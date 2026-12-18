@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyStudioRules, type StudioPartInput } from "@/lib/studio-director";
 import { bigWordBox, eventTimes, hairBox, headBox, hiddenByHead, layoutStudio, MAX_HIDDEN_WORD, MAX_QUIET_S, SHOT, textBox, thinSize, type StudioLayoutPart } from "@/lib/studio-layout";
-import { clockCircle } from "@/lib/studio-blocks";
+import { CLOCK_CARD_SCALE, CLOCK_GAP, clockCircle } from "@/lib/studio-blocks";
 import { CARD_LOOKS, CLASSIC_LOOKS, FONT_LOOKS, guessMood, ROUND_CARDS, roundCards, paceOf, pickLooks, readLooks, STUDIO_MOODS, studioLooksSchema, type StudioLooks } from "@/lib/studio-looks";
 import { studioSfxCues } from "@/lib/studio-sounds";
 import { FACE_REF } from "@/lib/templates";
@@ -275,6 +275,13 @@ describe("3–4 cards always go round the head (owner's rule)", () => {
           expect(onIt, `cutout ${cutout}`).toBeGreaterThan(0.8);
           expect(onIt).toBeLessThan(1.05);
           expect(Math.abs(it.x - ring.cx)).toBeGreaterThan(200);
+          // Close beside the head, never on it (owner, 19 Dec 2026: "head ke thore paas"), and straight.
+          const gap = Math.abs(it.x - ring.cx) - (250 * CLOCK_CARD_SCALE) / 2 - ring.hw!;
+          if (r.items.length === 4) {
+            expect(gap).toBeGreaterThanOrEqual(CLOCK_GAP - 2);
+            expect(gap).toBeLessThanOrEqual(CLOCK_GAP + 2);
+          }
+          expect(it.tilt).toBe(0);
         }
         // Not fast: up to 2.4 s a round, never under 1.6 s.
         for (const it of r.items) {

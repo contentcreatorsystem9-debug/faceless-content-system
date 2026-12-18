@@ -20,7 +20,13 @@ type Cards = NonNullable<FaceSettings["cards"]>;
 const field = "border-input bg-background rounded-md border px-2 py-1 text-sm";
 const blank = (part: number): CardFix => ({ part, show: "auto", hide: [] });
 const same = (a: CardFix, b: CardFix) =>
-  a.show === b.show && !!a.renew === !!b.renew && a.hide.length === b.hide.length && a.hide.every((id) => b.hide.includes(id));
+  a.show === b.show && !!a.renew === !!b.renew && (a.search ?? "") === (b.search ?? "") && a.hide.length === b.hide.length && a.hide.every((id) => b.hide.includes(id));
+// The team's own words go with "New pictures" only, and only when long enough to search.
+const sent = (f: CardFix): CardFix => {
+  const { search, ...rest } = f;
+  const words = (search ?? "").trim();
+  return f.renew && words.length >= 2 ? { ...rest, search: words.slice(0, 80) } : rest;
+};
 
 export function CardFixes({ videoId, cards, start, previews = [], words = null }: { videoId: string; cards: Cards; start: Action; previews?: FaceSettings["previews"]; words?: FaceSettings["words"] }) {
   const saved = (part: number) => cards.fixes.find((f) => f.part === part) ?? blank(part);
@@ -38,7 +44,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
   const edit = (part: number, change: (f: CardFix) => CardFix) => setFixes((all) => all.map((f) => (f.part === part ? change(f) : f)));
   const toggle = (part: number, id: string) => edit(part, (f) => ({ ...f, hide: f.hide.includes(id) ? f.hide.filter((x) => x !== id) : [...f.hide, id] }));
   // New pictures replace all of this part's pictures, so leaving some out no longer means anything.
-  const renew = (part: number) => edit(part, (f) => (f.renew ? { part: f.part, show: f.show, hide: [] } : { ...f, hide: [], renew: true }));
+  const renew = (part: number) => edit(part, (f) => (f.renew ? { part: f.part, show: f.show, hide: [] } : { part: f.part, show: f.show, hide: [], renew: true }));
 
   if (cards.parts.length === 0) return null;
   return (
@@ -54,7 +60,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
       <input type="hidden" name="comment" value="" />
       <input type="hidden" name="summary" value="Cards on screen" />
       <input type="hidden" name="card_change" value="1" />
-      <input type="hidden" name="card_fixes" value={JSON.stringify(fixes.filter((f) => !isPlainCardFix(f)))} />
+      <input type="hidden" name="card_fixes" value={JSON.stringify(fixes.filter((f) => !isPlainCardFix(f)).map(sent))} />
 
       <ul className="space-y-2">
         {cards.parts.map((p) => {
@@ -119,6 +125,18 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
                   </Button>
                 )}
               </div>
+              {f.renew ? (
+                <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">Look for (optional)</span>
+                  <input
+                    className={`${field} min-w-0 flex-1`}
+                    maxLength={80}
+                    value={f.search ?? ""}
+                    placeholder={p.search ?? "e.g. air mattress bedroom"}
+                    onChange={(e) => edit(p.part, (x) => ({ ...x, search: e.target.value }))}
+                  />
+                </label>
+              ) : null}
               {f.renew ? (
                 <p className="mt-2 text-xs text-amber-600">
                   The AI picks new pictures for this part when you apply (never ones already in this video; if none fits, the old ones stay). The preview shows where they will go, with the old pictures.
