@@ -1,6 +1,6 @@
 // QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
 import { describe, expect, it, vi } from "vitest";
-import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY, WORDS_STUDIO_ONLY, CARDS_STUDIO_ONLY } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY, WORDS_STUDIO_ONLY, CARDS_STUDIO_ONLY, NEW_BROLL_TEMPLATE_ONLY, NO_BROLL_PARTS } from "@/lib/qa/revision";
 import { faceSettingsOf, templatePlanSchema } from "@/lib/template-edit";
 import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
 import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
@@ -320,5 +320,57 @@ describe("Words on screen (owner, 18 Dec 2026): the team fixes a big word by han
       return ctx;
     };
     await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", cards: [card] }, { store: store(other()), start: vi.fn() })).rejects.toThrow(CARDS_STUDIO_ONLY);
+  });
+});
+
+describe("New B-roll (owner, 19 Dec 2026): Pick new B-roll on an upload, New pictures in the Cards box", () => {
+  const point = (n: number, search: string | null) => ({ n, role: "point", start_s: n * 2, end_s: n * 2 + 2, line: `part ${n}`, search, backup: null, media: null });
+  const brollManifest = {
+    ...manifest,
+    scene_plan: null,
+    music: { bed_id: "storage:a.mp3", gain_db: -16 },
+    template_plan: {
+      template: "clean_minimal",
+      parts: [{ n: 1, role: "hook", start_s: 0, end_s: 2, line: "Hi", search: null, backup: null, media: null }, point(2, "coffee"), point(3, null), point(4, "beach")],
+    },
+  };
+  const ctxWith = (m: Record<string, unknown>) => {
+    const ctx = context("team_review", m as never);
+    Object.assign(ctx.video, { final_path: "final/b/v/runs/run_1.mp4" });
+    return ctx;
+  };
+  const form = (fields: Record<string, string>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ video_id: videoId, changes: "[]", ...fields })) f.set(k, v);
+    return f;
+  };
+
+  it("the form's Pick new B-roll asks for all parts", () => {
+    expect(startFromForm(form({ renew_all: "1" }))).toMatchObject({ renew: "all", changes: [] });
+    expect(startFromForm(form({}))).toBeNull();
+  });
+
+  it("marks every part that shows B-roll; the rest of the plan and the music stay; never the sound-only remix", async () => {
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "Pick new B-roll", admin: "a@b.c", renew: "all" }, { store: store(ctxWith(brollManifest)), start });
+    const job = (start.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(job).toMatchObject({ templatePlan: { template: "clean_minimal", renew_parts: [2, 4] }, musicName: "a.mp3" });
+    expect(job.audioOnly).toBeUndefined();
+  });
+
+  it("refused on a video with no template, or with no B-roll parts", async () => {
+    await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", renew: "all" }, { store: store(ctxWith(manifest)), start: vi.fn() })).rejects.toThrow(NEW_BROLL_TEMPLATE_ONLY);
+    const none = { ...brollManifest, template_plan: { ...brollManifest.template_plan, parts: brollManifest.template_plan.parts.slice(0, 1) } };
+    await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", renew: "all" }, { store: store(ctxWith(none)), start: vi.fn() })).rejects.toThrow(NO_BROLL_PARTS);
+  });
+
+  it("the Cards box's New pictures is a change on its own and reaches the plan", async () => {
+    const renew = { part: 2, show: "auto" as const, hide: [], renew: true };
+    expect(startFromForm(form({ card_change: "1", card_fixes: JSON.stringify([renew]) }))?.cards).toEqual([renew]);
+    const studio = { ...brollManifest, template_plan: { ...brollManifest.template_plan, template: "studio_pop" } };
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "Cards on screen", admin: "a@b.c", cards: [renew] }, { store: store(ctxWith(studio)), start });
+    const job = (start.mock.calls[0] as unknown as [{ templatePlan: { card_fixes: unknown[] } }])[0];
+    expect(job.templatePlan.card_fixes).toEqual([renew]);
   });
 });

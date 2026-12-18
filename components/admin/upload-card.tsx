@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, RotateCcw, Trash2 } from "lucide-react";
+import { Download, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import { changeUploadLookAction, deleteUploadAction, previewUploadRevisionAction, retryUploadAction, saveWordsAction, startUploadRevisionAction, uploadBackgroundPhotoLinkAction } from "@/app/(app)/admin/upload/actions";
 import { BackgroundChoice } from "@/components/background-choice";
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ActionState } from "@/lib/plain-error";
 import type { SceneRow } from "@/lib/qa/revision";
+import { IDLE_REVISION, type RevisionState } from "@/lib/qa/revision-form";
 import type { FaceSettings } from "@/lib/template-edit";
 import { isStudioTemplate, VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
@@ -61,6 +62,12 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
   }, IDLE);
   const [sure, setSure] = useState(false);
   const [lookState, changeLook, changing] = useActionState(changeUploadLookAction, IDLE);
+  // "Pick new B-roll" (owner, 19 Dec 2026): new clips for every B-roll part; words, look and music stay.
+  const [brollState, newBroll, picking] = useActionState(async (previous: RevisionState, formData: FormData) => {
+    const result = await startUploadRevisionAction(previous, formData);
+    announce({ tone: result.status === "ok" ? "done" : "failed", title: item.title, text: result.message });
+    return result;
+  }, IDLE_REVISION);
   const [look, setLook] = useState<LookChoice>(item.look.template ?? "none");
   const [personName, setPersonName] = useState(item.look.personName);
   const [personRole, setPersonRole] = useState(item.look.personRole);
@@ -114,6 +121,24 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
             face={item.face}
             uploaded
           />
+        ) : null}
+
+        {ready && !item.busy && item.look.template && item.finalPath ? (
+          <form action={newBroll} className="space-y-2 rounded-xl border p-3" aria-busy={picking}>
+            <h3 className="text-sm font-medium">Change the B-roll</h3>
+            <p className="text-muted-foreground text-xs">
+              The AI picks new clips for every part that shows B-roll (not the ones in this video) and the video is made again. The words, the look and the music stay. A few cents of AI, no HeyGen. For one part only, use &ldquo;New pictures&rdquo; in Cards on screen.
+            </p>
+            <input type="hidden" name="video_id" value={item.id} />
+            <input type="hidden" name="changes" value="[]" />
+            <input type="hidden" name="comment" value="" />
+            <input type="hidden" name="summary" value="Pick new B-roll" />
+            <input type="hidden" name="renew_all" value="1" />
+            <Button type="submit" variant="outline" size="sm" disabled={picking}>
+              <RefreshCw aria-hidden /> {picking ? "Starting…" : "Pick new B-roll"}
+            </Button>
+            {brollState.status === "error" ? <p role="status" className="text-destructive text-sm">{brollState.message}</p> : null}
+          </form>
         ) : null}
 
         {(ready || item.status === "failed") && !item.busy && item.words ? (

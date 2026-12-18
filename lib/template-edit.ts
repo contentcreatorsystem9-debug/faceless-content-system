@@ -81,6 +81,7 @@ export const cardFixSchema = z.object({
   part: z.number().int().min(1).max(40),
   show: z.enum(CARD_SHOWS),
   hide: z.array(z.string().min(1).max(200)).max(MAX_HIDDEN_CARDS),
+  renew: z.boolean().optional(),
 });
 
 export const templatePlanSchema = z.object({
@@ -118,6 +119,12 @@ export const templatePlanSchema = z.object({
     .optional(),
   /** Studio Pop: the team's hand fixes of the picture cards (QA box "Cards on screen"). Kept for re-edits. */
   card_fixes: z.array(cardFixSchema).max(40).optional(),
+  /**
+   * Parts that get NEW pictures on the next edit ("Pick new B-roll" on an upload, or "New pictures"
+   * in the Cards box): fresh stock offers, the AI's picture check, never a clip this video already
+   * has. Used once: the edit that fetches them saves the plan without it (lib/broll-renew.ts).
+   */
+  renew_parts: z.array(z.number().int().min(1).max(40)).max(40).optional(),
   /** Studio Pop: how the system showed each part's pictures in the last edit (shown in the QA box). */
   card_places: z
     .array(z.object({ part: z.number().int().min(1).max(40), show: z.enum(["circle", "wall", "two", "one", "none", "phone"]) }))

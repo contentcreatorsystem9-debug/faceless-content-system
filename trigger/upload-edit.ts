@@ -138,6 +138,8 @@ export const uploadEditTask = schemaTask({
         },
         progress: createEditProgressWriter(UPLOAD_BRAND, id),
         director,
+        // New pictures for the parts a re-edit asks for ("Pick new B-roll", Cards box "New pictures").
+        stock: { search: getCardSearch(), loadPreview: loadCardPreview },
       });
       logger.log("Upload edit finished", { id, status: outcome.status });
       return outcome;

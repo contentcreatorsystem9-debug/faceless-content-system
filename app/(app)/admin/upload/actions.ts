@@ -22,6 +22,7 @@ import { extensionOf, isBusy, UPLOAD_EXTENSIONS, type UploadMeta } from "@/lib/u
 import { correctedPlan, correctedTemplatePlan, ctaOf, hookOf } from "@/lib/uploads/script";
 import { getUpload, removeUpload, saveUpload, sourceExists, sourceUploadLink, uploadContext, uploadRevisionStore } from "@/lib/uploads/store";
 import type { uploadEditTask } from "@/trigger/upload-edit";
+import { cardsAppliedMessage, NEW_BROLL_STARTED } from "@/lib/card-fix";
 
 // Admin → Upload & Edit. Admin FIRST in every action, then the input is checked.
 
@@ -265,8 +266,10 @@ export async function startUploadRevisionAction(_prev: RevisionState, formData: 
     const applied = [input.music ? trackLabel(input.music) : "", input.volume ? `volume ${input.volume}%` : ""].filter(Boolean).join(", ");
     return {
       status: "ok",
-      message: input.cards
-        ? "Cards on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen."
+      message: input.renew
+        ? NEW_BROLL_STARTED
+        : input.cards
+        ? cardsAppliedMessage(input.cards)
         : input.words
         ? "Words on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen."
         : input.face

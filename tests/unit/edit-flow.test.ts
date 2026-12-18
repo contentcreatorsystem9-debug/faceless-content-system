@@ -362,6 +362,46 @@ describe("runEditJob", () => {
       expect(manifest.broll_credits.map((c) => c.clip)).toEqual(["pexels:1"]);
     });
 
+    // New B-roll (owner, 19 Dec 2026): "Pick new B-roll" on an upload / "New pictures" in the Cards box.
+    it("new pictures for the asked parts: fresh offers checked by the AI, never a clip the video has, used once", async () => {
+      const m = memory();
+      const template = okTemplate();
+      const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
+      const offered = [card("pexels:1"), card("pexels:7"), card("pexels:8")];
+      const search = vi.fn(async (_keyword: string, kind: "video" | "photo") => (kind === "video" ? offered : []));
+      const loadPreview = vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "x" }));
+      // The AI says the 2nd picture it is shown fits (pexels:1 is never shown: the video already has it).
+      const pick = vi.fn(async () => [2]);
+      const outcome = await runEditJob(
+        { ...scenesJob, templatePlan: { ...templatePlan, renew_parts: [2] } },
+        { ...m, template, cardDownload, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary(), director: { pick } as never, stock: { search, loadPreview } },
+      );
+      expect(outcome.status).toBe("edited");
+      expect(search).toHaveBeenCalledWith("coffee shop", "video");
+      expect(loadPreview.mock.calls.map((c) => (c as unknown as [{ id: string }])[0].id)).toEqual(["pexels:7", "pexels:8"]);
+      expect(cardDownload.mock.calls.map((c) => c[0].id)).toEqual(["pexels:8"]);
+      const manifest = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest);
+      expect(manifest.template_plan?.parts[1]!.media?.id).toBe("pexels:8");
+      // Used once: the saved plan has no mark left, so the next re-edit keeps these pictures.
+      expect(manifest.template_plan?.renew_parts).toBeUndefined();
+    });
+
+    it("new pictures asked but nothing fits (or no stock search): the part keeps its pictures", async () => {
+      for (const deps of [{ director: { pick: vi.fn(async () => []) } as never, stock: { search: vi.fn(async () => [card("pexels:9")]), loadPreview: vi.fn(async () => ({ mediaType: "image/jpeg" as const, data: "x" })) } }, {}]) {
+        const m = memory();
+        const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
+        const outcome = await runEditJob(
+          { ...scenesJob, templatePlan: { ...templatePlan, card_fixes: [{ part: 2, show: "auto" as const, hide: [], renew: true }] } },
+          { ...m, template: okTemplate(), cardDownload, ffmpeg: okFfmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary(), ...deps },
+        );
+        expect(outcome.status).toBe("edited");
+        expect(cardDownload.mock.calls.map((c) => c[0].id)).toEqual(["pexels:1"]);
+        const plan = editManifestSchema.parse((m.row as Record<string, unknown>).edit_manifest).template_plan!;
+        expect(plan.parts[1]!.media?.id).toBe("pexels:1");
+        expect(plan.card_fixes?.some((f) => f.renew)).toBeFalsy();
+      }
+    });
+
     // Studio Pop part 3 (owner + Sir, 16 Dec 2026): HeyGen's transparent render (WebM with alpha).
     const studioRun = async (
       rawBytes: Uint8Array | null,

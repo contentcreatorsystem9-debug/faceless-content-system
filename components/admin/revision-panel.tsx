@@ -93,8 +93,8 @@ export function RevisionPanel({
         <p className="text-muted-foreground text-xs">
           {musicOnly
             ? face?.template === "studio_pop"
-              ? "This video is on Studio Pop: change its clips with “Pick new B-roll” above. Here you can change the words, the cards and the music. No HeyGen cost."
-              : "This video is on a template: change its clips with “Pick new B-roll” above. Here you can change the face position and the music. No HeyGen cost."
+              ? "This video is on Studio Pop: change all its clips with “Pick new B-roll”, or one part’s pictures with “New pictures” in Cards on screen. Here you can change the words, the cards and the music. No HeyGen cost."
+              : "This video is on a template: change its clips with “Pick new B-roll”. Here you can change the face position and the music. No HeyGen cost."
             : uploaded
               ? "Only the scenes you name change."
               : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}

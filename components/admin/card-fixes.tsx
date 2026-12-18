@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { RefreshCw, RotateCcw } from "lucide-react";
 import { useActionState, useState } from "react";
 import { announce } from "@/components/progress/announcer";
 import { PreviewPair, previewCardList, previewWord } from "@/components/admin/scene-preview";
@@ -19,7 +19,8 @@ type Cards = NonNullable<FaceSettings["cards"]>;
 
 const field = "border-input bg-background rounded-md border px-2 py-1 text-sm";
 const blank = (part: number): CardFix => ({ part, show: "auto", hide: [] });
-const same = (a: CardFix, b: CardFix) => a.show === b.show && a.hide.length === b.hide.length && a.hide.every((id) => b.hide.includes(id));
+const same = (a: CardFix, b: CardFix) =>
+  a.show === b.show && !!a.renew === !!b.renew && a.hide.length === b.hide.length && a.hide.every((id) => b.hide.includes(id));
 
 export function CardFixes({ videoId, cards, start, previews = [], words = null }: { videoId: string; cards: Cards; start: Action; previews?: FaceSettings["previews"]; words?: FaceSettings["words"] }) {
   const saved = (part: number) => cards.fixes.find((f) => f.part === part) ?? blank(part);
@@ -36,6 +37,8 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
 
   const edit = (part: number, change: (f: CardFix) => CardFix) => setFixes((all) => all.map((f) => (f.part === part ? change(f) : f)));
   const toggle = (part: number, id: string) => edit(part, (f) => ({ ...f, hide: f.hide.includes(id) ? f.hide.filter((x) => x !== id) : [...f.hide, id] }));
+  // New pictures replace all of this part's pictures, so leaving some out no longer means anything.
+  const renew = (part: number) => edit(part, (f) => (f.renew ? { part: f.part, show: f.show, hide: [] } : { ...f, hide: [], renew: true }));
 
   if (cards.parts.length === 0) return null;
   return (
@@ -43,7 +46,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
       <div>
         <h4 className="text-sm font-medium">Cards on screen</h4>
         <p className="text-muted-foreground text-xs">
-          Don&apos;t like a picture? Tap it to leave it out. Change how a part shows its pictures and watch the picture beside it change. When it looks right, apply: the video is drawn again with the same music. Free: no AI, no HeyGen.
+          Don&apos;t like a picture? Tap it to leave it out, or press &ldquo;New pictures&rdquo; and the AI picks other ones for that part (a few cents). Change how a part shows its pictures and watch the picture beside it change. When it looks right, apply: the video is drawn again with the same music. No HeyGen.
         </p>
       </div>
       <input type="hidden" name="video_id" value={videoId} />
@@ -79,19 +82,20 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {p.pictures.map((pic) => {
-                  const out = f.hide.includes(pic.id);
+                  const out = f.hide.includes(pic.id) || !!f.renew;
                   return (
                     <button
                       key={pic.id}
                       type="button"
                       onClick={() => toggle(p.part, pic.id)}
+                      disabled={!!f.renew}
                       aria-pressed={out}
                       aria-label={out ? "Put this picture back" : "Leave this picture out"}
                       className={`relative h-24 w-14 overflow-hidden rounded-md border-2 ${out ? "border-destructive opacity-40" : "border-transparent"}`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element -- stock thumbnails from Pexels / Pixabay */}
                       <img src={pic.thumb} alt="" className="h-full w-full object-cover" />
-                      {out ? <span className="bg-destructive absolute inset-x-0 bottom-0 text-[10px] font-semibold text-white">Left out</span> : null}
+                      {out ? <span className="bg-destructive absolute inset-x-0 bottom-0 text-[10px] font-semibold text-white">{f.renew ? "Replaced" : "Left out"}</span> : null}
                     </button>
                   );
                 })}
@@ -104,14 +108,22 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
                     </option>
                   ))}
                 </select>
-                {(f.show === "circle" || f.show === "wall") && left < 2 ? <span className="text-xs text-amber-600">Needs 2 or more pictures; shows them beside the speaker instead.</span> : null}
-                {left === 0 && f.show !== "none" ? <span className="text-xs text-amber-600">All pictures left out: this part shows its words only.</span> : null}
+                <Button type="button" size="sm" variant={f.renew ? "default" : "outline"} aria-pressed={!!f.renew} onClick={() => renew(p.part)}>
+                  <RefreshCw className="size-4" /> {f.renew ? "New pictures: on" : "New pictures"}
+                </Button>
+                {(f.show === "circle" || f.show === "wall") && left < 2 && !f.renew ? <span className="text-xs text-amber-600">Needs 2 or more pictures; shows them beside the speaker instead.</span> : null}
+                {left === 0 && f.show !== "none" && !f.renew ? <span className="text-xs text-amber-600">All pictures left out: this part shows its words only.</span> : null}
                 {isPlainCardFix(f) ? null : (
                   <Button type="button" size="sm" variant="ghost" onClick={() => edit(p.part, () => blank(p.part))}>
                     <RotateCcw className="size-4" /> Reset
                   </Button>
                 )}
               </div>
+              {f.renew ? (
+                <p className="mt-2 text-xs text-amber-600">
+                  The AI picks new pictures for this part when you apply (never ones already in this video; if none fits, the old ones stay). The preview shows where they will go, with the old pictures.
+                </p>
+              ) : null}
               {scene ? null : <p className="text-muted-foreground mt-2 text-xs">No preview yet: it comes with the next edit of this video.</p>}
               </div>
             </li>

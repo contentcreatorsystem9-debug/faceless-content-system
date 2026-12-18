@@ -115,6 +115,7 @@ export function startFromForm(form: FormData): {
   face?: FaceChange;
   words?: WordFix[];
   cards?: CardFix[];
+  renew?: "all";
 } | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   let raw: unknown;
@@ -129,7 +130,9 @@ export function startFromForm(form: FormData): {
   const face = faceOf(form);
   const words = wordsOf(form);
   const cards = cardsOf(form);
-  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words && !cards)) return null;
+  // "Pick new B-roll" (Upload & Edit): new pictures for every B-roll part.
+  const renew = form.get("renew_all") === "1" ? ("all" as const) : undefined;
+  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words && !cards && !renew)) return null;
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? ""),
@@ -140,5 +143,6 @@ export function startFromForm(form: FormData): {
     ...(face ? { face } : {}),
     ...(words ? { words } : {}),
     ...(cards ? { cards } : {}),
+    ...(renew ? { renew } : {}),
   };
 }

@@ -16,6 +16,7 @@ import { proposeRevision, startEditAnyway, startRevision } from "@/lib/qa/revisi
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
 import { ACTION_LABELS } from "@/lib/scene-revision";
 import type { editVideoTask } from "@/trigger/edit-video";
+import { cardsAppliedMessage, NEW_BROLL_STARTED } from "@/lib/card-fix";
 
 // p5-b3: Admin → QA queue → Approve / Reject (Gate 6). Admin FIRST, then zod (approve: every
 // checklist box; reject: a reason), then rpc review_queued_video (only a video still in the queue,
@@ -83,8 +84,10 @@ export async function startRevisionAction(_prev: RevisionState, formData: FormDa
     const applied = [input.music ? trackLabel(input.music) : "", input.volume ? `volume ${input.volume}%` : ""].filter(Boolean).join(", ");
     return {
       status: "ok",
-      message: input.cards
-        ? "Cards on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen."
+      message: input.renew
+        ? NEW_BROLL_STARTED
+        : input.cards
+        ? cardsAppliedMessage(input.cards)
         : input.words
         ? "Words on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen."
         : input.face

@@ -7,7 +7,8 @@ import path from "node:path";
 import { z } from "zod";
 import { logAdminError } from "@/lib/admin-errors";
 import { scriptOutput } from "@/lib/ai-schemas";
-import { getBrollProvider, planBroll, type BrollProvider, type Orientation } from "@/lib/broll";
+import { getBrollProvider, planBroll, type BrollProvider, type Orientation, type StockCard } from "@/lib/broll";
+import { renewBroll, withoutRenew } from "@/lib/broll-renew";
 import { CAPTION_STYLES, CAPTION_STYLE_NAMES, alignWords, buildAss, groupPages } from "@/lib/captions";
 import { ffprobeBin, ffmpegBin, parseProbe, probeArgs } from "@/lib/clip-checks/media";
 import { buildEditArgs, buildRemixArgs, buildLoudnessMeasureArgs, endHoldFor, notYetApplied, type BrollCut, type EditExtras } from "@/lib/edit";
@@ -33,7 +34,7 @@ import { BROLL_SCENES, planScenes, progressIn, STYLE_KIT_NAMES, type Beat, type 
 import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
-import type { CardDownload } from "@/lib/stock-cards";
+import type { CardDownload, CardSearch } from "@/lib/stock-cards";
 import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
 import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
@@ -228,6 +229,12 @@ export type EditDeps = {
   director?: Director;
   /** How far the edit is (percent, step name). Optional; it never affects the edit. */
   progress?: (percent: number, stage: string) => void;
+  /**
+   * The free stock search and its preview pictures (lib/stock-cards.ts), for a template video whose
+   * plan asks for NEW pictures in some parts (renew_parts, lib/broll-renew.ts). The director checks
+   * them. Without it (or without a director) the parts keep their pictures.
+   */
+  stock?: { search: CardSearch; loadPreview: (card: StockCard) => Promise<ClaudeImage> };
   /** Where the face is in the raw video (lib/face-find.ts), for the template's face shapes; null = not found. */
   findFace?: (file: string, durationS: number, workDir: string) => Promise<FaceFit | null>;
   /**
@@ -784,7 +791,19 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
     const makeTemplate = async (
       given: TemplatePlan,
     ): Promise<{ file: string; scenes: NonNullable<EditManifest["scenes"]>; clicks: number[]; cues?: SfxCue[]; plan: TemplatePlan; cardS: number }> => {
-      const plan: TemplatePlan = { ...given, parts: given.parts.map((p) => ({ ...p })) };
+      let plan: TemplatePlan = { ...given, parts: given.parts.map((p) => ({ ...p })) };
+      // New pictures for some parts ("Pick new B-roll" on an upload, "New pictures" in the Cards box).
+      if (given.renew_parts?.length || given.card_fixes?.some((f) => f.renew)) {
+        if (deps.stock && deps.director) {
+          deps.progress?.(SCENES_SEARCH_END * 0.2, "searching");
+          const renewal = await renewBroll(plan, { search: deps.stock.search, loadPreview: deps.stock.loadPreview, director: deps.director }, avoided);
+          plan = renewal.plan;
+          console.info(`[edit] new b-roll video=${video.id} renewed=${renewal.renewed.join(",") || "none"} kept=${renewal.kept.join(",") || "none"}`);
+        } else {
+          plan = withoutRenew(plan);
+          console.warn(`[edit] new b-roll asked for video=${video.id} but this edit has no stock search; the pictures stay`);
+        }
+      }
       const download = deps.cardDownload ?? (await import("@/lib/stock-cards")).downloadCard;
       const media: Record<string, { file: string; duration_s: number; still?: boolean }> = {};
       const labels: Record<number, string> = {};
@@ -1316,7 +1335,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
       ...(scenesManifest ? { scene_plan_by: planBy } : {}),
       scene_plan: scenesManifest ? drawnPlan : null,
       // A failed template keeps its plan, so a rebuild or "Pick new B-roll" still has the parts.
-      ...(job.templatePlan ? { template_plan: templateDrawn ?? job.templatePlan } : {}),
+      ...(job.templatePlan ? { template_plan: templateDrawn ?? withoutRenew(job.templatePlan) } : {}),
       ...(scenesManifest ? { cta_clicks: clicks } : {}),
       ...(templateCues && templateCues.length > 0 ? { sfx_cues: templateCues } : {}),
       ...(cardS > 0 ? { end_card_s: cardS } : {}),

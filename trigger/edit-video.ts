@@ -9,6 +9,7 @@ import { EDIT } from "../lib/qa/config";
 import { afterEditTask, editCrashed, resyncAfterEdit, type NextTask } from "../lib/qa/pipeline";
 import { createPipelineStore } from "../lib/qa/pipeline-store";
 import { createDirector } from "../lib/scene-director";
+import { getCardSearch, loadCardPreview } from "../lib/stock-cards";
 import { startNext } from "./next-step";
 
 // The editor (Phase 4): raw HeyGen MP4 → 1080x1920, 30 fps reel with
@@ -91,6 +92,8 @@ export const editVideoTask = schemaTask({
           if (!gate) throw new Error("the video has no brand to direct for");
           return gate.brand;
         }, (task, context) => runClaudeTask(task, context)),
+        // New pictures for the parts a re-edit asks for (Cards box "New pictures").
+        stock: { search: getCardSearch(), loadPreview: loadCardPreview },
       });
       logger.log("Edit finished", { videoId: payload.videoId, status: outcome.status });
       // p5-a2: an edit that reached final_qa goes to Gate 4 (technical-qa), one key per edit run.

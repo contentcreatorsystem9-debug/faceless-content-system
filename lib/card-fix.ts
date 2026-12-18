@@ -22,11 +22,27 @@ export const CARD_SHOW_LABELS: Record<PlacedShow | "auto", string> = {
   phone: "Phone feed",
 };
 
-/** hide: ids of the pictures (stock card ids) left out of this part. */
-export type CardFix = { part: number; show: CardShow; hide: string[] };
+/**
+ * hide: ids of the pictures (stock card ids) left out of this part. renew: fetch NEW pictures for this
+ * part on the next edit (the AI checks them like the first pick; owner, 19 Dec 2026). It is used once:
+ * the edit that fetches them saves the fix without it.
+ */
+export type CardFix = { part: number; show: CardShow; hide: string[]; renew?: boolean };
 export type PlacedCards = { part: number; show: PlacedShow };
 
 export const MAX_HIDDEN_CARDS = 8;
 
+/** What the team is told after "Apply" in the Cards box. */
+export function cardsAppliedMessage(fixes: CardFix[]): string {
+  const renew = fixes.filter((f) => f.renew).map((f) => f.part);
+  if (renew.length === 0) return "Cards on screen applied. The video is being drawn again (a few minutes), with the same clips and music. No AI and no HeyGen.";
+  const parts = renew.length === 1 ? `part ${renew[0]}` : `parts ${renew.join(", ")}`;
+  return `Cards on screen applied. The AI is picking new pictures for ${parts} (it looks at them first; if none fits, the old ones stay), then the video is drawn again with the same music. A few minutes; a few cents of AI, no HeyGen.`;
+}
+
+/** What the team is told after "Pick new B-roll" on an upload. */
+export const NEW_BROLL_STARTED =
+  "New B-roll is being picked: the AI looks for new clips for every part that shows B-roll (never the ones in this video; where none fits, the old one stays). The words, the look and the music stay. A few minutes; a few cents of AI, no HeyGen.";
+
 /** A fix that changes nothing is not saved. */
-export const isPlainCardFix = (f: CardFix) => f.show === "auto" && f.hide.length === 0;
+export const isPlainCardFix = (f: CardFix) => f.show === "auto" && f.hide.length === 0 && !f.renew;
