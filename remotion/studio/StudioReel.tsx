@@ -112,7 +112,14 @@ export type StudioEl =
   | ({ kind: "pixelCorners"; dur: number } & At)
   | ({ kind: "disc"; x: number; y: number; r: number } & At)
   | ({ kind: "wall"; items: { x: number; y: number; w: number; h: number; at: number; src?: string; swap?: string; swapAt?: number; caption?: string; text?: string[] }[] } & At)
-  | ({ kind: "reels"; w: number; h: number; items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string }[] } & At);
+  | ({
+      kind: "reels";
+      w: number;
+      h: number;
+      items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string }[];
+      /** With the cut-out: each card flies once round the head on this ring (behind it, then in front), then lands. */
+      orbit?: { cx: number; cy: number; rx: number; ry: number };
+    } & At);
 
 export type StudioBeat = { start: number; end: number; els: StudioEl[] };
 
@@ -1280,26 +1287,56 @@ function Drag({ el }: { el: Extract<StudioEl, { kind: "drag" }> }) {
   );
 }
 
-/** Two glowing red strands that twist down over the speaker, then draw away (red reel). */
-function Helix({ el }: { el: Extract<StudioEl, { kind: "helix" }> }) {
+/**
+ * Two glowing red strands twisting round the speaker like a DNA ribbon, travelling UP the body from the
+ * legs to the head and on through the word above it (the red reel, "a motion graphics"). Each strand is
+ * thick and bright where it is near the camera and thin and dim where it is at the back; the back half
+ * is drawn behind the cut-out speaker, the front half over them. The ends taper and fade.
+ */
+function Helix({ el, side }: { el: Extract<StudioEl, { kind: "helix" }>; side: "back" | "front" }) {
   const t = useT();
-  const p = easeOut((t - el.at) / 0.6);
-  const q = easeOut((t - el.out) / 0.4);
-  const strand = (phase: number) => {
-    const pts: string[] = [];
-    for (let i = 0; i <= 60; i++) {
-      const f = i / 60;
-      const y = el.top + (el.bottom - el.top) * f;
-      const x = el.x + Math.sin(f * Math.PI * 2.2 + phase) * el.amp * (0.6 + 0.4 * Math.sin(f * Math.PI));
-      pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+  const travel = Math.max(0.8, el.out - el.at);
+  const life = t - el.at;
+  if (life < 0 || life > travel + 0.05) return null;
+  const p = smooth(life / travel);
+  const span = el.bottom - el.top;
+  const len = span * 0.62;
+  // The window's top end: from the bottom of the body to just past the top (the word).
+  const head = el.bottom - (span + len) * p;
+  const wave = el.amp * 3.4;
+  const N = 70;
+  const segs: ReactNode[] = [];
+  for (const ph of [0, Math.PI]) {
+    let prev: { x: number; y: number } | undefined;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const y = head + len * u;
+      const phi = ((y - el.top) / wave) * Math.PI * 2 + life * 4.2 + ph;
+      // Wider round the middle of the body, narrower at the ends (it wraps a body, not a pole).
+      const reach = 0.75 + 0.25 * Math.sin(clamp01((y - el.top) / span) * Math.PI);
+      const x = el.x + Math.sin(phi) * el.amp * reach;
+      const z = Math.cos(phi);
+      const pt = { x, y };
+      if (prev) {
+        const taper = Math.sin(u * Math.PI);
+        const edge = clamp01((y - el.top + 40) / 120) * clamp01((el.bottom + 40 - y) / 120);
+        const near = (z + 1) / 2;
+        const show = taper * edge;
+        if (show > 0.02 && (z >= 0) === (side === "front")) {
+          const w = (3 + 11 * near) * (0.35 + 0.65 * taper);
+          segs.push(
+            <line key={`${ph}-${i}`} x1={prev.x} y1={prev.y} x2={x} y2={y} stroke={C.red} strokeWidth={w} strokeLinecap="round" opacity={(0.35 + 0.65 * near) * show} />,
+          );
+          if (near > 0.55)
+            segs.push(<line key={`c${ph}-${i}`} x1={prev.x} y1={prev.y} x2={x} y2={y} stroke={tint(0.6)} strokeWidth={w * 0.32} strokeLinecap="round" opacity={(near - 0.55) * 2 * show} />);
+        }
+      }
+      prev = pt;
     }
-    return pts.join(" ");
-  };
+  }
   return (
-    <svg style={{ position: "absolute", left: 0, top: 0, filter: `drop-shadow(0 0 6px rgba(${C.rgb},0.9)) drop-shadow(0 0 16px rgba(${C.rgb},0.6))` }} width={1080} height={1920}>
-      {[0, Math.PI].map((ph, i) => (
-        <path key={i} d={strand(ph)} fill="none" stroke={`${tint(0.04)}`} strokeWidth={7} strokeLinecap="round" pathLength={1} strokeDasharray={`${Math.max(0, p - q)} 1`} strokeDashoffset={-q} />
-      ))}
+    <svg style={{ position: "absolute", left: 0, top: 0, filter: `drop-shadow(0 0 6px rgba(${C.rgb},1)) drop-shadow(0 0 22px rgba(${C.rgb},0.7))` }} width={1080} height={1920}>
+      {segs}
     </svg>
   );
 }
@@ -1353,16 +1390,65 @@ function Disc({ el }: { el: Extract<StudioEl, { kind: "disc" }> }) {
 }
 
 /** Four reel cards around the speaker: each spins in on the spot (blurred while turning), then rocks gently. */
-function Reels({ el }: { el: Extract<StudioEl, { kind: "reels" }> }) {
+function Reels({ el, side }: { el: Extract<StudioEl, { kind: "reels" }>; side: "back" | "front" }) {
   const { fps } = useVideoConfig();
   return (
     <>
       {el.items.map((it, i) => (
         <Sequence key={i} from={Math.round(it.at * fps)} layout="none">
-          <ReelCard it={it} i={i} w={el.w} h={el.h} />
+          {el.orbit ? <OrbitCard it={it} i={i} w={el.w} h={el.h} o={el.orbit} side={side} /> : <ReelCard it={it} i={i} w={el.w} h={el.h} />}
         </Sequence>
       ))}
     </>
+  );
+}
+
+/** Where an orbiting card is `life` seconds after it starts: once round the head, then into its place. */
+function orbitAt(it: { x: number; y: number; dir?: 1 | -1 }, o: { cx: number; cy: number; rx: number; ry: number }, life: number) {
+  const FLY = 1.05;
+  const p = clamp01(life / FLY);
+  const k = easeOut(p);
+  const fx = (it.x - o.cx) / o.rx;
+  const fy = (it.y - o.cy) / o.ry;
+  const end = Math.atan2(fy, fx);
+  const th = end - (it.dir ?? 1) * (1 - k) * Math.PI * 2;
+  const land = smooth((p - 0.55) / 0.45);
+  const r = 1 + (Math.hypot(fx, fy) - 1) * land;
+  const z = Math.sin(th) * (1 - land) + land; // 1 = right at the camera, -1 = behind the head
+  return { x: o.cx + o.rx * r * Math.cos(th), y: o.cy + o.ry * r * Math.sin(th), z, th, land, p };
+}
+
+/**
+ * A reel card that flies once round the speaker's head (the reference reels' cards round the head):
+ * small, soft and hidden by the head while it passes behind, big and sharp in front, blurred along
+ * its path while it moves fast, then it settles into its place with a small bounce and floats.
+ */
+function OrbitCard({ it, i, w, h, o, side }: { it: Extract<StudioEl, { kind: "reels" }>["items"][number]; i: number; w: number; h: number; o: { cx: number; cy: number; rx: number; ry: number }; side: "back" | "front" }) {
+  const life = useT();
+  const now = orbitAt(it, o, life);
+  if ((now.z >= 0) !== (side === "front")) return null;
+  const before = orbitAt(it, o, life - 1 / 30);
+  const vx = now.x - before.x;
+  const vy = now.y - before.y;
+  const near = (now.z + 1) / 2;
+  const bounce = now.p >= 1 ? 1 + 0.05 * Math.sin(clamp01((life - 1.05) / 0.4) * Math.PI) : 1;
+  const scale = (0.5 + 0.5 * near) * bounce;
+  const floatY = now.p >= 1 ? Math.sin((life - 1.05) * 1.6 + i * 1.7) * 8 : 0;
+  const turn = (1 - now.land) * -Math.cos(now.th) * 38;
+  const depthBlur = (1 - near) * 4;
+  const filter = [mb(Math.min(40, Math.abs(vx) * 0.55), Math.min(40, Math.abs(vy) * 0.55)), depthBlur > 0.4 ? `blur(${depthBlur.toFixed(1)}px)` : undefined].filter(Boolean).join(" ") || undefined;
+  return (
+    <div
+      style={centred(now.x, now.y + floatY, {
+        width: w,
+        height: h,
+        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${turn}deg) rotate(${it.tilt * now.land}deg) scale(${scale})`,
+        filter,
+        opacity: Math.min(1, life * 7) * (0.75 + 0.25 * near),
+      })}
+    >
+      <ReelFace it={it} w={w} h={h} life={life} />
+    </div>
   );
 }
 
@@ -1389,10 +1475,22 @@ function ReelCard({ it, i, w, h }: { it: Extract<StudioEl, { kind: "reels" }>["i
         opacity: Math.min(1, life * 8),
       })}
     >
-      <div style={{ position: "absolute", inset: 0, borderRadius: w * 0.11, background: "#fff", padding: 7, boxShadow: "0 26px 44px rgba(0,0,0,0.30), 0 6px 12px rgba(0,0,0,0.15)" }}>
-        {back ? (
+      {back ? (
+        <div style={{ position: "absolute", inset: 0, borderRadius: w * 0.11, background: "#fff", padding: 7, boxShadow: "0 26px 44px rgba(0,0,0,0.30), 0 6px 12px rgba(0,0,0,0.15)" }}>
           <div style={{ width: "100%", height: "100%", borderRadius: w * 0.09, background: `linear-gradient(160deg, ${tint(0.86)}, #ffffff)` }} />
-        ) : (
+        </div>
+      ) : (
+        <ReelFace it={it} w={w} h={h} life={life} />
+      )}
+    </div>
+  );
+}
+
+/** The front of a reel card: the clip playing, a profile row, the caption words popping in, a heart. */
+function ReelFace({ it, w, h, life }: { it: Extract<StudioEl, { kind: "reels" }>["items"][number]; w: number; h: number; life: number }) {
+  return (
+      <div style={{ position: "absolute", inset: 0, borderRadius: w * 0.11, background: "#fff", padding: 7, boxShadow: "0 26px 44px rgba(0,0,0,0.30), 0 6px 12px rgba(0,0,0,0.15)" }}>
+        {(
           <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: w * 0.09, overflow: "hidden", background: "#111" }}>
             <Media src={it.src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1.02 + life * 0.04})` }} />
             <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)" }} />
@@ -1422,7 +1520,6 @@ function ReelCard({ it, i, w, h }: { it: Extract<StudioEl, { kind: "reels" }>["i
           </div>
         )}
       </div>
-    </div>
   );
 }
 
@@ -1511,7 +1608,7 @@ function WallText({ lines, life, w, h }: { lines: string[]; life: number; w: num
   );
 }
 
-function Block({ el }: { el: StudioEl }) {
+function Block({ el, side }: { el: StudioEl; side: "back" | "front" }) {
   switch (el.kind) {
     case "label": return <Label el={el} />;
     case "big": return <Big el={el} />;
@@ -1538,14 +1635,17 @@ function Block({ el }: { el: StudioEl }) {
     case "retro": return <Retro el={el} />;
     case "pointer": return <PointerMove el={el} />;
     case "drag": return <Drag el={el} />;
-    case "helix": return <Helix el={el} />;
+    case "helix": return <Helix el={el} side={side} />;
     case "pixelRing": return <PixelRing el={el} />;
     case "pixelCorners": return <PixelCorners el={el} />;
     case "disc": return <Disc el={el} />;
-    case "reels": return <Reels el={el} />;
+    case "reels": return <Reels el={el} side={side} />;
     case "wall": return <Wall el={el} />;
   }
 }
+
+/** Drawn in both layers: each half decides what is behind the speaker and what is in front. */
+const twoSided = (el: StudioEl) => el.kind === "helix" || (el.kind === "reels" && el.orbit !== undefined);
 
 const isBehind = (el: StudioEl) => el.kind === "glow" || el.kind === "disc" || el.kind === "ring" || el.kind === "pixelRing" || ("behind" in el && el.behind === true);
 
@@ -1557,8 +1657,8 @@ function Layer({ beats, behind }: { beats: StudioBeat[]; behind: boolean }) {
         .filter((b) => t >= b.start && t < b.end)
         .flatMap((b, bi) =>
           b.els
-            .filter((el) => isBehind(el) === behind && t >= el.at - 0.001 && (el.until === undefined || t < el.until))
-            .map((el, i) => <Block key={`${bi}-${i}-${b.start}`} el={el} />),
+            .filter((el) => (twoSided(el) || isBehind(el) === behind) && t >= el.at - 0.001 && (el.until === undefined || t < el.until))
+            .map((el, i) => <Block key={`${bi}-${i}-${b.start}`} el={el} side={behind ? "back" : "front"} />),
         )}
     </AbsoluteFill>
   );

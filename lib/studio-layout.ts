@@ -304,11 +304,16 @@ export function layoutStudio(input: {
         ];
         const count = Math.min(4, Math.max(2, part.media.length >= 3 ? 4 : 2));
         const captions = [big ? `*${big}` : undefined, ...cardWords(part.words, 3, [big])];
+        // With the cut-out the cards fly once round the head (behind it, then in front past the chest,
+        // never over the face) and the camera pulls back as they come (the reference reels); without
+        // it they spin in on the spot.
+        if (behind) zooms.push({ start: at(0.15), end: at(0.15) + 0.9, from: 1.1, to: 1 });
         els.push({
           kind: "reels",
           at: at(0.2),
           w: 250,
           h: 390,
+          ...(behind ? { orbit: { cx: X, cy: round(headBox(face, scale).y1 + 0.3 * face.size * scale), rx: round(clamp(1.2 * face.size * scale, 300, 470)), ry: round(clamp(0.37 * face.size * scale, 90, 150)) } } : {}),
           items: slots.slice(0, count).map((slot, i) => ({
             src: part.media[i % part.media.length]!,
             x: slot.x,
@@ -481,14 +486,16 @@ export function layoutStudio(input: {
     if (bodyOk && helixCount < 3 && s - lastHelix >= 12) {
       const faceS = face.size * scale;
       const chin = H_FRAME - (H_FRAME - face.y) * scale + 0.62 * faceS;
-      const top = round(chin + 40);
-      // The loop ends 80 px under the helix: both stay above the bottom strip (pin, people, week row at y 1700+).
+      // It runs up the body from the lap, past the head and on through the word above it (the red
+      // reel); it stays above the bottom strip (pin, people, week row at y 1700+).
+      const top = round(Math.max(200, H - 0.7 * faceS));
       const bottom = round(Math.min(1600, chin + 3.2 * faceS));
-      if (bottom - top > 300) {
+      if (bottom - chin > 300) {
         const hAt = round(clamp(bigAt + 0.35, s + 0.6, e - 1));
-        const out = round(Math.min(e - 0.1, hAt + 1.5));
-        els.push({ kind: "helix", at: hAt, out, x: X + 10, top, bottom, amp: round(faceS * 0.42) });
-        els.push({ kind: "loop", at: round(hAt + 0.15), until: round(out + 0.3), x: X + 30, y: round((top + bottom) / 2 + 20), w: round(Math.min(980, faceS * 4)), h: round(bottom - top + 120), tilt: -6 });
+        const out = round(Math.min(e - 0.05, hAt + 1.3));
+        // A ring of red pixels bursts out from behind the speaker as it starts (the red reel's cut).
+        els.push({ kind: "pixelRing", at: round(hAt - 0.1), x: X, y: round(chin + 0.4 * faceS), r: round(faceS * 1.7), band: 110 });
+        els.push({ kind: "helix", at: hAt, out, x: X + 10, top, bottom, amp: round(faceS * 0.5) });
         helixCount++;
         lastHelix = s;
       }

@@ -404,14 +404,23 @@ describe("studio layout", () => {
     for (const beat of out.beats) {
       for (const el of beat.els) {
         if (el.kind !== "helix") continue;
-        // Over the body, below the chin, inside the frame, and gone before the part ends.
-        expect(el.top).toBeGreaterThan(head.y1);
-        expect(el.bottom).toBeLessThanOrEqual(1860);
+        // Runs up from well below the chin to above the head (the word), stays clear of the bottom
+        // strip, and is gone before the part ends; a pixel ring bursts out behind the speaker with it.
+        expect(el.top).toBeLessThan(head.y0);
+        expect(el.bottom).toBeGreaterThan(head.y1 + 300);
+        expect(el.bottom).toBeLessThanOrEqual(1600);
         expect(el.out).toBeLessThanOrEqual(beat.end);
-        const loop = beat.els.find((x) => x.kind === "loop" && x.at > el.at);
-        expect(loop && loop.kind === "loop" && !loop.behind).toBe(true);
+        expect(beat.els.some((x) => x.kind === "pixelRing" && Math.abs(x.at - el.at) < 0.2)).toBe(true);
       }
     }
+    // Reel cards fly round the head only with the cut-out: the back of the ring is behind the head (it
+    // hides them), the front passes the chest, never the face.
+    const reels = out.beats.flatMap((b) => b.els).filter((e) => e.kind === "reels");
+    for (const r of reels)
+      if (r.kind === "reels" && r.orbit) {
+        expect(r.orbit.cy - r.orbit.ry).toBeGreaterThan(head.y0);
+        expect(r.orbit.cy + r.orbit.ry - r.h * 0.5).toBeGreaterThan(head.y1);
+      }
     // Without the cut-out the speaker fills the frame: no helix.
     const flat = layoutStudio({ parts: layoutIn, face: null, cutout: false, followText: "follow", seed: "v1" });
     expect(flat.beats.flatMap((b) => b.els).some((e) => e.kind === "helix")).toBe(false);
