@@ -3,6 +3,7 @@
 import { Check, Play } from "lucide-react";
 import { useActionState, useState } from "react";
 import { FacePosition } from "@/components/admin/face-position";
+import { WordFixes } from "@/components/admin/word-fixes";
 import { MusicPicker, type Track } from "@/components/admin/music-picker";
 import { announce } from "@/components/progress/announcer";
 import { Button } from "@/components/ui/button";
@@ -129,6 +130,7 @@ export function RevisionPanel({
         </form>
       ) : null}
       {face ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
+      {face?.words ? <WordFixes videoId={videoId} words={face.words} start={start} /> : null}
       {musicOnly ? null : (
       <form action={previewAction} className="space-y-3" aria-busy={reading}>
         <input type="hidden" name="video_id" value={videoId} />

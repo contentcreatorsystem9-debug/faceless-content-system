@@ -151,6 +151,11 @@ export function uploadEditStore(): EditStore {
     async setPostStatusForVideo() {
       // No post behind an upload.
     },
+    async recentStudioLooks(id) {
+      // Uploads have no brand: the last five other uploads stand in for it.
+      const recent = (await listUploads()).filter((m) => m.id !== id && m.edit_manifest).slice(0, 5);
+      return recent.map((m) => (m.edit_manifest as { template_plan?: { studio?: { looks?: unknown } } }).template_plan?.studio?.looks).filter((l) => l !== undefined);
+    },
   };
 }
 

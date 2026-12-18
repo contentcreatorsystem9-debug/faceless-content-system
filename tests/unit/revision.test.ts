@@ -1,6 +1,7 @@
 // QA re-edit: only the scenes asked for change; the same HeyGen video; one click wins.
 import { describe, expect, it, vi } from "vitest";
-import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, EDIT_ANYWAY_HAS_EDIT, FACE_TEMPLATE_ONLY, NOT_IN_QUEUE, NO_PLAN, TEMPLATE_MUSIC_ONLY, WORDS_STUDIO_ONLY } from "@/lib/qa/revision";
+import { faceSettingsOf, templatePlanSchema } from "@/lib/template-edit";
 import { previewFromForm, startFromForm } from "@/lib/qa/revision-form";
 import { applyChanges, describeScene, type ScenePlan } from "@/lib/scene-revision";
 import { humanReviewReasons } from "@/lib/qa/visual-checks";
@@ -240,5 +241,61 @@ describe("template videos (7 Dec 2026): only the music changes here", () => {
     // Out of range or no face section: nothing to do.
     expect(startFromForm(form({ face_change: "1", face_x: "5000", face_y: "0", face_zoom: "1" }))).toBeNull();
     expect(startFromForm(form({}))).toBeNull();
+  });
+});
+
+describe("Words on screen (owner, 18 Dec 2026): the team fixes a big word by hand, no AI, no HeyGen", () => {
+  const studioManifest = {
+    ...manifest,
+    scene_plan: null,
+    music: { bed_id: "storage:a.mp3", gain_db: -16 },
+    template_plan: {
+      template: "studio_pop",
+      parts: [
+        { n: 1, role: "hook", start_s: 0, end_s: 3, line: "Sehat ka raaz", search: null, backup: null, media: null },
+        { n: 2, role: "point", start_s: 3, end_s: 6, line: "Raat ko mobile band", search: null, backup: null, media: null },
+      ],
+      studio: { by: "rules", parts: [{ n: 1, block: "big_word", big: "Sehat", card: "none" }, { n: 2, block: "phone", big: "mobile", card: "none" }] },
+    },
+  };
+  const studio = () => {
+    const ctx = context("team_review", studioManifest);
+    Object.assign(ctx.video, { final_path: "final/b/v/runs/run_1.mp4" });
+    return ctx;
+  };
+  const fix = { part: 2, place: "above" as const, size: 1.2, dx: -40, dy: 80, hide: false };
+
+  it("the box lists each part's big word, only on Studio Pop", () => {
+    const plan = templatePlanSchema.parse(studioManifest.template_plan);
+    expect(faceSettingsOf(plan).words).toEqual({ parts: [{ part: 1, text: "SEHAT" }, { part: 2, text: "MOBILE" }], fixes: [] });
+    expect(faceSettingsOf(templatePlanSchema.parse({ ...studioManifest.template_plan, template: "clean_minimal" })).words).toBeNull();
+  });
+
+  it("reads the form: only rows that were changed are kept; [] puts every word back", () => {
+    const form = (fields: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ video_id: videoId, changes: "[]", ...fields })) f.set(k, v);
+      return f;
+    };
+    const blank = { part: 1, place: "auto", size: 1, dx: 0, dy: 0, hide: false };
+    expect(startFromForm(form({ word_change: "1", word_fixes: JSON.stringify([blank, fix]) }))?.words).toEqual([fix]);
+    expect(startFromForm(form({ word_change: "1", word_fixes: "[]" }))?.words).toEqual([]);
+    // Out of range, broken, or no words section: nothing to do.
+    expect(startFromForm(form({ word_change: "1", word_fixes: JSON.stringify([{ ...fix, size: 9 }]) }))).toBeNull();
+    expect(startFromForm(form({ word_change: "1", word_fixes: "{oops" }))).toBeNull();
+  });
+
+  it("re-draws the same video with the fixes saved in the plan; never the sound-only remix; only Studio Pop", async () => {
+    const start = vi.fn(async () => {});
+    await startRevision({ videoId, changes: [], comment: "", summary: "Words on screen", admin: "a@b.c", words: [fix] }, { store: store(studio()), start });
+    const job = (start.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(job).toMatchObject({ templatePlan: { template: "studio_pop", word_fixes: [fix] }, musicName: "a.mp3" });
+    expect(job.audioOnly).toBeUndefined();
+    const other = () => {
+      const ctx = context("team_review", { ...studioManifest, template_plan: { ...studioManifest.template_plan, template: "clean_minimal" } });
+      Object.assign(ctx.video, { final_path: "final/b/v/runs/run_1.mp4" });
+      return ctx;
+    };
+    await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", words: [fix] }, { store: store(other()), start: vi.fn() })).rejects.toThrow(WORDS_STUDIO_ONLY);
   });
 });

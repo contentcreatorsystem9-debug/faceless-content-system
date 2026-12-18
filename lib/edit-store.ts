@@ -63,6 +63,19 @@ export function createEditStore(): EditStore {
       if (error) fail("finish edit", error);
       return data !== null;
     },
+    async recentStudioLooks(id, brandId) {
+      // The looks of the brand's last five edited videos (only the looks, not the whole manifest).
+      const { data, error } = await db
+        .from("videos")
+        .select("looks:edit_manifest->template_plan->studio->looks")
+        .eq("brand_id", brandId)
+        .neq("id", id)
+        .not("edit_manifest", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(5);
+      if (error) fail("recent looks", error);
+      return ((data ?? []) as { looks: unknown }[]).map((r) => r.looks).filter((l) => l !== null && l !== undefined);
+    },
     async setPostStatusForVideo(id, status, reason) {
       const { data: video, error } = await db.from("videos").select("script_id").eq("id", id).maybeSingle();
       if (error) fail("load video script", error);

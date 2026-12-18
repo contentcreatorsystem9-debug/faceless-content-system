@@ -379,9 +379,16 @@ describe("runEditJob", () => {
       });
       const cutout = vi.fn(async (_file: string, _d: number, workDir: string) => path.join(workDir, "modnet.webm"));
       const transparentCalls: string[][] = [];
+      const maskCalls: string[][] = [];
       const calls: string[][] = [];
       const ffmpeg: FfmpegRunner = async (args) => {
         calls.push(args);
+        // The self-check reads the cut-out's shape (lib/person-mask.ts): an empty person = keep the estimate.
+        if (args.some((a) => a.includes("alphaextract"))) {
+          maskCalls.push(args);
+          await writeFile(args.at(-1)!, Buffer.alloc(108 * 192 * 2));
+          return { stderr: "" };
+        }
         if (args[args.indexOf("-i") - 1] === "libvpx-vp9") {
           transparentCalls.push(args);
           await writeFile(args.at(-1)!, Buffer.from("made"));
@@ -397,7 +404,7 @@ describe("runEditJob", () => {
       const input = studio.mock.calls[0]?.[0] as unknown as
         | { person: { file: string } | null; face: { file: string }; media: Record<string, { file: string; still?: boolean }>; props: { background?: { kind: string } } }
         | undefined;
-      return { outcome, transparentCalls, cutout, input, calls, row: m.row as Record<string, unknown> };
+      return { outcome, transparentCalls, maskCalls, cutout, input, calls, row: m.row as Record<string, unknown> };
     };
     const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
 
@@ -442,7 +449,9 @@ describe("runEditJob", () => {
     });
 
     it("Studio Pop: a transparent HeyGen render is flattened for the edit and the speaker comes from its alpha (no MODNet)", async () => {
-      const { outcome, transparentCalls, cutout, input } = await studioRun(WEBM, true);
+      const { outcome, transparentCalls, maskCalls, cutout, input } = await studioRun(WEBM, true);
+      // The self-check read the cut-out's shape once.
+      expect(maskCalls).toHaveLength(1);
       expect(outcome.status).toBe("edited");
       expect(transparentCalls).toHaveLength(2);
       expect(transparentCalls[0]).toContain("libx264");
@@ -485,9 +494,14 @@ describe("runEditJob", () => {
       expect(cues.some((q) => q.kind === "riser")).toBe(false);
       expect(cues.filter((q) => (q.kind === "boom" || q.kind === "whoosh") && q.at_s < 1)).toEqual([]);
       // Every whoosh sits on a fast camera move of the drawn picture.
-      const drawn = input!.props as unknown as { whips: number[]; washes: number[] };
-      const cuts = [...drawn.whips, ...drawn.washes];
-      for (const c of cues.filter((q) => q.kind === "whoosh")) expect(cuts.some((w) => Math.abs(Math.max(0, w - 0.2) - c.at_s) < 0.01)).toBe(true);
+      // (A light-leak cut, one of this video's looks, starts its whoosh 0.15 s before the cut.)
+      const drawn = input!.props as unknown as { whips: number[]; washes: number[]; cuts?: { at: number; kind: string }[] };
+      const starts = [...drawn.whips, ...drawn.washes].map((w) => Math.max(0, w - 0.2));
+      for (const c of drawn.cuts ?? []) if (c.kind === "leak") starts.push(Math.max(0, c.at - 0.15));
+      // The helix rising up the body (every video has one, 18 Dec 2026) whooshes as it starts.
+      const els = (input!.props as unknown as { beats: { els: { kind: string; at: number }[] }[] }).beats.flatMap((b) => b.els);
+      for (const el of els) if (el.kind === "helix") starts.push(el.at);
+      for (const c of cues.filter((q) => q.kind === "whoosh")) expect(starts.some((w) => Math.abs(w - c.at_s) < 0.01)).toBe(true);
       // The sound track is really made from those cues (one source per kind, copied to its times).
       const sfx = calls.find((a) => a.at(-1)?.endsWith("sfx.wav"));
       expect(sfx).toBeDefined();

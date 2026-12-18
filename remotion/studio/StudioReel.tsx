@@ -17,6 +17,8 @@ import {
 import { EndCard } from "../templates/EndCard";
 import { VIDEO_TEMPLATES, withColour, type FacePlacement } from "../../lib/templates";
 import { backgroundLook, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
+import { CARD_TYPE_STEP_S } from "../../lib/studio-blocks";
+import type { CameraLook, CardLook, CutLook, FontLook, HelixLook, TextureLook, WordLook } from "../../lib/studio-looks";
 
 // Studio Pop (owner, 16 Dec 2026: "bilkul in videos jaisa", from the 15 Dec sample in
 // remotion/reference-sample/): one 1080x1920 reel like the two reference edits. Light studio, the
@@ -72,18 +74,22 @@ let ON_PHOTO = false;
 const loose = (): CSSProperties => (ON_PHOTO ? { color: "#fff", textShadow: "0 3px 14px rgba(0,0,0,0.6), 0 1px 3px rgba(0,0,0,0.5)" } : { color: INK });
 
 type At = { at: number; until?: number; /** Drawn behind the speaker (the head covers it). */ behind?: boolean };
+/** The small icons a said word brings (lib/studio-layout.ts WORD_ICONS). */
+export type WordIconName = "clock" | "moon" | "sun" | "coin" | "house" | "phone" | "heart" | "pulse" | "food" | "drop" | "bulb" | "chart" | "star" | "fire" | "chat" | "shield" | "book" | "target" | "plane" | "gift" | "check" | "user";
 export type IconName = "house" | "bed" | "wallet" | "hotel" | "pin" | "pencil" | "user" | "play" | "heart" | "plus" | "check" | "calendar";
 export type CardKind = "menu" | "chart" | "doc" | IconName;
 
 export type StudioEl =
   | ({ kind: "label"; style: "pill" | "cursor" | "plain" | "thin"; text: string; x: number; y: number; size?: number; align?: "left" | "center"; /** When each word is said (s). */ times?: number[] } & At)
-  | ({ kind: "big"; text: string; x?: number; y: number; size: number; tone: "gloss" | "ink" | "deep"; italic?: boolean; behind?: boolean } & At)
+  | ({ kind: "big"; text: string; x?: number; y: number; size: number; tone: "gloss" | "ink" | "deep"; italic?: boolean; behind?: boolean; /** How it lands (lib/studio-looks.ts); absent = rise. */ entry?: WordLook } & At)
   | ({ kind: "sticker"; text: string; x: number; y: number; rotate: number; style: "white" | "grey"; size?: number } & At)
   | ({ kind: "loop"; x: number; y: number; w: number; h: number; tilt?: number; ghost?: boolean } & At)
   | ({ kind: "swoosh"; x: number; y: number; w: number } & At)
   | ({ kind: "scribble"; d: string; out: number } & At)
-  | ({ kind: "card"; card: CardKind; x: number; y: number; w?: number; tilt?: number; tick?: number } & At)
+  | ({ kind: "card"; card: CardKind; x: number; y: number; w?: number; tilt?: number; tick?: number; /** Typed under the card after the click (tick), one letter every CARD_TYPE_STEP_S. */ text?: string } & At)
   | ({ kind: "button"; icon: IconName; x: number; y: number; red?: boolean } & At)
+  /** A small animated icon for a thing said (lib/studio-layout.ts wordIcons), until the part ends. */
+  | ({ kind: "icon"; icon: WordIconName; x: number; y: number; until: number } & At)
   | ({ kind: "marks"; items: { x: number; y: number; ch: "+" | "×" | "○" | "□"; red?: boolean }[] } & At)
   | ({ kind: "people"; x: number; y: number; pill: string } & At)
   | ({ kind: "kinetic"; words: { text: string; at: number }[]; y: number; size?: number } & At)
@@ -107,7 +113,7 @@ export type StudioEl =
    * writeUntil = releaseAt), then sparks when it lets go.
    */
   | ({ kind: "drag"; path: [number, number][]; pressAt: number; releaseAt: number; x1: number } & At)
-  | ({ kind: "helix"; x: number; top: number; bottom: number; amp: number; out: number } & At)
+  | ({ kind: "helix"; x: number; top: number; bottom: number; amp: number; out: number; /** Which line (lib/studio-looks.ts); absent = dna. */ style?: HelixLook } & At)
   | ({ kind: "pixelRing"; x: number; y: number; r: number; band: number } & At)
   | ({ kind: "pixelCorners"; dur: number } & At)
   | ({ kind: "disc"; x: number; y: number; r: number } & At)
@@ -117,8 +123,10 @@ export type StudioEl =
       w: number;
       h: number;
       items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string }[];
-      /** With the cut-out: each card flies once round the head on this ring (behind it, then in front), then lands. */
+      /** With the cut-out: the ring round the head the orbit and wheel cards travel on (behind it, then in front). */
       orbit?: { cx: number; cy: number; rx: number; ry: number };
+      /** How the cards come (lib/studio-looks.ts); absent = orbit with a ring, else spin on the spot. */
+      motion?: CardLook | "spin";
     } & At);
 
 export type StudioBeat = { start: number; end: number; els: StudioEl[] };
@@ -161,6 +169,14 @@ export type StudioReelProps = {
    * frame, over everything (an already-edited upload's number screens, maps, split screens...).
    */
   as_is?: [number, number][];
+  /** Cuts drawn over the picture (the whips, washes and pixel corners are their own lists). */
+  cuts?: { at: number; kind: Exclude<CutLook, "whip" | "flash" | "pixel"> }[];
+  /** This video's camera, texture and letters (lib/studio-looks.ts); absent = push, clean, archivo. */
+  camera?: CameraLook;
+  texture?: TextureLook;
+  fonts?: FontLook;
+  /** How long moves take (1 = as designed; a slow speaker gets slower moves). */
+  tempo?: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -172,6 +188,7 @@ const FONTS = [
   { family: "Heavy", file: "ArchivoBlack-Regular.ttf" },
   { family: "HeavyItalic", file: "Barlow-BlackItalic.ttf" },
   { family: "Retro", file: "Bungee-Regular.ttf" },
+  { family: "Anton", file: "Anton-Regular.ttf" },
   { family: "ThinItalic", file: "Poppins-LightItalic.ttf" },
   { family: "Plain", file: "Poppins-SemiBold.ttf" },
   { family: "PoppinsXB", file: "Poppins-ExtraBold.ttf" },
@@ -363,10 +380,20 @@ function Big({ el }: { el: Extract<StudioEl, { kind: "big" }> }) {
   const tone = tones()[el.tone];
   const letters = [...el.text];
   const shownAll = easeOut((t - el.at - letters.length * 0.035) / 0.3);
+  const family = el.tone === "deep" ? (el.italic ? "HeavyItalic" : "Heavy") : BIG_FONT;
+  if (el.entry === "extrude") {
+    return (
+      <ExtrudedWord
+        el={el}
+        fill={tone.fill}
+        style={{ position: "absolute", left: (el.x ?? 540) - 600, width: 1200, top: el.y - el.size * 0.6, textAlign: "center", fontFamily: family, fontSize: el.size, lineHeight: `${el.size * 1.2}px`, letterSpacing: -el.size * 0.03, whiteSpace: "nowrap", filter: tone.filter }}
+      />
+    );
+  }
   return (
     <>
     {el.tone === "gloss" ? (
-      <div style={{ position: "absolute", left: (el.x ?? 540) - 600, width: 1200, top: el.y - el.size * 0.6, textAlign: "center", fontFamily: "Wide", fontSize: el.size, lineHeight: `${el.size * 1.2}px`, letterSpacing: -el.size * 0.04, whiteSpace: "nowrap", color: C.red, filter: "blur(26px)", opacity: 0.18 * shownAll }}>
+      <div style={{ position: "absolute", left: (el.x ?? 540) - 600, width: 1200, top: el.y - el.size * 0.6, textAlign: "center", fontFamily: family, fontSize: el.size, lineHeight: `${el.size * 1.2}px`, letterSpacing: -el.size * 0.04, whiteSpace: "nowrap", color: C.red, filter: "blur(26px)", opacity: 0.18 * shownAll }}>
         {el.text}
       </div>
     ) : null}
@@ -377,7 +404,7 @@ function Big({ el }: { el: Extract<StudioEl, { kind: "big" }> }) {
         width: 1200,
         top: el.y - el.size * 0.6,
         textAlign: "center",
-        fontFamily: el.tone === "deep" ? (el.italic ? "HeavyItalic" : "Heavy") : "Wide",
+        fontFamily: family,
         fontStyle: el.italic ? "italic" : "normal",
         fontSize: el.size,
         lineHeight: `${el.size * 1.2}px`,
@@ -387,23 +414,7 @@ function Big({ el }: { el: Extract<StudioEl, { kind: "big" }> }) {
         transform: undefined,
       }}
     >
-      {letters.map((ch, i) => {
-        const p = easeOut((t - el.at - i * 0.035) / 0.22);
-        return (
-          <span
-            key={i}
-            style={{
-              ...tone.fill,
-              display: "inline-block",
-              opacity: p,
-              transform: `scale(${1.5 - 0.5 * p}) translate(${(1 - p) * 60}px, ${(1 - p) * -24}px)`,
-              filter: p < 0.97 ? mb((1 - p) * 40, (1 - p) * 6) : undefined,
-            }}
-          >
-            {ch === " " ? " " : ch}
-          </span>
-        );
-      })}
+      <BigLetters el={el} fill={tone.fill} />
     </div>
     </>
   );
@@ -668,9 +679,36 @@ function Card({ el }: { el: Extract<StudioEl, { kind: "card" }> }) {
   const bob = Math.sin((t - el.at) * 2.6) * 6;
   // Comes in quickly with a little blur, as the references' cards do.
   const blur = Math.max(0, 1 - (t - el.at) / 0.2) * 8;
+  // The mouse presses it: a quick dip at the click, then a small bounce back.
+  const press = el.tick === undefined ? 1 : t >= el.tick && t < el.tick + 0.1 ? 0.93 : 1 + 0.04 * Math.max(0, 1 - (t - el.tick - 0.1) / 0.25) * (t >= el.tick ? 1 : 0);
   return (
-    <div style={centred(el.x, el.y + bob, { ...paper(), width: w, height: h, borderRadius: w * 0.11, transform: `translate(-50%, -50%) perspective(900px) rotateY(${Math.sin((t - el.at) * 1.4) * 7}deg) rotate(${el.tilt ?? 0}deg) scale(${s})`, overflow: "hidden", ...(blur > 0.3 ? { filter: `blur(${blur}px)` } : {}) })}>
-      <CardBody card={el.card} w={w} h={h} at={el.at} tick={el.tick} t={t} />
+    <>
+      <div style={centred(el.x, el.y + bob, { ...paper(), width: w, height: h, borderRadius: w * 0.11, transform: `translate(-50%, -50%) perspective(900px) rotateY(${Math.sin((t - el.at) * 1.4) * 7}deg) rotate(${el.tilt ?? 0}deg) scale(${s * press})`, overflow: "hidden", ...(blur > 0.3 ? { filter: `blur(${blur}px)` } : {}) })}>
+        <CardBody card={el.card} w={w} h={h} at={el.at} tick={el.tick} t={t} />
+      </div>
+      {el.text && el.tick !== undefined ? <CardTyping text={el.text} x={el.x} y={el.y + bob + h / 2 + 46} w={w} tilt={el.tilt ?? 0} at={el.tick} t={t} /> : null}
+    </>
+  );
+}
+
+/**
+ * The word the card is about, typed in a white field under the card after the mouse clicked it: one
+ * letter every CARD_TYPE_STEP_S (each with a tap sound, lib/studio-sounds.ts), a blinking caret, the
+ * field growing with the word.
+ */
+function CardTyping({ text, x, y, w, tilt, at, t }: { text: string; x: number; y: number; w: number; tilt: number; at: number; t: number }) {
+  const life = t - at;
+  if (life < 0) return null;
+  const letters = [...text.toUpperCase()];
+  const shown = Math.min(letters.length, Math.floor(life / CARD_TYPE_STEP_S) + 1);
+  const done = shown >= letters.length;
+  const caret = !done || Math.floor(life * 2.2) % 2 === 0;
+  const grow = backOut(clamp01(life / 0.25));
+  const size = Math.max(26, Math.min(44, (w * 1.5) / Math.max(4, letters.length)));
+  return (
+    <div style={centred(x, y, { ...paper(), padding: `8px 18px`, borderRadius: 14, display: "flex", alignItems: "center", gap: 4, whiteSpace: "nowrap", transform: `translate(-50%, -50%) rotate(${tilt * 0.5}deg) scale(${grow})` })}>
+      <span style={{ fontFamily: "Heavy", fontSize: size, color: INK, letterSpacing: 1 }}>{letters.slice(0, shown).join("")}</span>
+      <span style={{ width: 4, height: size * 0.95, background: C.red, borderRadius: 2, opacity: caret ? 1 : 0 }} />
     </div>
   );
 }
@@ -683,6 +721,62 @@ const HeartIcon = ({ size }: { size: number }) => (
     <path d="M12 16.2s-3.6-2.2-3.6-4.8A2 2 0 0 1 12 10.2a2 2 0 0 1 3.6 1.2c0 2.6-3.6 4.8-3.6 4.8z" fill="#fff" />
   </svg>
 );
+
+/** Line drawings of the small word icons (24 x 24, stroked). */
+const WORD_ICON_PATHS: Record<WordIconName, ReactNode> = {
+  clock: (<><circle cx="12" cy="12" r="8.5" /><path data-hand="1" d="M12 7.5V12l3.2 2" /></>),
+  moon: <path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" />,
+  sun: (<><circle cx="12" cy="12" r="4" /><path data-rays="1" d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" /></>),
+  coin: (<><ellipse cx="12" cy="7" rx="7" ry="3" /><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7" /><path d="M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5" /></>),
+  house: ICON_PATHS.house,
+  phone: (<><rect x="7" y="2.5" width="10" height="19" rx="2.2" /><path d="M10.5 18.5h3" /></>),
+  heart: ICON_PATHS.heart,
+  pulse: <path d="M2.5 12h4.5l2-5 3.5 10 2.5-6.5 1.5 1.5h5" />,
+  food: (<><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10" /><path d="M17 21V3c-2.2 1.2-3.5 3.8-3.5 7v3H17" /></>),
+  drop: <path d="M12 3s-6.5 7.2-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 3 12 3z" />,
+  bulb: (<><path d="M9 17.5h6M10 21h4" /><path d="M8.5 14.5a6 6 0 1 1 7 0c-.8.6-1 1.6-1 3h-5c0-1.4-.2-2.4-1-3z" /></>),
+  chart: (<><path d="M3.5 20.5h17" /><path d="M5 16l4.5-4.5 3.5 3 6.5-7" /><path d="M15 7.5h4.5V12" /></>),
+  star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
+  fire: <path d="M12 21.5c-4 0-6.5-2.6-6.5-6.2 0-3.8 3-5.7 3.5-9.8 2.2 1.4 3.4 3.4 3.5 5.6 1-.9 1.6-2.2 1.7-3.6 2.6 2 4.3 4.6 4.3 7.8 0 3.6-2.5 6.2-6.5 6.2z" />,
+  chat: <path d="M4 5.5h16v10.5H10l-4.5 3.5V16H4z" />,
+  shield: (<><path d="M12 2.5l8 3v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10v-6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>),
+  book: (<><path d="M3.5 5.5c3-1.2 5.8-1 8.5.8v13.2c-2.7-1.8-5.5-2-8.5-.8z" /><path d="M20.5 5.5c-3-1.2-5.8-1-8.5.8v13.2c2.7-1.8 5.5-2 8.5-.8z" /></>),
+  target: (<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></>),
+  plane: <path d="M21 3.5L3 10.5l7 2.5 2.5 7 8.5-16.5zM10 13l4.5-4.5" />,
+  gift: (<><rect x="3.5" y="9" width="17" height="12" rx="1.5" /><path d="M2.5 9h19M12 9v12" /><path d="M12 9c-1.5-3.5-5.5-4.5-5.5-2S10 9 12 9c1.5-3.5 5.5-4.5 5.5-2S14 9 12 9z" /></>),
+  check: ICON_PATHS.check,
+  user: ICON_PATHS.user,
+};
+
+/**
+ * A small icon for a thing said: the badge pops in (overshoot), the line drawing draws itself, a ring
+ * ripples out once, then it floats, nods now and then (clock hands turn, sun rays spin, heart and
+ * pulse beat), and shrinks away just before the part ends.
+ */
+function WordIcon({ el }: { el: Extract<StudioEl, { kind: "icon" }> }) {
+  const t = useT();
+  const life = t - el.at;
+  if (life < 0 || t > el.until + 0.2) return null;
+  const pop = backOut(clamp01(life / 0.35));
+  const leave = 1 - smooth(clamp01((t - (el.until - 0.2)) / 0.2));
+  const draw = smooth(clamp01((life - 0.08) / 0.55));
+  const ripple = clamp01(life / 0.7);
+  const beat = el.icon === "heart" || el.icon === "pulse" ? 1 + 0.08 * Math.max(0, Math.sin(life * 7)) : 1;
+  const nod = Math.sin(life * 2.4) * (life > 0.6 ? 6 : 0);
+  const spin = el.icon === "sun" ? life * 40 : 0;
+  const size = 92;
+  return (
+    <div style={centred(el.x, el.y + Math.sin(life * 2.1 + el.x) * 7, { width: size, height: size, transform: `translate(-50%, -50%) scale(${pop * leave * beat}) rotate(${nod}deg)` })}>
+      {ripple < 1 ? <div style={{ position: "absolute", inset: -ripple * 34, borderRadius: 999, border: `3px solid ${C.red}`, opacity: (1 - ripple) * 0.6 }} /> : null}
+      <div style={{ position: "absolute", inset: 0, borderRadius: 999, background: `linear-gradient(160deg, #ffffff, ${tint(0.92)})`, border: "3px solid #fff", boxShadow: `0 12px 24px rgba(${C.rgb},0.22), 0 4px 10px rgba(0,0,0,0.08)`, display: "grid", placeItems: "center" }}>
+        <svg width={50} height={50} viewBox="0 0 24 24" fill="none" stroke={C.red} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" style={{ transform: `rotate(${spin}deg)` }}>
+          <g style={{ strokeDasharray: 90, strokeDashoffset: 90 * (1 - draw) }}>{WORD_ICON_PATHS[el.icon]}</g>
+          {el.icon === "clock" ? <path d="M12 12l3.2 2" transform={`rotate(${life * 120} 12 12)`} /> : null}
+        </svg>
+      </div>
+    </div>
+  );
+}
 
 function Button({ el }: { el: Extract<StudioEl, { kind: "button" }> }) {
   const t = useT();
@@ -942,8 +1036,31 @@ function Glow({ el }: { el: Extract<StudioEl, { kind: "glow" }> }) {
 // ---------------------------------------------------------------------------
 
 /** A stock clip or photo by its label; a clip shorter than the block loops. */
+/**
+ * A drawn post for the phone feed when a line about a phone has too few clips ("design:<word>"): a
+ * brand-colour tile with the word, a play button and soft shapes, so the phone still scrolls.
+ */
+function DesignTile({ text, style }: { text: string; style: CSSProperties }) {
+  const t = useT();
+  const n = [...text].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  const angle = 140 + (n % 5) * 20;
+  return (
+    <div style={{ ...style, position: "relative", overflow: "hidden", background: `linear-gradient(${angle}deg, ${tint(0.12)}, ${C.deep})`, display: "grid", placeItems: "center" }}>
+      <div style={{ position: "absolute", width: "70%", aspectRatio: "1", borderRadius: 999, background: "rgba(255,255,255,0.14)", left: `${-20 + (n % 30)}%`, top: `${-15 + Math.sin(t * 0.8 + n) * 6}%` }} />
+      <div style={{ position: "absolute", width: "45%", aspectRatio: "1", borderRadius: 999, background: "rgba(255,255,255,0.10)", right: "-12%", bottom: `${-8 + Math.cos(t * 0.7 + n) * 6}%` }} />
+      <div style={{ position: "relative", textAlign: "center", color: "#fff", fontFamily: "Heavy", fontSize: 44, lineHeight: 1.05, padding: "0 10%", textShadow: "0 4px 12px rgba(0,0,0,0.35)", wordBreak: "break-word" }}>
+        {text.toUpperCase()}
+      </div>
+      <div style={{ position: "absolute", left: "50%", top: "72%", width: 54, height: 54, marginLeft: -27, borderRadius: 99, background: "rgba(255,255,255,0.9)", display: "grid", placeItems: "center" }}>
+        <div style={{ width: 0, height: 0, marginLeft: 5, borderTop: "11px solid transparent", borderBottom: "11px solid transparent", borderLeft: `18px solid ${C.deep}` }} />
+      </div>
+    </div>
+  );
+}
+
 function Media({ src, style }: { src: string; style: CSSProperties }) {
   const { fps } = useVideoConfig();
+  if (src.startsWith("design:")) return <DesignTile text={src.slice(7)} style={style} />;
   const m = MEDIA[src] ?? { src, duration_s: 0 };
   if (m.still || /\.(jpe?g|png|webp)$/i.test(m.src)) return <Img src={staticFile(m.src)} style={style} />;
   const video = <OffthreadVideo src={staticFile(m.src)} muted style={style} />;
@@ -1390,13 +1507,508 @@ function Disc({ el }: { el: Extract<StudioEl, { kind: "disc" }> }) {
 }
 
 /** Four reel cards around the speaker: each spins in on the spot (blurred while turning), then rocks gently. */
+// ---------------------------------------------------------------------------
+// Looks (lib/studio-looks.ts, owner 18 Dec 2026): the other ways each block can come, all as full as
+// the first. One set per video; StudioReel sets TEMPO and BIG_FONT once per render, like C.
+// ---------------------------------------------------------------------------
+
+/** How long moves take this video (a slow speaker gets slower moves). */
+let TEMPO = 1;
+/** The big words' letters this video. */
+let BIG_FONT = "Wide";
+const FONT_OF: Record<FontLook, string> = { archivo: "Wide", anton: "Anton", barlow: "HeavyItalic" };
+
+type Ring = { cx: number; cy: number; rx: number; ry: number };
+type Pose = { x: number; y: number; z: number; scale: number; rotY: number; rotZ: number; done: number };
+type ReelItem = Extract<StudioEl, { kind: "reels" }>["items"][number];
+
+/** Where a reel card is `life` seconds after it starts, in this video's card look. z: 1 = at the camera, -1 = behind the head. */
+function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring: Ring | undefined): Pose {
+  const side = it.x < 540 ? -1 : 1;
+  if ((motion === "orbit" || motion === "wheel") && ring) {
+    if (motion === "orbit") {
+      const o = orbitAt(it, ring, life);
+      return { x: o.x, y: o.y, z: o.z, scale: 0.5 + 0.5 * ((o.z + 1) / 2), rotY: (1 - o.land) * -Math.cos(o.th) * 38, rotZ: it.tilt * o.land, done: o.p };
+    }
+    // A carousel round the head: the cards stand on a flat ring, turn with it (edge-on at the sides),
+    // slow down and step off it into their places.
+    const FLY = 1.25 * TEMPO;
+    const p = clamp01(life / FLY);
+    const k = easeOut(p);
+    // The ring is centred on the head (lib/studio-layout.ts headRing): front below the chin, back above the hair.
+    const cy = ring.cy;
+    const end = side < 0 ? Math.PI * 0.82 : Math.PI * 0.18;
+    const th = end + (it.dir ?? 1) * (1 - k) * Math.PI * 2.2;
+    const land = smooth((p - 0.6) / 0.4);
+    const rx = ring.rx * 1.05;
+    const ringX = ring.cx + rx * Math.cos(th);
+    const ringY = cy + ring.ry * Math.sin(th);
+    const z = Math.sin(th) * (1 - land) + land;
+    return {
+      x: ringX + (it.x - ringX) * land,
+      y: ringY + (it.y - ringY) * land,
+      z,
+      scale: 0.55 + 0.45 * ((z + 1) / 2),
+      rotY: (1 - land) * ((th * 180) / Math.PI - 90),
+      rotZ: it.tilt * land,
+      done: p,
+    };
+  }
+  if ((motion === "halo" || motion === "spiral") && ring) {
+    // halo: a tilted ring a little above the head, the other way round, one and a half turns.
+    // spiral: out from behind the head, widening, almost two turns. Both slow down and land.
+    const halo = motion === "halo";
+    const FLY = (halo ? 1.3 : 1.45) * TEMPO;
+    const p = clamp01(life / FLY);
+    const k = easeOut(p);
+    const turns = halo ? 1.5 : 1.85;
+    const dir = (it.dir ?? 1) * (halo ? -1 : 1);
+    const end = side < 0 ? Math.PI * 0.85 : Math.PI * 0.15;
+    const th = end - dir * (1 - k) * Math.PI * 2 * turns;
+    const grow = halo ? 1.05 : 0.25 + 0.8 * k;
+    const tilt = halo ? (i % 2 === 0 ? 1 : -1) * 0.3 : 0;
+    const X = ring.rx * grow * Math.cos(th);
+    const Y = ring.ry * grow * Math.sin(th);
+    const cy = ring.cy;
+    const ringX = ring.cx + X * Math.cos(tilt) - Y * Math.sin(tilt);
+    const ringY = cy + X * Math.sin(tilt) + Y * Math.cos(tilt);
+    const land = smooth((p - 0.6) / 0.4);
+    const z = Math.sin(th) * (1 - land) + land;
+    return {
+      x: ringX + (it.x - ringX) * land,
+      y: ringY + (it.y - ringY) * land,
+      z,
+      scale: (halo ? 0.5 : 0.4 + 0.15 * k) + 0.5 * ((z + 1) / 2),
+      rotY: (1 - land) * -Math.cos(th) * 40,
+      rotZ: it.tilt * land + (1 - land) * ((tilt * 180) / Math.PI),
+      done: p,
+    };
+  }
+  if (motion === "stack") {
+    // Each card drops from above the frame, turning, lands in its place with a squash and settles.
+    const FALL = 0.55 * TEMPO;
+    const p = clamp01(life / FALL);
+    const b = backOut(p);
+    return { x: it.x + side * (1 - p) * 60, y: -280 + (it.y + 280) * b, z: 1, scale: 1 + (p >= 1 ? 0.06 * Math.sin(clamp01((life - FALL) / 0.25) * Math.PI) : 0), rotY: 0, rotZ: it.tilt + (1 - p) * side * 35, done: clamp01(life / (FALL + 0.25)) };
+  }
+  if (motion === "fan") {
+    // All come out of one point under the frame on a curve and open like a hand of cards.
+    const FLY = 0.7 * TEMPO;
+    const p = clamp01(life / FLY);
+    const k = easeOut(p);
+    const sx = 540;
+    const sy = 2050;
+    const cx = it.x;
+    const cy = 2050 - (2050 - it.y) * 0.2;
+    const x = (1 - k) * (1 - k) * sx + 2 * (1 - k) * k * cx + k * k * it.x;
+    const y = (1 - k) * (1 - k) * sy + 2 * (1 - k) * k * cy + k * k * it.y;
+    return { x, y, z: 1, scale: 0.45 + 0.55 * backOut(p), rotY: 0, rotZ: it.tilt + (1 - k) * side * -50, done: p };
+  }
+  // edges (and anything else): in from its own side of the frame, fast, turned, then settles.
+  const FLY = 0.5 * TEMPO;
+  const p = clamp01(life / FLY);
+  const k = backOut(p);
+  const from = side < 0 ? -320 : 1400;
+  return { x: from + (it.x - from) * k, y: it.y - 140 * (1 - easeOut(p)), z: 1, scale: 1.25 - 0.25 * easeOut(p), rotY: (1 - easeOut(p)) * side * -55, rotZ: it.tilt * easeOut(p), done: p };
+}
+
+/** A reel card in a look that travels: blurred along its path, hidden by the head while behind it, floats once landed. */
+function MotionCard({ it, i, w, h, ring, motion, side }: { it: ReelItem; i: number; w: number; h: number; ring: Ring | undefined; motion: CardLook; side: "back" | "front" }) {
+  const life = useT();
+  const now = cardPose(motion, it, i, life, ring);
+  if ((now.z >= 0) !== (side === "front")) return null;
+  const before = cardPose(motion, it, i, life - 1 / 30, ring);
+  const vx = now.x - before.x;
+  const vy = now.y - before.y;
+  const near = (now.z + 1) / 2;
+  const floatY = now.done >= 1 ? Math.sin(life * 1.6 + i * 1.7) * 8 : 0;
+  const depthBlur = (1 - near) * 4;
+  const filter = [mb(Math.min(40, Math.abs(vx) * 0.55), Math.min(40, Math.abs(vy) * 0.55)), depthBlur > 0.4 ? `blur(${depthBlur.toFixed(1)}px)` : undefined].filter(Boolean).join(" ") || undefined;
+  return (
+    <div
+      style={centred(now.x, now.y + floatY, {
+        width: w,
+        height: h,
+        transform: `translate(-50%, -50%) perspective(1000px) rotateY(${now.rotY}deg) rotate(${now.rotZ}deg) scale(${now.scale})`,
+        filter,
+        opacity: Math.min(1, life * 7) * (0.75 + 0.25 * near),
+      })}
+    >
+      <ReelFace it={it} w={w} h={h} life={life} />
+    </div>
+  );
+}
+
+// --- Big word landings ------------------------------------------------------
+
+/** The big word's letters as they land in this video's way. `fill` is the tone's paint. */
+function BigLetters({ el, fill }: { el: Extract<StudioEl, { kind: "big" }>; fill: CSSProperties }) {
+  const t = useT();
+  const life = t - el.at;
+  const letters = [...el.text];
+  const entry: WordLook = el.entry ?? "rise";
+  if (entry === "stamp") {
+    // The whole word comes down from the camera, hits, and the hit shakes it.
+    const p = clamp01(life / (0.24 * TEMPO));
+    const hit = life - 0.24 * TEMPO;
+    const shake = hit > 0 && hit < 0.3 ? Math.sin(hit * 90) * (1 - hit / 0.3) * 9 : 0;
+    return (
+      <span style={{ display: "inline-block", transform: `translate(${shake}px, ${shake * 0.4}px) scale(${2.6 - 1.6 * easeOut(p)})`, opacity: Math.min(1, p * 3), filter: p < 0.98 ? `blur(${(1 - p) * 14}px)` : undefined }}>
+        {letters.map((ch, i) => <span key={i} style={{ ...fill, display: "inline-block" }}>{ch === " " ? "\u00a0" : ch}</span>)}
+      </span>
+    );
+  }
+  return (
+    <>
+      {letters.map((ch, i) => {
+        const at = life - i * 0.045 * TEMPO;
+        if (entry === "drop") {
+          // Each letter falls from above, a little later than the one before, and bounces.
+          const p = clamp01(at / (0.34 * TEMPO));
+          const b = backOut(p);
+          const fall = (1 - b) * -el.size * 1.6;
+          return (
+            <span key={i} style={{ ...fill, display: "inline-block", opacity: Math.min(1, p * 4), transform: `translateY(${fall}px)`, filter: p < 0.95 ? mb(0, (1 - p) * 36) : undefined }}>
+              {ch === " " ? "\u00a0" : ch}
+            </span>
+          );
+        }
+        if (entry === "flap") {
+          // An airport board: each letter flips down through other letters before it shows its own.
+          const p = clamp01(at / (0.42 * TEMPO));
+          const flips = Math.floor(p * 6);
+          const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+          const shown = p >= 1 || ch === " " ? ch : abc[(ch.charCodeAt(0) + flips * 7 + i * 3) % abc.length]!;
+          const turn = p >= 1 ? 0 : -90 + ((p * 6) % 1) * 90;
+          return (
+            <span key={i} style={{ ...fill, display: "inline-block", opacity: at > 0 ? 1 : 0, transform: `perspective(600px) rotateX(${turn}deg)`, transformOrigin: "50% 50%" }}>
+              {shown === " " ? "\u00a0" : shown}
+            </span>
+          );
+        }
+        // rise (the first look): each letter pops in from a little to the right, blurred.
+        const p = easeOut(at / (0.22 * TEMPO));
+        return (
+          <span key={i} style={{ ...fill, display: "inline-block", opacity: p, transform: `scale(${1.5 - 0.5 * p}) translate(${(1 - p) * 60}px, ${(1 - p) * -24}px)`, filter: p < 0.97 ? mb((1 - p) * 40, (1 - p) * 6) : undefined }}>
+            {ch === " " ? "\u00a0" : ch}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** The thick 3D word (look "extrude"): layers of the deep colour behind the face of the word, turning into place. */
+function ExtrudedWord({ el, fill, style }: { el: Extract<StudioEl, { kind: "big" }>; fill: CSSProperties; style: CSSProperties }) {
+  const t = useT();
+  const p = easeOut((t - el.at) / (0.55 * TEMPO));
+  const turnY = (1 - p) * 38 + Math.sin(t * 0.9) * 3;
+  const turnX = (1 - p) * 22;
+  const depth = 14;
+  return (
+    <div style={{ ...style, transform: `perspective(1400px) rotateY(${turnY}deg) rotateX(${turnX}deg) scale(${0.7 + 0.3 * p})`, opacity: Math.min(1, p * 3), transformStyle: "preserve-3d" }}>
+      {Array.from({ length: depth }, (_, k) => (
+        <div key={k} style={{ position: "absolute", inset: 0, color: mixHex(C.deep, "#000000", 0.1 + (k / depth) * 0.35), transform: `translate(${(k + 1) * 1.6}px, ${(k + 1) * 2.1}px)` }}>
+          {el.text}
+        </div>
+      ))}
+      <div style={{ position: "relative" }}>
+        <span style={{ ...fill, display: "inline-block" }}>{el.text}</span>
+      </div>
+    </div>
+  );
+}
+
+// --- The other helix looks -------------------------------------------------
+
+/** Up the body: where the travelling line's top end is at `p` (0..1), from below the body to above the top. */
+const helixHead = (el: Extract<StudioEl, { kind: "helix" }>, p: number, len: number) => el.bottom - (el.bottom - el.top + len) * p;
+const helixEdge = (el: Extract<StudioEl, { kind: "helix" }>, y: number) => clamp01((y - el.top + 40) / 120) * clamp01((el.bottom + 40 - y) / 120);
+
+/** A wide band twisting up the body (one ribbon, its face catching the light as it turns). */
+function HelixRibbon({ el, side }: { el: Extract<StudioEl, { kind: "helix" }>; side: "back" | "front" }) {
+  const t = useT();
+  const travel = Math.max(0.8, el.out - el.at);
+  const life = t - el.at;
+  if (life < 0 || life > travel + 0.05) return null;
+  const span = el.bottom - el.top;
+  const len = span * 0.7;
+  const head = helixHead(el, smooth(life / travel), len);
+  const wave = el.amp * 3.8;
+  const N = 60;
+  const quads: ReactNode[] = [];
+  let prev: { a: [number, number]; b: [number, number] } | undefined;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const y = head + len * u;
+    const phi = ((y - el.top) / wave) * Math.PI * 2 + life * 3.6;
+    const x = el.x + Math.sin(phi) * el.amp;
+    const z = Math.cos(phi);
+    const half = 26 * (0.35 + 0.65 * Math.abs(z)) * Math.sin(u * Math.PI);
+    const cur = { a: [x, y - half] as [number, number], b: [x, y + half] as [number, number] };
+    if (prev) {
+      const show = helixEdge(el, y);
+      if (show > 0.02 && (z >= 0) === (side === "front")) {
+        const light = 0.45 + 0.55 * Math.abs(z);
+        quads.push(
+          <polygon key={i} points={`${prev.a.join(",")} ${cur.a.join(",")} ${cur.b.join(",")} ${prev.b.join(",")}`} fill={z >= 0 ? mixHex(C.red, "#ffffff", 0.25 * light) : C.deep} opacity={(z >= 0 ? 0.95 : 0.55) * show} />,
+        );
+      }
+    }
+    prev = cur;
+  }
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0, filter: `drop-shadow(0 0 8px rgba(${C.rgb},0.8)) drop-shadow(0 0 22px rgba(${C.rgb},0.45))` }} width={1080} height={1920}>
+      {quads}
+    </svg>
+  );
+}
+
+/** A tilted ring round the speaker, like Saturn's, rising from the chest to the head while a bright spark runs round it. */
+function HelixSaturn({ el, side }: { el: Extract<StudioEl, { kind: "helix" }>; side: "back" | "front" }) {
+  const t = useT();
+  const travel = Math.max(0.8, el.out - el.at);
+  const life = t - el.at;
+  if (life < 0 || life > travel + 0.25) return null;
+  const p = smooth(life / travel);
+  const grow = easeOut(life / 0.35);
+  const fade = life > travel ? 1 - (life - travel) / 0.25 : 1;
+  const cy = el.bottom - (el.bottom - (el.top + 0.25 * (el.bottom - el.top))) * p;
+  const R = el.amp * 2.3 * (0.4 + 0.6 * grow);
+  const r = el.amp * 0.5 * (0.4 + 0.6 * grow);
+  const tilt = (-14 * Math.PI) / 180;
+  const spark = life * 7;
+  const N = 90;
+  const segs: ReactNode[] = [];
+  let prev: [number, number] | undefined;
+  for (let i = 0; i <= N; i++) {
+    const th = (i / N) * Math.PI * 2;
+    const lx = R * Math.cos(th);
+    const ly = r * Math.sin(th);
+    const x = el.x + lx * Math.cos(tilt) - ly * Math.sin(tilt);
+    const y = cy + lx * Math.sin(tilt) + ly * Math.cos(tilt);
+    const z = Math.sin(th);
+    if (prev && (z >= 0) === (side === "front")) {
+      const d = Math.abs(((th - spark) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+      const hot = clamp01(1 - d / 1.4);
+      segs.push(<line key={i} x1={prev[0]} y1={prev[1]} x2={x} y2={y} stroke={hot > 0.6 ? tint(0.55) : C.red} strokeWidth={(z >= 0 ? 7 : 3.5) + hot * 6} strokeLinecap="round" opacity={(z >= 0 ? 0.9 : 0.45) * fade * (0.55 + 0.45 * hot)} />);
+    }
+    prev = [x, y];
+  }
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0, filter: `drop-shadow(0 0 6px rgba(${C.rgb},1)) drop-shadow(0 0 20px rgba(${C.rgb},0.6))` }} width={1080} height={1920}>
+      {segs}
+    </svg>
+  );
+}
+
+/** A bolt of light that cracks up the body (it flickers, a white-hot core in the brand colour's glow). In front only. */
+function HelixLightning({ el, side }: { el: Extract<StudioEl, { kind: "helix" }>; side: "back" | "front" }) {
+  const frame = useCurrentFrame();
+  const t = useT();
+  const travel = Math.max(0.6, el.out - el.at);
+  const life = t - el.at;
+  if (side === "back" || life < 0 || life > travel + 0.2) return null;
+  const p = easeOut(life / (travel * 0.55));
+  const fade = life > travel ? 1 - (life - travel) / 0.2 : 1;
+  const flick = Math.floor(frame / 3);
+  const N = 22;
+  const pts: string[] = [];
+  const tipY = el.bottom - (el.bottom - el.top) * p;
+  for (let i = 0; i <= N; i++) {
+    const y = el.bottom - ((el.bottom - el.top) * i) / N;
+    if (y < tipY) break;
+    const rnd = Math.sin(i * 12.9898 + flick * 78.233) * 43758.5453;
+    const off = ((rnd - Math.floor(rnd)) - 0.5) * el.amp * 1.1;
+    pts.push(`${(el.x + off + Math.sin(i * 0.7) * el.amp * 0.35).toFixed(1)},${y.toFixed(1)}`);
+  }
+  if (pts.length < 2) return null;
+  const blink = 0.75 + 0.25 * Math.sin(frame * 2.3);
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0, opacity: fade * blink, filter: `drop-shadow(0 0 8px rgba(${C.rgb},1)) drop-shadow(0 0 26px rgba(${C.rgb},0.8))` }} width={1080} height={1920}>
+      <polyline points={pts.join(" ")} fill="none" stroke={C.red} strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />
+      <polyline points={pts.join(" ")} fill="none" stroke="#ffffff" strokeWidth={3.5} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A bright spark that spirals up round the body, leaving a glowing tail that thins and fades. */
+function HelixComet({ el, side }: { el: Extract<StudioEl, { kind: "helix" }>; side: "back" | "front" }) {
+  const t = useT();
+  const travel = Math.max(0.8, el.out - el.at);
+  const life = t - el.at;
+  if (life < 0 || life > travel + 0.4) return null;
+  const at = (q: number) => {
+    const k = smooth(clamp01(q / travel));
+    const y = el.bottom - (el.bottom - el.top) * k;
+    const phi = k * Math.PI * 2 * 2.2;
+    return { x: el.x + Math.sin(phi) * el.amp * (0.8 + 0.2 * Math.sin(k * Math.PI)), y, z: Math.cos(phi) };
+  };
+  const TAIL = 0.45;
+  const N = 40;
+  const segs: ReactNode[] = [];
+  let prev = at(life - TAIL);
+  for (let i = 1; i <= N; i++) {
+    const q = life - TAIL + (TAIL * i) / N;
+    if (q < 0) {
+      prev = at(q);
+      continue;
+    }
+    const cur = at(Math.min(q, travel));
+    const k = i / N;
+    if ((cur.z >= 0) === (side === "front")) {
+      const near = (cur.z + 1) / 2;
+      segs.push(<line key={i} x1={prev.x} y1={prev.y} x2={cur.x} y2={cur.y} stroke={k > 0.85 ? "#ffffff" : C.red} strokeWidth={(2 + 12 * k) * (0.5 + 0.5 * near)} strokeLinecap="round" opacity={k * (0.4 + 0.6 * near)} />);
+    }
+    prev = cur;
+  }
+  const head = at(Math.min(life, travel));
+  const showHead = life <= travel && (head.z >= 0) === (side === "front");
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0, filter: `drop-shadow(0 0 7px rgba(${C.rgb},1)) drop-shadow(0 0 24px rgba(${C.rgb},0.7))` }} width={1080} height={1920}>
+      {segs}
+      {showHead ? <circle cx={head.x} cy={head.y} r={11} fill="#ffffff" /> : null}
+    </svg>
+  );
+}
+
+// --- Cuts drawn over the picture -------------------------------------------
+
+/** The cut looks that are drawn over the whole picture, about half a second round the cut. */
+function CutFx({ cuts }: { cuts: NonNullable<StudioReelProps["cuts"]> }) {
+  const t = useT();
+  const frame = useCurrentFrame();
+  const cut = cuts.find((c) => Math.abs(t - c.at) < 0.4);
+  if (!cut) return null;
+  const d = t - cut.at; // < 0: covering, > 0: uncovering
+  const k = clamp01((d + 0.28) / 0.56); // 0 → 1 over the cut
+  switch (cut.kind) {
+    case "ink": {
+      // A drop of the brand colour grows from one corner over everything, then opens from the middle.
+      if (Math.abs(d) > 0.3) return null;
+      const r = d < 0 ? easeOut((d + 0.3) / 0.3) * 2300 : 2300;
+      const hole = d < 0 ? 0 : easeOut(d / 0.3) * 1500;
+      return (
+        <AbsoluteFill
+          style={{
+            background: `radial-gradient(circle at 15% 85%, ${C.red} 0px, ${C.red} ${r * 0.9}px, transparent ${r}px)`,
+            WebkitMaskImage: hole > 0 ? `radial-gradient(circle at 50% 42%, transparent ${hole}px, black ${hole + 60}px)` : undefined,
+            maskImage: hole > 0 ? `radial-gradient(circle at 50% 42%, transparent ${hole}px, black ${hole + 60}px)` : undefined,
+          }}
+        />
+      );
+    }
+    case "tear": {
+      // A sheet of paper with a torn edge slides down over the picture and on, out of the frame.
+      if (Math.abs(d) > 0.3) return null;
+      const y = -1980 + easeOut((d + 0.3) / 0.6) * 3900;
+      const pts = Array.from({ length: 28 }, (_, i) => `${(i / 27) * 1080},${1960 + Math.sin(i * 7.3) * 22 + Math.sin(i * 2.1) * 14}`).join(" ");
+      return (
+        <svg width={1080} height={1920} style={{ position: "absolute", left: 0, top: 0 }}>
+          <g transform={`translate(0 ${y})`} style={{ filter: "drop-shadow(0 18px 22px rgba(0,0,0,0.28))" }}>
+            <polygon points={`0,0 1080,0 ${pts.split(" ").reverse().join(" ")}`} fill="#f6f4ef" />
+            <polygon points={`0,40 1080,40 1080,64 0,64`} fill={C.red} opacity={0.9} />
+          </g>
+        </svg>
+      );
+    }
+    case "wipe": {
+      // A slanted band in the brand colour (a thin white one ahead of it) sweeps across.
+      const x = -1500 + easeOut(k) * 3300;
+      return (
+        <AbsoluteFill style={{ overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -200, height: 2400, left: x, width: 1300, background: C.red, transform: "skewX(-18deg)" }} />
+          <div style={{ position: "absolute", top: -200, height: 2400, left: x + 1320, width: 60, background: "#fff", transform: "skewX(-18deg)", opacity: 0.9 }} />
+        </AbsoluteFill>
+      );
+    }
+    case "leak": {
+      // A warm light leak washes across the frame.
+      const x = -40 + k * 140;
+      const strength = Math.sin(k * Math.PI);
+      return (
+        <AbsoluteFill
+          style={{
+            mixBlendMode: "screen",
+            opacity: strength,
+            background: `radial-gradient(ellipse 60% 45% at ${x}% 35%, rgba(255,190,120,0.95) 0%, rgba(255,120,90,0.55) 40%, rgba(255,80,120,0) 75%), radial-gradient(ellipse 40% 30% at ${100 - x}% 80%, rgba(${C.softRgb},0.7) 0%, rgba(${C.softRgb},0) 70%)`,
+          }}
+        />
+      );
+    }
+    case "glitch": {
+      // Bars of the picture's colours jump sideways for a few frames.
+      if (Math.abs(d) > 0.2) return null;
+      const bars = Array.from({ length: 7 }, (_, i) => {
+        const rnd = Math.sin((i + 1) * 91.7 + frame * 13.1) * 9999;
+        const f = rnd - Math.floor(rnd);
+        return <div key={i} style={{ position: "absolute", left: (f - 0.5) * 300, right: (0.5 - f) * 300, top: f * 1850, height: 20 + f * 90, background: i % 2 ? `rgba(${C.rgb},0.55)` : "rgba(0,230,255,0.35)", mixBlendMode: "multiply" }} />;
+      });
+      return <AbsoluteFill>{bars}</AbsoluteFill>;
+    }
+  }
+}
+
+/** The glitch cut also splits the picture's colours and shakes it (applied to the whole picture). */
+function glitchAt(cuts: StudioReelProps["cuts"], t: number, frame: number): { filter?: string; x: number } {
+  const cut = (cuts ?? []).find((c) => c.kind === "glitch" && Math.abs(t - c.at) < 0.2);
+  if (!cut) return { x: 0 };
+  const rnd = Math.sin(frame * 47.3) * 9999;
+  const f = rnd - Math.floor(rnd) - 0.5;
+  return { filter: `drop-shadow(8px 0 0 rgba(255,0,60,0.65)) drop-shadow(-8px 0 0 rgba(0,220,255,0.65))`, x: f * 40 };
+}
+
+// --- Texture behind the speaker ---------------------------------------------
+
+/** A texture over the plain backgrounds: film grain, a moving grid, halftone dots or soft colour blobs. */
+function Texture({ kind, t, light }: { kind: TextureLook; t: number; light: boolean }) {
+  const frame = useCurrentFrame();
+  const ink = light ? "rgba(255,255,255,0.10)" : "rgba(17,17,20,0.06)";
+  switch (kind) {
+    case "grain":
+      return (
+        <AbsoluteFill style={{ opacity: 0.16, mixBlendMode: "multiply" }}>
+          <svg width={1080} height={1920}>
+            <filter id="studio-grain">
+              <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed={frame % 9} />
+              <feColorMatrix type="saturate" values="0" />
+            </filter>
+            <rect width={1080} height={1920} filter="url(#studio-grain)" />
+          </svg>
+        </AbsoluteFill>
+      );
+    case "grid":
+      return <AbsoluteFill style={{ backgroundImage: `linear-gradient(${ink} 2px, transparent 2px), linear-gradient(90deg, ${ink} 2px, transparent 2px)`, backgroundSize: "90px 90px", backgroundPosition: `0 ${(t * 14) % 90}px`, WebkitMaskImage: "radial-gradient(ellipse 70% 60% at 50% 40%, black 30%, transparent 85%)", maskImage: "radial-gradient(ellipse 70% 60% at 50% 40%, black 30%, transparent 85%)" }} />;
+    case "dots":
+      return <AbsoluteFill style={{ backgroundImage: `radial-gradient(rgba(${C.rgb},0.22) 3.5px, transparent 4px)`, backgroundSize: "34px 34px", WebkitMaskImage: "linear-gradient(200deg, transparent 35%, black 100%)", maskImage: "linear-gradient(200deg, transparent 35%, black 100%)" }} />;
+    case "mesh":
+      return (
+        <AbsoluteFill style={{ filter: "blur(70px)", opacity: 0.55 }}>
+          <div style={{ position: "absolute", width: 700, height: 700, borderRadius: 999, background: tint(0.55), left: 60 + Math.sin(t * 0.4) * 120, top: 120 + Math.cos(t * 0.33) * 90 }} />
+          <div style={{ position: "absolute", width: 620, height: 620, borderRadius: 999, background: "#ffffff", left: 480 + Math.cos(t * 0.36) * 110, top: 700 + Math.sin(t * 0.29) * 120 }} />
+          <div style={{ position: "absolute", width: 560, height: 560, borderRadius: 999, background: mixHex(C.red, "#ffd2a8", 0.55), left: 260 + Math.sin(t * 0.27) * 140, top: 1260 + Math.cos(t * 0.31) * 80 }} />
+        </AbsoluteFill>
+      );
+    default:
+      return null;
+  }
+}
+
 function Reels({ el, side }: { el: Extract<StudioEl, { kind: "reels" }>; side: "back" | "front" }) {
   const { fps } = useVideoConfig();
+  // The look decides how the cards come; the ones that pass behind the head need the ring (the cut-out).
+  const motion = el.motion ?? (el.orbit ? "orbit" : "spin");
   return (
     <>
       {el.items.map((it, i) => (
         <Sequence key={i} from={Math.round(it.at * fps)} layout="none">
-          {el.orbit ? <OrbitCard it={it} i={i} w={el.w} h={el.h} o={el.orbit} side={side} /> : <ReelCard it={it} i={i} w={el.w} h={el.h} />}
+          {motion === "spin" || ((motion === "orbit" || motion === "wheel") && !el.orbit) ? (
+            side === "front" ? <ReelCard it={it} i={i} w={el.w} h={el.h} /> : null
+          ) : motion === "orbit" && el.orbit ? (
+            <OrbitCard it={it} i={i} w={el.w} h={el.h} o={el.orbit} side={side} />
+          ) : (
+            <MotionCard it={it} i={i} w={el.w} h={el.h} ring={el.orbit} motion={motion} side={side} />
+          )}
         </Sequence>
       ))}
     </>
@@ -1620,6 +2232,7 @@ function Block({ el, side }: { el: StudioEl; side: "back" | "front" }) {
     case "marks": return <Marks el={el} />;
     case "card": return <Card el={el} />;
     case "button": return <Button el={el} />;
+    case "icon": return <WordIcon el={el} />;
     case "people": return <People el={el} />;
     case "pixels": return <Pixels el={el} />;
     case "ring": return <Ring el={el} />;
@@ -1635,7 +2248,14 @@ function Block({ el, side }: { el: StudioEl; side: "back" | "front" }) {
     case "retro": return <Retro el={el} />;
     case "pointer": return <PointerMove el={el} />;
     case "drag": return <Drag el={el} />;
-    case "helix": return <Helix el={el} side={side} />;
+    case "helix":
+      switch (el.style) {
+        case "ribbon": return <HelixRibbon el={el} side={side} />;
+        case "saturn": return <HelixSaturn el={el} side={side} />;
+        case "lightning": return <HelixLightning el={el} side={side} />;
+        case "comet": return <HelixComet el={el} side={side} />;
+        default: return <Helix el={el} side={side} />;
+      }
     case "pixelRing": return <PixelRing el={el} />;
     case "pixelCorners": return <PixelCorners el={el} />;
     case "disc": return <Disc el={el} />;
@@ -1645,7 +2265,7 @@ function Block({ el, side }: { el: StudioEl; side: "back" | "front" }) {
 }
 
 /** Drawn in both layers: each half decides what is behind the speaker and what is in front. */
-const twoSided = (el: StudioEl) => el.kind === "helix" || (el.kind === "reels" && el.orbit !== undefined);
+const twoSided = (el: StudioEl) => el.kind === "helix" || (el.kind === "reels" && (el.orbit !== undefined || el.motion !== undefined));
 
 const isBehind = (el: StudioEl) => el.kind === "glow" || el.kind === "disc" || el.kind === "ring" || el.kind === "pixelRing" || ("behind" in el && el.behind === true);
 
@@ -1769,6 +2389,12 @@ export function StudioReel(props: StudioReelProps) {
   // Light text on dark backgrounds and on every picture (owner, 16 Dec 2026: text colour by itself).
   // eslint-disable-next-line react-hooks/globals
   ON_PHOTO = !props.person || look.lightText;
+  // eslint-disable-next-line react-hooks/globals
+  TEMPO = props.tempo ?? 1;
+  // eslint-disable-next-line react-hooks/globals
+  BIG_FONT = FONT_OF[props.fonts ?? "archivo"];
+  const frame = useCurrentFrame();
+  const camera: CameraLook = props.camera ?? "push";
   const cardAt = props.end_card?.start_s ?? props.duration_s + 1;
   const asIs = t < cardAt && (props.as_is ?? []).some(([a, b]) => t >= a && t < b);
 
@@ -1818,12 +2444,38 @@ export function StudioReel(props: StudioReelProps) {
   const shotBefore = props.shots[shotAt - 1]?.scale ?? shotNow;
   const shotGlide = shotAt < 0 ? 1 : smooth(clamp01((t - props.shots[shotAt]!.start) / 0.45));
   const shot = { scale: shotBefore + (shotNow - shotBefore) * shotGlide };
-  // The camera never stands quite still: a slow float.
-  const floatX = Math.sin(t * 0.7) * 5;
-  const floatY = Math.cos(t * 0.55) * 4;
+  // Camera look "zoomblur": every new part punches in and settles, blurred while it moves.
+  const partStarts = props.beats.map((b) => b.start).filter((s) => s > 0.05);
+  let punchBlur = 0;
+  if (camera === "zoomblur") {
+    for (const s of partStarts) {
+      const d = t - s;
+      if (d >= 0 && d < 0.34) {
+        const k = 1 - smooth(d / 0.34);
+        cutScale = Math.max(cutScale, 1 + 0.13 * k);
+        punchBlur = Math.max(punchBlur, 7 * k);
+      }
+    }
+  }
+  // Camera look "focus": the room is sharp at each cut and goes soft while the speaker talks (rack focus).
+  let roomBlur = 0;
+  if (camera === "focus") {
+    const last = partStarts.filter((s) => s <= t).at(-1) ?? 0;
+    roomBlur = 7 * smooth((t - last - 0.25) / 0.9);
+  }
+  // Camera look "drift": the room slides apart from the speaker, slowly (depth).
+  const drift = camera === "drift" ? { x: Math.sin(t * 0.32) * 34, y: Math.cos(t * 0.27) * 20, s: 1.07 } : { x: 0, y: 0, s: 1 };
+  const glitch = glitchAt(props.cuts, t, frame);
+  // The camera never stands quite still: a slow float (a little more in the drift look).
+  const floatX = Math.sin(t * 0.7) * (camera === "drift" ? 9 : 5) + glitch.x;
+  const floatY = Math.cos(t * 0.55) * (camera === "drift" ? 7 : 4);
   // The words and cards in front move less than the speaker (depth).
   const frontZoom = 1 + (zoom - 1) * 0.35;
-  const cutFilter = [smearX > 1.5 ? mb(smearX, 0) : smearY > 1.5 ? mb(0, smearY) : undefined, washBlur > 0.5 ? `blur(${washBlur}px)` : undefined].filter(Boolean).join(" ") || undefined;
+  const cutFilter =
+    [smearX > 1.5 ? mb(smearX, 0) : smearY > 1.5 ? mb(0, smearY) : undefined, washBlur > 0.5 ? `blur(${washBlur}px)` : punchBlur > 0.5 ? `blur(${punchBlur.toFixed(1)}px)` : undefined, glitch.filter]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const plainBackdrop = look.kind === "studio" || look.kind === "solid" || look.kind === "gradient" || look.kind === "moving";
 
   return (
     <AbsoluteFill style={{ background: props.person ? look.base : "#e6e6ea", overflow: "hidden" }}>
@@ -1832,7 +2484,10 @@ export function StudioReel(props: StudioReelProps) {
         <AbsoluteFill style={{ transform: `translate(${floatX}px, ${floatY}px) scale(${zoom})`, transformOrigin: "50% 40%" }}>
           {props.person ? (
             <>
-              <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
+              <AbsoluteFill style={{ transform: `translate(${drift.x}px, ${drift.y}px) scale(${drift.s})`, filter: roomBlur > 0.4 ? `blur(${roomBlur.toFixed(1)}px)` : undefined }}>
+                <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
+                {plainBackdrop && props.texture && props.texture !== "clean" ? <Texture kind={props.texture} t={t} light={look.lightText} /> : null}
+              </AbsoluteFill>
               <Layer beats={props.beats} behind />
               <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
                 <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
@@ -1860,6 +2515,7 @@ export function StudioReel(props: StudioReelProps) {
         <Captions words={props.words} quiet={props.quiet} until={cardAt} />
       </AbsoluteFill>
       {wash > 0 ? <AbsoluteFill style={{ background: "#f7f7f9", opacity: wash * 0.75 }} /> : null}
+      {props.cuts && props.cuts.length > 0 && t < cardAt ? <CutFx cuts={props.cuts} /> : null}
       {props.end_card ? (
         <Sequence from={Math.round(props.end_card.start_s * fps)}>
           <EndCard

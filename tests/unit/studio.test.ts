@@ -413,13 +413,17 @@ describe("studio layout", () => {
         expect(beat.els.some((x) => x.kind === "pixelRing" && Math.abs(x.at - el.at) < 0.2)).toBe(true);
       }
     }
-    // Reel cards fly round the head only with the cut-out: the back of the ring is behind the head (it
-    // hides them), the front passes the chest, never the face.
+    // Reel cards fly round the HEAD only with the cut-out (owner, 18 Dec 2026): the ring's middle is the
+    // middle of the head, the back goes behind it above the hair, the front passes under the chin
+    // (never the face), the sides clear the face.
     const reels = out.beats.flatMap((b) => b.els).filter((e) => e.kind === "reels");
     for (const r of reels)
       if (r.kind === "reels" && r.orbit) {
-        expect(r.orbit.cy - r.orbit.ry).toBeGreaterThan(head.y0);
+        expect(r.orbit.cy).toBeGreaterThan(head.y0);
+        expect(r.orbit.cy).toBeLessThan(head.y1);
+        expect(r.orbit.cy - r.orbit.ry).toBeLessThan(head.y0);
         expect(r.orbit.cy + r.orbit.ry - r.h * 0.5).toBeGreaterThan(head.y1);
+        expect(r.orbit.rx - r.w * 0.5).toBeGreaterThan((head.x1 - head.x0) / 2);
       }
     // Without the cut-out the speaker fills the frame: no helix.
     const flat = layoutStudio({ parts: layoutIn, face: null, cutout: false, followText: "follow", seed: "v1" });

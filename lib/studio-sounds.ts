@@ -1,5 +1,6 @@
 import type { SfxCue, SfxKind } from "@/lib/sfx";
 import type { StudioLayout } from "@/lib/studio-layout";
+import { CARD_TYPE_STEP_S } from "@/lib/studio-blocks";
 
 // Studio Pop's sounds (17 Dec 2026, owner: "the brown-chair reel has sounds: mouse clicks and the
 // others"). The reel's sound track has a rising tone at the start, a deep hit when a big word
@@ -25,7 +26,7 @@ const QUIET_START_S = 1;
 /** Most taps in one video (a long video would otherwise patter all the way through). */
 const MAX_TICKS = 140;
 
-export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "washes" | "zooms">, durationS: number): SfxCue[] {
+export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "washes" | "zooms"> & Partial<Pick<StudioLayout, "cuts">>, durationS: number): SfxCue[] {
   const raw: SfxCue[] = [];
   const add = (kind: SfxKind, at_s: number) => {
     if (kind === "riser" || ((kind === "boom" || kind === "whoosh") && at_s < QUIET_START_S)) return;
@@ -33,6 +34,8 @@ export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "wa
   };
   // The whoosh is 0.4 s and loudest in its middle: start it just before the cut.
   for (const w of [...layout.whips, ...layout.washes]) add("whoosh", Math.max(0, w - 0.2));
+  // The other cuts (lib/studio-looks.ts): a swipe for the sweeps, a click for the glitch.
+  for (const c of layout.cuts ?? []) add(c.kind === "glitch" ? "click" : c.kind === "leak" ? "whoosh" : "swipe", Math.max(0, c.at - 0.15));
   for (const z of layout.zooms) if (z.ease === "snap") add("boom", z.start);
   const els = layout.beats.flatMap((b) => b.els);
   // No rising "whoop" when the video starts (owner, 18 Dec 2026); nor a boom or whoosh in its first second.
@@ -67,7 +70,12 @@ export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "wa
         add("boom", el.at);
         break;
       case "card":
+        add("pop", el.at);
+        // The word typed under it after the click: one tap a letter (same timing as the picture).
+        if (el.text && el.tick !== undefined) [...el.text].forEach((_, i) => add("tick", el.tick! + i * CARD_TYPE_STEP_S));
+        break;
       case "button":
+      case "icon":
       case "sticker":
       case "people":
       case "pin":

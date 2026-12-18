@@ -38,3 +38,6 @@ export type StudioCard = (typeof STUDIO_CARDS)[number];
 
 /** At most this many clips per part (the main pick + the other pictures that fitted). */
 export const STUDIO_MAX_MEDIA = 4;
+
+/** After the mouse clicks an app card, its word is typed under it one letter every this many seconds. */
+export const CARD_TYPE_STEP_S = 0.07;

@@ -1,4 +1,5 @@
 import type { RunTask } from "@/lib/qa/script-pipeline";
+import type { WordFix } from "@/lib/word-fix";
 import type { FaceChange } from "@/lib/qa/revision-form";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { editJobFor } from "@/lib/qa/edit-job";
@@ -93,6 +94,7 @@ export async function proposeRevision(
 }
 
 export const FACE_TEMPLATE_ONLY = "The face position can be changed only on a template video.";
+export const WORDS_STUDIO_ONLY = "Words on screen can be changed only on a Studio Pop video.";
 
 /** Starts the re-edit. `start` triggers the edit task; if that fails the video goes back to the queue. */
 export async function startRevision(
@@ -105,6 +107,8 @@ export async function startRevision(
     music?: string;
     volume?: number;
     face?: FaceChange;
+    /** "Words on screen" (Studio Pop): every part's hand fix; [] = back to the automatic places. */
+    words?: WordFix[];
   },
   deps: {
     store: RevisionStore;
@@ -112,7 +116,7 @@ export async function startRevision(
     now?: () => Date;
   },
 ): Promise<{ revision: number }> {
-  if (input.changes.length === 0 && !input.music && !input.volume && !input.face) throw new PlainError("There is nothing to change.");
+  if (input.changes.length === 0 && !input.music && !input.volume && !input.face && !input.words) throw new PlainError("There is nothing to change.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
   if (!plan && input.changes.length > 0) throw new PlainError(TEMPLATE_MUSIC_ONLY);
   // A template video keeps its template plan (editJobFor); only the music changes.
@@ -121,7 +125,9 @@ export async function startRevision(
   const base = editJobFor(ctx);
   // The face section (owner, 11 Dec 2026): only a template video has face shapes to place.
   if (input.face && !base.templatePlan) throw new PlainError(FACE_TEMPLATE_ONLY);
-  const templatePlan =
+  // The words box (owner, 18 Dec 2026): only Studio Pop draws the big words this way.
+  if (input.words && base.templatePlan?.template !== "studio_pop") throw new PlainError(WORDS_STUDIO_ONLY);
+  const withFace =
     input.face && base.templatePlan
       ? {
           ...base.templatePlan,
@@ -129,6 +135,7 @@ export async function startRevision(
           no_circle: input.face.noCircle,
         }
       : base.templatePlan;
+  const templatePlan = input.words && withFace ? { ...withFace, word_fixes: input.words } : withFace;
   const job: EditJob = {
     ...base,
     sceneRenderer: "remotion",
@@ -143,7 +150,7 @@ export async function startRevision(
     ].slice(-10),
     avoidBrollClips: [...new Set([...(base.avoidBrollClips ?? []), ...changed.avoid])].slice(-20),
     // Only the music or its volume: keep the picture, mix the sound again (about a minute).
-    ...(input.changes.length === 0 && !input.face && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
+    ...(input.changes.length === 0 && !input.face && !input.words && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
   };
 
   // Only one click wins: the video leaves the queue before the task is started.

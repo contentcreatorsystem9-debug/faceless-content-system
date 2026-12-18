@@ -370,7 +370,7 @@ export function mockStudioDirector(input: {
         : plain[calm++ % plain.length]!;
       // Sample names: two Capitalised words in a row (not the first word of the line).
       const names = [...p.line.matchAll(/(?<=\s)([A-Z][a-z]+ [A-Z][a-z]+)/g)].map((m) => m[1]!).slice(0, 2);
-      return { n: p.n, block, big: longest, label: words.slice(0, 3).join(" "), sticker: "", card: "none" as const, names, place: "" };
+      return { n: p.n, block, big: longest, label: words.slice(0, 3).join(" "), sticker: "", card: "none" as const, names, place: "", mood: "" as const };
     }),
   };
 }

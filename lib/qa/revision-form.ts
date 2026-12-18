@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parsePercent } from "@/lib/music-levels";
-import { faceAdjustSchema } from "@/lib/template-edit";
+import { faceAdjustSchema, wordFixSchema } from "@/lib/template-edit";
+import type { WordFix } from "@/lib/word-fix";
 import type { FaceAdjust } from "@/lib/templates";
 import type { Proposal } from "@/lib/qa/revision";
 import { CHANGE_ACTIONS, sceneChangeSchema, type SceneChange } from "@/lib/scene-revision";
@@ -73,6 +74,21 @@ function faceOf(form: FormData): FaceChange | undefined {
   };
 }
 
+/** The "Words on screen" box (Studio Pop): every part's hand fix ([] = back to the automatic places). */
+function wordsOf(form: FormData): WordFix[] | undefined {
+  if (form.get("word_change") !== "1") return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(String(form.get("word_fixes") ?? "[]"));
+  } catch {
+    return undefined;
+  }
+  const fixes = z.array(wordFixSchema).max(40).safeParse(raw);
+  if (!fixes.success) return undefined;
+  // A row left as the system made it is not saved.
+  return fixes.data.filter((f) => f.hide || f.place !== "auto" || f.size !== 1 || f.dx !== 0 || f.dy !== 0);
+}
+
 /** "Re-edit now" (the confirmed change list), "Apply to video" (music only) and the face section. */
 export function startFromForm(form: FormData): {
   videoId: string;
@@ -82,6 +98,7 @@ export function startFromForm(form: FormData): {
   music?: string;
   volume?: number;
   face?: FaceChange;
+  words?: WordFix[];
 } | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   let raw: unknown;
@@ -94,7 +111,8 @@ export function startFromForm(form: FormData): {
   const music = musicOf(form);
   const volume = volumeOf(form);
   const face = faceOf(form);
-  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face)) return null;
+  const words = wordsOf(form);
+  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words)) return null;
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? ""),
@@ -103,5 +121,6 @@ export function startFromForm(form: FormData): {
     ...(music ? { music } : {}),
     ...(volume ? { volume } : {}),
     ...(face ? { face } : {}),
+    ...(words ? { words } : {}),
   };
 }

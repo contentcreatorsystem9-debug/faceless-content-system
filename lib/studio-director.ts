@@ -3,6 +3,7 @@ import type { studioDirectorInput } from "@/lib/ai-schemas";
 import { normalizeToken } from "@/lib/captions";
 import { spokenNumber } from "@/lib/number-words";
 import { STUDIO_BLOCKS, STUDIO_CARDS, STUDIO_MEDIA_NEEDED, type StudioBlock, type StudioCard } from "@/lib/studio-blocks";
+import { guessMood, STUDIO_MOODS, studioLooksSchema, type StudioMood } from "@/lib/studio-looks";
 
 // Studio Pop director (owner, 16 Dec 2026). After the B-roll pick, Claude (task studio_director)
 // chooses for each part of the video ONE main block (spinning reel cards, wall cards, a phone feed,
@@ -30,6 +31,10 @@ export type StudioChoice = z.infer<typeof studioChoiceSchema>;
 export const studioDirectionSchema = z.object({
   by: z.enum(["ai", "rules"]),
   parts: z.array(studioChoiceSchema).max(40),
+  /** The script's mood (Claude's, else from the words): it orders the looks (lib/studio-looks.ts). */
+  mood: z.enum(STUDIO_MOODS).optional(),
+  /** The looks this video was drawn with (chosen once; a re-edit keeps them). */
+  looks: studioLooksSchema.optional(),
 });
 export type StudioDirection = z.infer<typeof studioDirectionSchema>;
 
@@ -64,6 +69,13 @@ const saysFollow = (line: string) => tokens(line).some((w) => w.startsWith("foll
  */
 const ASK_WORDS = /^(comment|search|google|type|likh|likhen|likhein|likho|dm|message|link|bio|search|dhoond|dhundo)/;
 export const saysAsk = (line: string) => tokens(line).some((w) => ASK_WORDS.test(w));
+/**
+ * A line people would type into a search (owner, 18 Dec 2026: "search bar kabhi kabhi, scenes ke
+ * mutabiq"): a question or a "best / how to" line. It may get the search bar once a video, when it
+ * has no pictures of its own ("kya" alone is too common in Urdu to count).
+ */
+const QUESTION_WORDS = /^(kaise|kaisay|kesay|kyun|kyon|kiyon|kab|kahan|kaun|konsa|kaunsa|kitna|kitne|kitni|how|why|which|where|best|top)$/;
+export const saysQuestion = (line: string) => line.includes("?") || tokens(line).some((w) => QUESTION_WORDS.test(w));
 /** A chart card only where the line is about growth (it showed next to a name for no reason). */
 const GROWTH_WORDS = /^(badh|barh|grow|growth|viral|increase|profit|sale|sales|double|tarakki|taraqqi|kamai|income|revenue|munafa|zyada|ziada|upar)/;
 export const saysGrowth = (line: string) => /\d+\s*%|percent/i.test(line) || tokens(line).some((w) => GROWTH_WORDS.test(w));
@@ -73,6 +85,12 @@ export const saysGrowth = (line: string) => /\d+\s*%|percent/i.test(line) || tok
  */
 const SCREEN_WORDS = /^(phone|mobile|app|apps|instagram|insta|tiktok|youtube|facebook|reel|reels|short|shorts|video|videos|content|social|scroll|post|posts|story|stories|followers|views|online|internet|whatsapp|screen)$/;
 export const saysScreen = (line: string) => tokens(line).some((w) => SCREEN_WORDS.test(w));
+/**
+ * A line about a phone itself (owner, 18 Dec 2026: "mobile" was said and no phone came, because the
+ * part had no clips): the phone feed always comes, with drawn posts when there are no clips.
+ */
+const PHONE_WORDS = /^(phone|phones|mobile|mobiles|smartphone|app|apps|instagram|insta|tiktok|youtube|facebook|reel|reels|scroll|scrolling|whatsapp|screen|social)$/;
+export const saysPhone = (line: string) => tokens(line).some((w) => PHONE_WORDS.test(w));
 /** An app card only where the line is about an app, a website, a form or a document (not on every part without a picture). */
 const DOC_WORDS = /^(document|documents|file|files|form|forms|contract|agreement|paper|papers|report|invoice|bill|receipt|certificate|license|licence)$/;
 const MENU_WORDS = /^(app|apps|website|site|menu|order|orders|booking|bookings|book|portal|dashboard|account|login|software|tool|tools|online)$/;
@@ -112,7 +130,15 @@ export function studioDirectorInputFor(parts: StudioPartInput[], durationS: numb
   };
 }
 
-type Answer = { n: number; block: StudioBlock; big?: string; label?: string; sticker?: string; card?: StudioCard; names?: string[]; place?: string };
+type Answer = { n: number; block: StudioBlock; big?: string; label?: string; sticker?: string; card?: StudioCard; names?: string[]; place?: string; mood?: StudioMood | "" };
+
+/** The mood Claude gave most often, else the one the words give. */
+function moodOf(answer: Answer[] | null, parts: StudioPartInput[]): StudioMood {
+  const counts = new Map<StudioMood, number>();
+  for (const a of answer ?? []) if (a.mood) counts.set(a.mood, (counts.get(a.mood) ?? 0) + 1);
+  const top = [...counts.entries()].sort((x, y) => y[1] - x[1])[0];
+  return top ? top[0] : guessMood(parts.map((p) => p.line));
+}
 
 /** A name or a place Claude gave, kept only when it is said in the line (at most 3 words, 24 letters). */
 function properSaid(text: string | undefined, line: string): string | undefined {
@@ -151,13 +177,14 @@ function pointOrder(part: StudioPartInput, twoTurn: "photos" | "phone" = "photos
   return [
     ...(hasNumber(part.line) ? (["number"] as const) : []),
     ...(saysAsk(part.line) ? (["search_bar"] as const) : []),
-    ...(part.clips >= 2 && screen ? (["phone"] as const) : []),
+    ...(saysPhone(part.line) || (part.clips >= 2 && screen) ? (["phone"] as const) : []),
     // By how many fitting pictures there are (owner, 18 Dec 2026): 3 or 4 spin in as reel cards,
     // 2 come in one on each side or in two tilted phones (taking turns), 1 beside the speaker.
     ...(part.clips >= 3 ? (["reels", "wall"] as const) : []),
     ...(part.clips === 2 ? (twoTurn === "phone" ? (["phone", "photos"] as const) : (["photos", "phone"] as const)) : []),
     ...(part.clips >= 1 ? (["photos"] as const) : []),
     ...(saysList(part.line) || cardFor(part.line) !== "none" ? (["cards"] as const) : []),
+    ...(saysQuestion(part.line) ? (["search_bar"] as const) : []),
     "kinetic",
     "big_word",
   ];
@@ -165,9 +192,11 @@ function pointOrder(part: StudioPartInput, twoTurn: "photos" | "phone" = "photos
 
 /** May this part show this block? */
 function allowed(block: StudioBlock, part: StudioPartInput, first: boolean, last: boolean): boolean {
+  // A line about a phone gets the phone feed with or without clips (drawn posts fill it).
+  if (block === "phone" && saysPhone(part.line)) return !first && !last;
   if (part.clips < STUDIO_MEDIA_NEEDED[block]) return false;
   if (block === "number" && !hasNumber(part.line)) return false;
-  if (block === "search_bar" && !saysAsk(part.line)) return false;
+  if (block === "search_bar" && !saysAsk(part.line) && !saysQuestion(part.line)) return false;
   // The phones show the line's own clips: with 2 of them (taking turns with the side photos), or more
   // when the line is about screens. Reel cards: 3 or more pictures, or 2 when the line is about screens.
   if (block === "phone" && part.clips !== 2 && !saysScreen(part.line)) return false;
@@ -192,7 +221,11 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
     const asked = byN.get(part.n);
     const previous = choices.at(-1)?.block;
     let block: StudioBlock;
-    if (asked && allowed(asked.block, part, first, last)) block = asked.block;
+    // A line about a phone always shows a screen: Claude's reels or wall are screens too and stay;
+    // anything else becomes the phone feed (not twice in a row, never over a said number).
+    const screenAsked = asked && (asked.block === "reels" || asked.block === "wall" || asked.block === "phone") && allowed(asked.block, part, first, last);
+    if (!first && !last && saysPhone(part.line) && !hasNumber(part.line) && previous !== "phone" && !screenAsked) block = "phone";
+    else if (asked && allowed(asked.block, part, first, last)) block = asked.block;
     else if (first) block = "big_word";
     else if (last && saysFollow(part.line)) block = "follow";
     else {
@@ -203,6 +236,8 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
       // What fits best; the next one when it would repeat the part just before (two big words in a row look the same).
       block = (open[0] === previous ? (open[1] ?? open[0]) : open[0]) ?? "big_word";
     }
+    // A question line's search bar comes once a video (a real "comment / search" ask may repeat it).
+    if (block === "search_bar" && !saysAsk(part.line) && choices.some((c) => c.block === "search_bar")) block = previous === "kinetic" ? "big_word" : "kinetic";
     const word = block === "number" ? numberIn(part.line) : (said(asked?.big, part.line, "big") ?? bigFallback(part));
     // A number word chosen as the big word is shown as digits too ("IKTEES" never fills the screen).
     const big = word && block !== "number" ? (spokenNumber(word) ?? word) : word;
@@ -223,7 +258,7 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
       ...(place && !names.includes(place) ? { place } : {}),
     });
   });
-  return { by: answer ? "ai" : "rules", parts: choices };
+  return { by: answer ? "ai" : "rules", parts: choices, mood: moodOf(answer, parts) };
 }
 
 /** Claude chooses, the rules check. No Claude (`ask` absent) or any failure (no key, a refusal, a bad answer) → the rules alone. */

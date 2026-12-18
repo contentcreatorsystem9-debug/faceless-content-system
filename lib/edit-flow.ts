@@ -37,6 +37,8 @@ import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } fro
 import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
+import { personMaskArgs, readMasks, type PersonMask } from "@/lib/person-mask";
+import { paceOf, pickLooks, readLooks } from "@/lib/studio-looks";
 import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
 import { DEFAULT_BACKGROUND, type StudioBackground } from "@/lib/studio-background";
 import { EMPTY_MAX_S, emptyStretch, mainSpeaker, speakerParts, speakerStill, TRACK_FPS, type SpeakerTrack } from "@/lib/speaker-track";
@@ -177,6 +179,12 @@ export interface EditStore {
     patch: { status: "final_qa" | "team_review"; final_path: string | null; error: string | null; edit_manifest?: EditManifest | null },
   ): Promise<boolean>;
   setPostStatusForVideo(id: string, status: "editing" | "final_qa" | "team_review", reason: string | null): Promise<void>;
+  /**
+   * Studio Pop (owner, 18 Dec 2026: "har bar kuch new"): the looks the brand's last videos were drawn
+   * with, newest first (template_plan.studio.looks of their manifests; unreadable ones are skipped
+   * later). Absent or failing = nothing to avoid.
+   */
+  recentStudioLooks?(videoId: string, brandId: string): Promise<unknown[]>;
 }
 
 /** The PRIVATE videos bucket. */
@@ -849,7 +857,9 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         // The saved blocks, checked again against the pictures that really arrived (a block that lost its clips changes).
         const counts = Object.fromEntries(plan.parts.map((p) => [p.n, partMedia[p.n]?.length ?? 0]));
         const direction = applyStudioRules(studioInputsOf(plan.parts, counts), plan.studio?.parts ?? null);
-        plan.studio = { by: plan.studio?.by ?? "rules", parts: direction.parts };
+        // The script's mood: Claude's (saved with the blocks), else what the words say now.
+        const mood = plan.studio?.mood ?? direction.mood ?? "tips";
+        plan.studio = { by: plan.studio?.by ?? "rules", parts: direction.parts, mood, ...(plan.studio?.looks ? { looks: plan.studio.looks } : {}) };
         // The speaker cut out: from HeyGen's own transparent render when there is one (seconds), else
         // MODNet (lib/cutout.ts, Upload & Edit); none or a failure = the speaker's own video fills the frame.
         const fromAlpha = async (file: string): Promise<string | null> => {
@@ -880,7 +890,31 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         console.info(
           `[edit] speaker video=${video.id} looks=${track?.faces.length ?? 0} main=${main ? `${main.x},${main.y},${main.size}` : "none"} parts=${speakers ? speakers.map((p) => (p.present ? "S" : "-")).join("") : "not measured"}`,
         );
+        // The self-check's eyes (lib/person-mask.ts): the cut-out's real shape twice a second, small.
+        // A failure only means the layout keeps its estimate of the head.
+        let masks: PersonMask[] | undefined;
+        if (personFile) {
+          const maskFile = path.join(workDir, "person-mask.raw");
+          try {
+            await deps.ffmpeg(personMaskArgs({ input: personFile, output: maskFile }), { timeoutS: CUTOUT.transparent_timeout_s });
+            masks = readMasks(new Uint8Array(await readFile(maskFile)));
+          } catch (error) {
+            logAdminError("[edit] the cut-out shape could not be read; Studio Pop places words by the estimate", { videoId: video.id }, error);
+          }
+        }
         const askLine = last.line.replace(/\s+/g, " ").trim();
+        // This video's looks (lib/studio-looks.ts): chosen once and kept by every re-edit; a new video
+        // avoids what the brand's last five used, follows the script's mood and the speaker's pace.
+        const looks =
+          plan.studio.looks ??
+          pickLooks({
+            seed: video.id,
+            mood,
+            pace: paceOf(words),
+            recent: readLooks(deps.store.recentStudioLooks ? await deps.store.recentStudioLooks(video.id, video.brand_id).catch(() => []) : []),
+            cutout: personFile !== null,
+          });
+        plan.studio.looks = looks;
         const layout = layoutStudio({
           parts: plan.parts.map((p, i) => ({
             n: p.n,
@@ -897,7 +931,14 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           followText: askLine.length <= 28 ? askLine : `${askLine.slice(0, 27).replace(/\s+\S*$/, "")}…`,
           ...(follow !== undefined ? { followAt: follow } : {}),
           seed: video.id,
+          looks,
+          ...(masks?.length ? { masks } : {}),
+          ...(plan.word_fixes?.length ? { wordFixes: plan.word_fixes } : {}),
         });
+        const { busy, ...drawnLayout } = layout;
+        console.info(
+          `[edit] studio looks video=${video.id} mood=${looks.mood} pace=${looks.pace} cards=${looks.cards} words=${looks.words.join("+")} helix=${looks.helix} cuts=${looks.cuts.join("+")} camera=${looks.camera} texture=${looks.texture} fonts=${looks.fonts} longest_quiet=${busy.longest_gap_s}s new_per_10s=${busy.per_10s} filled=${busy.filled} self_check_parts=${busy.parts_measured} words_moved=${busy.words_moved}`,
+        );
         // What stands behind the cut-out speaker (owner, 16 Dec 2026). A photo is fetched from
         // storage; if it cannot be, the soft studio is used instead (the edit goes on).
         let background: StudioBackground | null = plan.background ?? null;
@@ -917,7 +958,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           person: null,
           face: null,
           media: {},
-          ...layout,
+          ...drawnLayout,
           words: words.map((w) => ({ text: w.text, start_s: w.start_s, end_s: w.end_s })),
           ...(plan.colour ? { colour: plan.colour } : {}),
           name: job.scenesBrand?.name ?? "",

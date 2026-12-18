@@ -1,8 +1,12 @@
 import type { TimedWord } from "@/lib/broll";
+import { headInPart, maskCoverage, masksIn, type PersonMask } from "@/lib/person-mask";
+import { WORD_FIX_LIMITS, type WordFix } from "@/lib/word-fix";
+export { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
 import { normalizeToken } from "@/lib/captions";
 import type { StudioChoice } from "@/lib/studio-director";
+import { CLASSIC_LOOKS, roundCards, tempoOf, type CutLook, type FontLook, type StudioLooks } from "@/lib/studio-looks";
 import { FACE_REF, type FaceFit } from "@/lib/templates";
-import type { StudioBeat, StudioEl, StudioReelProps } from "@/remotion/studio/StudioReel";
+import type { StudioBeat, StudioEl, StudioReelProps, WordIconName } from "@/remotion/studio/StudioReel";
 
 // Studio Pop layout (owner, 16 Dec 2026). Pure: the director's choice for each part (lib/studio-
 // director.ts) → the timed blocks StudioReel draws, in pixels. The recipes are the approved sample
@@ -29,7 +33,14 @@ export type StudioLayoutPart = {
   speaker?: { present: boolean; face: FaceFit | null };
 };
 
-export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is">;
+export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is" | "cuts" | "camera" | "texture" | "fonts" | "tempo"> & {
+  /** How full the video is (owner, 18 Dec 2026: never mostly the head talking): checked and filled. */
+  /** parts_measured / words_moved: the self-check with the real cut-out (lib/person-mask.ts). */
+  busy: { longest_gap_s: number; per_10s: number; filled: number; parts_measured: number; words_moved: number };
+};
+
+/** The longest time with nothing new on screen in a part with the speaker (else a small piece is added). */
+export const MAX_QUIET_S = 2.2;
 
 const W = 1080;
 const H_FRAME = 1920;
@@ -159,8 +170,36 @@ export function layoutStudio(input: {
   /** When "follow" is said (the bar is clicked just after). */
   followAt?: number;
   seed: string;
+  /** The looks chosen for this video (lib/studio-looks.ts); absent = the classic look. */
+  looks?: StudioLooks;
+  /**
+   * The cut-out speaker's real shape, twice a second (lib/person-mask.ts): the self-check measures the
+   * head and how much of each big word the person hides, instead of trusting the estimate.
+   */
+  masks?: PersonMask[];
+  /** The team's own fixes from the QA box "Words on screen" (no AI): they win over the automatic place. */
+  wordFixes?: WordFix[];
 }): StudioLayout {
   const videoFace = input.face ?? FACE_REF;
+  const looks = input.looks ?? CLASSIC_LOOKS;
+  const cuts: NonNullable<StudioLayout["cuts"]> = [];
+  let cutTurn = 0;
+  let wordTurn = 0;
+  let filled = 0;
+  let quietGap = 0;
+  let events = 0;
+  /** A cut into a part, in this video's turn of cut looks. */
+  const cutAt = (at: number, quiet: boolean) => {
+    if (quiet) return void washes.push(at);
+    const kind: CutLook = looks.cuts[cutTurn++ % looks.cuts.length]!;
+    if (kind === "whip") whips.push(at);
+    else if (kind === "flash") washes.push(at);
+    else if (kind === "pixel") {
+      whips.push(at);
+      pixelCuts.push(at);
+    } else cuts.push({ at, kind });
+  };
+  const pixelCuts: number[] = [];
   const rand = seeded(input.seed);
   const beats: StudioBeat[] = [];
   const whips: number[] = [];
@@ -170,7 +209,22 @@ export function layoutStudio(input: {
   const quiet: [number, number][] = [];
   const asIs: [number, number][] = [];
   let helixCount = 0;
+  let wordsMoved = 0;
+  let partsMeasured = 0;
   let lastHelix = -Infinity;
+  // The helix is in every video with the cut-out (owner, 18 Dec 2026). Usually on a word part of 2 s
+  // or more; when a short video has none, its longest part with the full-size speaker takes it.
+  const HELIX_BLOCKS: StudioChoice["block"][] = ["big_word", "kinetic", "cards", "number"];
+  const speakerHere = (p: StudioLayoutPart) => !p.speaker || p.speaker.present;
+  const usual = (p: StudioLayoutPart, i: number) => i > 0 && p.end_s - p.start_s >= 2 && HELIX_BLOCKS.includes(p.choice.block) && speakerHere(p);
+  const helixFallback = (() => {
+    if (!input.cutout || input.parts.some(usual)) return -1;
+    const open = input.parts
+      .map((p, i) => ({ i, d: p.end_s - p.start_s, ok: speakerHere(p) && SHOT[p.choice.block] === 1 && p.choice.block !== "follow" && p.choice.block !== "search_bar" }))
+      .filter((c) => c.ok && c.d >= 1);
+    const later = open.filter((c) => c.i > 0);
+    return ([...(later.length ? later : open)].sort((a, b) => b.d - a.d)[0]?.i ?? -1);
+  })();
 
   input.parts.forEach((part, index) => {
     const s = round(part.start_s);
@@ -190,7 +244,7 @@ export function layoutStudio(input: {
     const face = part.speaker?.face ?? videoFace;
     const c = part.choice;
     // The studio blocks need the cut-out speaker; without one they become side cards.
-    const block = !input.cutout && (c.block === "phone" || c.block === "wall") ? (part.media.length >= 2 ? "reels" : "photos") : c.block;
+    const block = !input.cutout && (c.block === "phone" || c.block === "wall") ? (part.media.length >= 2 ? "reels" : part.media.length === 1 ? "photos" : "kinetic") : c.block;
     const scale = input.cutout ? SHOT[block] : 1;
     // The head at this shot size.
     const H = round(H_FRAME - (H_FRAME - (face.y - HEAD_TOP * face.size)) * scale);
@@ -237,7 +291,7 @@ export function layoutStudio(input: {
     // every part without a picture); the cards block always has one, a menu when none was chosen.
     const plain: "menu" | undefined = c.block === "cards" ? "menu" : undefined;
 
-    if (index > 0) (block === "wall" || block === "photos" ? washes : whips).push(s);
+    if (index > 0) cutAt(s, block === "wall" || block === "photos");
     shots.push({ start: s, scale });
 
     switch (block) {
@@ -245,7 +299,7 @@ export function layoutStudio(input: {
         const size = room(fit(big.toUpperCase(), 230));
         els.push({ kind: "pixels", at: s, x: X, y: H + 170, spread: 360, count: 16, seed: `p${part.n}` });
         if (behind) els.push({ kind: "glow", at: at(0.1), x: X, y: H + 170, r: 560 });
-        if (leadIn) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, ...leadTimes, x: 150, y: behind ? labelY(size) : bigY(H - 160, size) - size * 0.75, size: 64 });
+        if (leadIn) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, ...leadTimes, x: 150, y: behind ? labelY(size) : bigY(H - 160, size) - size * 0.75, size: thinSize(leadIn, 150, 64) });
         if (big) {
           els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 12, size), size, tone: "gloss", behind });
           els.push({ kind: "loop", at: round(Math.min(bigAt + 0.5, e - 0.25)), x: X, y: bigY(H + 2, size), w: 990, h: 330, ghost: true });
@@ -313,7 +367,10 @@ export function layoutStudio(input: {
           at: at(0.2),
           w: 250,
           h: 390,
-          ...(behind ? { orbit: { cx: X, cy: round(headBox(face, scale).y1 + 0.3 * face.size * scale), rx: round(clamp(1.2 * face.size * scale, 300, 470)), ry: round(clamp(0.37 * face.size * scale, 90, 150)) } } : {}),
+          // Round the HEAD (owner, 18 Dec 2026: "sir ke gird matlab head ke gird"): the ring's middle is
+          // the middle of the head; it is tilted, so the cards go behind the head above it and pass in
+          // front below the chin, wide enough to clear the face at the sides.
+          ...(behind ? { orbit: headRing(face, scale) } : {}),
           items: slots.slice(0, count).map((slot, i) => ({
             src: part.media[i % part.media.length]!,
             x: slot.x,
@@ -375,7 +432,12 @@ export function layoutStudio(input: {
       }
       case "phone": {
         const size = room(fit((big || "").toUpperCase(), 150, 900));
-        const [a, ...rest] = part.media;
+        // Too few clips (a line about a phone with none): drawn posts with the line's own words fill
+        // the feed ("design:<word>", drawn in StudioReel), so the phone still scrolls.
+        const drawn = [big, ...cardWords(part.words, 3, [big])].filter(Boolean).map((w) => `design:${w}`);
+        const filled = part.media.length >= 2 ? part.media : [...part.media, ...drawn].slice(0, 3);
+        const media = filled.length ? filled : [`design:${c.label || "watch"}`];
+        const [a, ...rest] = media;
         els.push({
           kind: "collage",
           at: at(0.05),
@@ -413,7 +475,7 @@ export function layoutStudio(input: {
       }
       case "number": {
         const size = room(fit(big, 280, 900, 0.62));
-        if (leadIn && leadIn !== big) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, ...leadTimes, x: 200, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.3)), size: 76 });
+        if (leadIn && leadIn !== big) els.push({ kind: "label", at: labelAt, style: "thin", text: leadIn, ...leadTimes, x: 200, y: round(behind ? labelY(size) : Math.max(160, H - size * 1.3)), size: thinSize(leadIn, 200, 76) });
         if (behind) els.push({ kind: "pixelRing", at: at(0.03), x: X, y: H + 40, r: 400, band: 70 });
         if (big) els.push({ kind: "big", at: bigAt, text: big, y: bigY(H + 40, size), size, tone: "deep", italic: true, behind });
         // The underline only above the head: behind a cut-out it ran across the face (17 Dec 2026).
@@ -429,7 +491,12 @@ export function layoutStudio(input: {
         if (big) els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 40, size), size, tone: "ink", behind });
         // The card the line is about (a chart only for growth: lib/studio-director.ts), else a moving
         // app card; never a blank one.
-        els.push({ kind: "card", at: at(0.4), card: card ?? plain ?? "menu", x: 190, y: round(Math.min(H + 330, 1400)), w: 250, tilt: -6, tick: at(1.4) });
+        // The mouse flies in, clicks the card, and the line's own word is typed under it (owner, 18 Dec
+        // 2026: "mouse animation achi ho, card click, text written").
+        const cardY = round(Math.min(H + 330, 1400));
+        const typed = (cardWords(part.words, 1, [big])[0] ?? big ?? "").slice(0, 14);
+        els.push({ kind: "card", at: at(0.4), card: card ?? plain ?? "menu", x: 190, y: cardY, w: 250, tilt: -6, tick: at(1.4), ...(typed ? { text: typed } : {}) });
+        els.push({ kind: "pointer", at: at(0.65), dur: 0.85, path: [[640, 1820], [420, cardY + 260], [240, cardY + 40]], clicks: [at(1.4)] });
         els.push({ kind: "button", at: at(1.2), icon: "heart", x: 930, y: round(Math.min(H + 640, 1500)) });
         zooms.push({ start: s, end: e, from: 1, to: 1.07 });
         els.push(marks(at(0.2), rand));
@@ -482,7 +549,7 @@ export function layoutStudio(input: {
     extras(els, { part, block, s, e, H, X, card });
     // The red helix over the speaker with a hand-drawn loop around them (owner, 18 Dec 2026: "in
     // every video"): on a word part with the full-size speaker, at most every 12 s, up to 3 times.
-    const bodyOk = behind && scale === 1 && dur >= 2 && index > 0 && ["big_word", "kinetic", "cards", "number"].includes(block);
+    const bodyOk = behind && scale === 1 && ((dur >= 2 && index > 0 && HELIX_BLOCKS.includes(block)) || index === helixFallback);
     if (bodyOk && helixCount < 3 && s - lastHelix >= 12) {
       const faceS = face.size * scale;
       const chin = H_FRAME - (H_FRAME - face.y) * scale + 0.62 * faceS;
@@ -491,22 +558,188 @@ export function layoutStudio(input: {
       const top = round(Math.max(200, H - 0.7 * faceS));
       const bottom = round(Math.min(1600, chin + 3.2 * faceS));
       if (bottom - chin > 300) {
-        const hAt = round(clamp(bigAt + 0.35, s + 0.6, e - 1));
+        const early = s + Math.min(0.6, dur * 0.3);
+        const hAt = round(clamp(bigAt + 0.35, early, Math.max(early, e - 1)));
         const out = round(Math.min(e - 0.05, hAt + 1.3));
         // A ring of red pixels bursts out from behind the speaker as it starts (the red reel's cut).
         els.push({ kind: "pixelRing", at: round(hAt - 0.1), x: X, y: round(chin + 0.4 * faceS), r: round(faceS * 1.7), band: 110 });
-        els.push({ kind: "helix", at: hAt, out, x: X + 10, top, bottom, amp: round(faceS * 0.5) });
+        els.push({ kind: "helix", at: hAt, out, x: X + 10, top, bottom, amp: round(faceS * 0.5), style: looks.helix });
         helixCount++;
         lastHelix = s;
       }
     }
+    // This video's looks: big words land in turn in the chosen ways, the reel cards come the chosen
+    // way (round the head only with the cut-out), a pixel cut brings its red corners.
+    for (const el of els) {
+      if (el.kind === "big") el.entry = looks.words[wordTurn++ % looks.words.length];
+      // Always round the head (owner's rule); without the cut-out (no ring) they spin on the spot.
+      if (el.kind === "reels") el.motion = el.orbit ? roundCards(looks.cards) : "spin";
+    }
+    if (pixelCuts.includes(s)) els.push({ kind: "pixelCorners", at: s, dur: 0.6 });
+    // Small animated icons for the things said (owner, 18 Dec 2026: "small animated icons har jagah"),
+    // each when its word is said, beside the head, never on it (tidy moves them off cards).
+    if (block !== "follow") els.push(...wordIcons(part.words, { s, e, H, X, part: part.n }));
+    // Never mostly the head talking (owner, 18 Dec 2026): a stretch longer than MAX_QUIET_S with
+    // nothing new gets a small piece (a button popping, a burst of pixels, marks), away from the face.
+    const fill = fillQuiet(els, { s, e, H, X, part: part.n, seed: input.seed });
+    filled += fill.added;
+    quietGap = Math.max(quietGap, fill.longest);
+    events += fill.events;
     // Nothing written on the head, no card on a card (owner, 17 Dec 2026): a word that would sit on
     // the head goes behind it (big words) or above it; cards that touch are moved apart.
-    tidy(els, headBox(face, scale), behind);
-    beats.push({ start: s, end: e, els });
+    // The self-check: with the cut-out's real shape, the head is where the person really is and a big
+    // word behind the speaker counts as hidden by every part of the person (hair, shoulders, a hand).
+    const seen = behind && input.masks?.length ? masksIn(input.masks, s, e) : [];
+    const realHead = seen.length ? headInPart(seen, scale, face.size) : null;
+    if (realHead) partsMeasured++;
+    const estimate = headBox(face, scale);
+    const head = realHead ? { x0: Math.min(estimate.x0, realHead.x0), x1: Math.max(estimate.x1, realHead.x1), y0: realHead.y0, y1: Math.max(realHead.y1, Math.min(estimate.y1, realHead.y1 + 80)) } : estimate;
+    const hiddenOf = (box: Box) => Math.max(hiddenByHead(box, hairBox(head)), ...seen.map((m) => maskCoverage(box, m, scale)));
+    wordsMoved += tidy(els, head, behind, looks.fonts, hiddenOf);
+    const fix = input.wordFixes?.find((f) => f.part === part.n);
+    beats.push({ start: s, end: e, els: fix ? applyWordFix(els, fix, head) : els });
   });
 
-  return { beats, whips, washes, shots, zooms, quiet, as_is: asIs };
+  const total = input.parts.length ? input.parts.at(-1)!.end_s - input.parts[0]!.start_s : 0;
+  return {
+    beats,
+    whips,
+    washes,
+    shots,
+    zooms,
+    quiet,
+    as_is: asIs,
+    cuts,
+    camera: looks.camera,
+    texture: looks.texture,
+    fonts: looks.fonts,
+    tempo: tempoOf(looks.pace),
+    busy: { longest_gap_s: round(quietGap), per_10s: total > 0 ? round((events / total) * 10) : 0, filled, parts_measured: partsMeasured, words_moved: wordsMoved },
+  };
+}
+
+/**
+ * The thin italic line starts at `x` and must end inside the frame (18 Dec 2026: "Assalam alaikum
+ * friends Agar" ran off the right edge): smaller letters for a long line (about 0.56 em a letter).
+ */
+export function thinSize(text: string, x: number, size: number): number {
+  return Math.max(34, Math.min(size, Math.floor((1040 - x) / (Math.max(1, text.length) * 0.56))));
+}
+
+/**
+ * Which small icon a said word brings (Roman Urdu and English; the word's start, lower case, no
+ * marks). First match wins; a word not in the list brings none.
+ */
+const WORD_ICONS: [RegExp, WordIconName][] = [
+  [/^(waqt|time|ghanta|ghante|minute|minutes|jaldi|fauran|der|late)$/, "clock"],
+  [/^(raat|neend|sona|sone|sleep|night)$/, "moon"],
+  [/^(subah|dhoop|sun|morning|garmi|summer)$/, "sun"],
+  [/^(paisa|paise|paison|rupay|rupaye|rupees|rupee|dollar|dollars|kamai|income|salary|price|qeemat|keemat|sasta|mehnga|invest|investment|bachat|savings|save|budget|loan|profit|munafa)$/, "coin"],
+  [/^(ghar|house|home|makan|makaan|plot|marla|kanal|flat|apartment|property)$/, "house"],
+  [/^(phone|mobile|app|apps|call|calls)$/, "phone"],
+  [/^(pyar|pyaar|dil|love|mohabbat|ishq|family|ammi|maa|abbu)$/, "heart"],
+  [/^(sehat|health|doctor|dawai|dawa|bukhar|bimari|beemari|hospital|medicine|fitness|workout|gym)$/, "pulse"],
+  [/^(khana|khane|biryani|food|recipe|chai|breakfast|lunch|dinner|roti)$/, "food"],
+  [/^(paani|pani|water|doodh|milk|juice)$/, "drop"],
+  [/^(idea|ideas|tareeqa|tariqa|tareeqe|soch|tip|tips|trick|secret|raaz)$/, "bulb"],
+  [/^(grow|growth|barh|badh|tarakki|taraqqi|sales|viral|views|followers|double|results)$/, "chart"],
+  [/^(best|top|behtareen|star|number1|perfect|success|kamyabi|kamiyabi)$/, "star"],
+  [/^(trend|trending|hot|fire|aag|garam)$/, "fire"],
+  [/^(comment|comments|message|dm|chat|baat|baatein|bolo|poochho|pucho|question|sawal|sawaal)$/, "chat"],
+  [/^(qanoon|legal|law|lawyer|wakeel|court|hifazat|safe|safety|insurance|contract|rights|haq)$/, "shield"],
+  [/^(seekho|seekhna|learn|learning|kitab|kitaab|book|padhai|parhai|school|course|class)$/, "book"],
+  [/^(goal|goals|target|maqsad|khwab|dream|dreams|mission)$/, "target"],
+  [/^(gaari|gari|car|safar|travel|trip|tour|flight)$/, "plane"],
+  [/^(gift|tohfa|free|muft|offer|discount|bonus)$/, "gift"],
+  [/^(sahi|theek|yes|haan|done|ready|tayyar|pakka)$/, "check"],
+  [/^(log|logon|dost|doston|customer|customers|client|clients|team|bachay|bache|bachon)$/, "user"],
+];
+export const iconForWord = (word: string): WordIconName | undefined => {
+  const key = normalizeToken(word);
+  return WORD_ICONS.find(([re]) => re.test(key))?.[1];
+};
+
+/** The tilted ring the reel cards fly round: centred on the head, its front arc below the chin. */
+export function headRing(face: FaceFit, scale: number): { cx: number; cy: number; rx: number; ry: number } {
+  const head = headBox(face, scale);
+  const faceS = face.size * scale;
+  const cy = round((head.y0 + head.y1) / 2);
+  return {
+    cx: round((head.x0 + head.x1) / 2),
+    cy,
+    rx: round(clamp(1.25 * faceS, 330, 480)),
+    // Front arc: a whole card (390 px tall, full size in front) passes under the chin, never the face;
+    // the back arc goes behind the head and above the hair.
+    ry: round(clamp(head.y1 - cy + 210, 200, 460)),
+  };
+}
+
+/** At most two different icons a part, when their words are said, one on each side of the head. */
+export function wordIcons(words: TimedWord[], ctx: { s: number; e: number; H: number; X: number; part: number }): StudioEl[] {
+  const out: StudioEl[] = [];
+  const used = new Set<WordIconName>();
+  for (const w of words) {
+    const icon = iconForWord(w.text);
+    if (!icon || used.has(icon) || w.start_s > ctx.e - 0.6) continue;
+    used.add(icon);
+    const side = (ctx.part + out.length) % 2 === 0 ? -1 : 1;
+    out.push({ kind: "icon", icon, at: round(Math.max(ctx.s + 0.1, w.start_s - 0.05)), until: round(ctx.e - 0.05), x: round(clamp(ctx.X + side * 345, 110, 970)), y: round(ctx.H + (out.length === 0 ? 300 : 560)) });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
+/** Every moment something new starts in a part (an element, a card, a word flying in, a click...). */
+export function eventTimes(els: StudioEl[]): number[] {
+  const times: number[] = [];
+  for (const el of els) {
+    if (el.kind === "marks" || el.kind === "glow" || el.kind === "disc") continue;
+    times.push(el.at);
+    if ("items" in el && Array.isArray(el.items)) for (const it of el.items as { at?: number }[]) if (typeof it.at === "number") times.push(it.at);
+    if (el.kind === "kinetic") times.push(...el.words.map((w) => w.at));
+    if (el.kind === "label" && el.times) times.push(...el.times);
+    if (el.kind === "pointer") times.push(...el.clicks);
+    if (el.kind === "drag") times.push(el.pressAt, el.releaseAt);
+    if (el.kind === "card" && el.tick !== undefined) times.push(el.tick);
+    if (el.kind === "pin") times.push(el.textAt);
+    if (el.kind === "follow") times.push(el.clickAt);
+    if (el.kind === "helix") times.push(el.out);
+  }
+  return times.sort((a, b) => a - b);
+}
+
+/**
+ * Fills the quiet stretches of one part: while the time from one new thing to the next (or from the
+ * part's start, or to its end) is longer than MAX_QUIET_S, a small piece pops in the middle of it.
+ * The pieces take turns (a button, a burst of pixels, a few marks) and sit beside the head, never on it.
+ */
+export function fillQuiet(els: StudioEl[], ctx: { s: number; e: number; H: number; X: number; part: number; seed: string }): { added: number; longest: number; events: number } {
+  let added = 0;
+  const icons = ["heart", "plus", "check", "play"] as const;
+  for (let guard = 0; guard < 12; guard++) {
+    const times = [ctx.s, ...eventTimes(els).filter((t) => t > ctx.s && t < ctx.e), ctx.e];
+    let gapAt = -1;
+    let gap = 0;
+    for (let i = 1; i < times.length; i++) {
+      const d = times[i]! - times[i - 1]!;
+      if (d > gap) {
+        gap = d;
+        gapAt = times[i - 1]!;
+      }
+    }
+    if (gap <= MAX_QUIET_S) break;
+    const at = round(gapAt + gap / 2);
+    const side = (ctx.part + added) % 2 === 0 ? 1 : -1;
+    const x = round(clamp(ctx.X + side * 360, 150, 930));
+    const turn = (ctx.part + added) % 3;
+    if (turn === 0) els.push({ kind: "button", at, icon: icons[(ctx.part + added) % icons.length]!, x, y: ctx.H + 430, red: added % 2 === 0 });
+    else if (turn === 1) els.push({ kind: "pixels", at, x, y: ctx.H + 300, spread: 220, count: 9, seed: `${ctx.seed}-q${ctx.part}-${added}` });
+    else els.push({ kind: "button", at, icon: icons[(ctx.part + added + 2) % icons.length]!, x, y: ctx.H + 180, red: true });
+    added++;
+  }
+  const times = [ctx.s, ...eventTimes(els).filter((t) => t > ctx.s && t < ctx.e), ctx.e];
+  const longest = times.slice(1).reduce((m, t, i) => Math.max(m, t - times[i]!), 0);
+  return { added, longest, events: times.length - 2 };
 }
 
 /** Words for people, for "2 dost" / "3 guests" (the count must be said right before one). */
@@ -651,8 +884,9 @@ export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => vo
   for (const el of els) {
     if (el.kind === "card") {
       const w = el.w ?? 260;
-      out.push({ box: around(el.x, el.y, w * 1.05, w * 0.88), move: (dy) => (el.y = round(el.y + dy)) });
-    } else if (el.kind === "button") {
+      // With typed text the field under the card belongs to it too.
+      out.push({ box: el.text ? around(el.x, el.y + 45, w * 1.2, w * 0.88 + 110) : around(el.x, el.y, w * 1.05, w * 0.88), move: (dy) => (el.y = round(el.y + dy)) });
+    } else if (el.kind === "button" || el.kind === "icon") {
       out.push({ box: around(el.x, el.y, 120, 120), move: (dy) => (el.y = round(el.y + dy)) });
     } else if (el.kind === "wall" || el.kind === "photos") {
       for (const it of el.items) out.push({ box: around(it.x, it.y, it.w * 1.04, it.h * 1.04), move: (dy) => (it.y = round(it.y + dy)) });
@@ -671,7 +905,37 @@ export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => vo
  * above. A card that touches an earlier card (or the face) moves down past it, or up when it would
  * leave the frame. Mutates `els`.
  */
-function tidy(els: StudioEl[], head: Box, cutout: boolean) {
+/**
+ * How wide each big-word font is next to Archivo Black (the WIDE_EM table), measured 18 Dec 2026
+ * with FFmpeg drawtext + bbox on every capital letter of assets/fonts/*.ttf: Anton is far narrower,
+ * so an Anton word sitting behind the head was mostly hidden although the Archivo sum said it showed.
+ */
+export const FONT_WIDTH: Record<FontLook, number> = { archivo: 1, anton: 0.617, barlow: 0.783 };
+
+/** Where a big word really is on screen, in its drawn font (capitals: about 0.75 em tall). */
+export function bigWordBox(el: Extract<StudioEl, { kind: "big" }>, font: FontLook): Box {
+  const ratio = el.tone === "deep" ? FONT_WIDTH.barlow : FONT_WIDTH[font];
+  return around(el.x ?? 540, el.y, Math.min(1040, wideWordEm(el.text) * el.size * ratio), el.size * 0.75);
+}
+
+/** How much of a box the head hides (0 to 1). */
+export function hiddenByHead(box: Box, head: Box): number {
+  const w = Math.max(0, Math.min(box.x1, head.x1) - Math.max(box.x0, head.x0));
+  const h = Math.max(0, Math.min(box.y1, head.y1) - Math.max(box.y0, head.y0));
+  const area = (box.x1 - box.x0) * (box.y1 - box.y0);
+  return area > 0 ? (w * h) / area : 0;
+}
+/** A big word behind the head must still be read: at most this much of it hidden. */
+export const MAX_HIDDEN_WORD = 0.3;
+/** The head with its hair: the face box is about 10% narrower than the hair on each side. */
+export function hairBox(head: Box): Box {
+  const pad = (head.x1 - head.x0) * 0.1;
+  return { ...head, x0: head.x0 - pad, x1: head.x1 + pad };
+}
+
+/** Returns how many big words it moved out from behind the speaker. */
+function tidy(els: StudioEl[], head: Box, cutout: boolean, font: FontLook = "archivo", hiddenOf: (box: Box) => number = (box) => hiddenByHead(box, hairBox(head))): number {
+  let moved = 0;
   for (const el of els) {
     if (el.behind || el.kind === "follow") continue;
     // Red squares, loops and underlines that would cross the face go behind the speaker too.
@@ -694,6 +958,42 @@ function tidy(els: StudioEl[], head: Box, cutout: boolean) {
     if (box.y0 + up >= 110) moveText(el, up);
     else moveText(el, head.y1 + GAP - box.y0);
   }
+  // A big word behind a close, high head is mostly covered (18 Dec 2026: SEHAT, MOBILE): it goes
+  // above the head instead, smaller if it must, when there is room; else it stays behind.
+  for (const el of els) {
+    if (el.kind !== "big" || !el.behind) continue;
+    if (hiddenOf(bigWordBox(el, font)) <= MAX_HIDDEN_WORD) continue;
+    const widest = Math.floor(1000 / Math.max(0.1, wideWordEm(el.text) * (el.tone === "deep" ? FONT_WIDTH.barlow : FONT_WIDTH[font])));
+    // 1. Above the head, smaller if it must; a thin line already there moves up over it.
+    const lines = els.filter((o): o is Extract<StudioEl, { kind: "label" }> => o.kind === "label" && !o.behind);
+    const lineRoom = (y0: number) => lines.every((l) => { const b = textBox(l); return !b || b.y1 <= y0 - GAP || b.y0 - (b.y1 - (y0 - GAP)) >= 60; });
+    const room = head.y0 - GAP - 110;
+    const above = Math.floor(Math.min(el.size, room / 0.95, widest));
+    if (above >= 90) {
+      const y = round(head.y0 - GAP - above * 0.475);
+      const box = around(el.x ?? 540, y, 10, above * 0.95);
+      if (lineRoom(box.y0)) {
+        for (const l of lines) {
+          const b = textBox(l);
+          if (b && touches({ ...b, x0: 0, x1: 1080 }, { ...box, x0: 0, x1: 1080 }, GAP)) moveText(l, box.y0 - GAP - b.y1);
+        }
+        el.behind = false;
+        el.size = above;
+        el.y = y;
+        moved++;
+        continue;
+      }
+    }
+    // 2. No room above (a head near the top of the frame): in front, across the chest, under the chin.
+    const chest = Math.floor(Math.min(el.size, widest, 260));
+    const y = round(head.y1 + GAP + chest * 0.475);
+    if (chest >= 90 && y + chest * 0.475 <= 1700) {
+      el.behind = false;
+      el.size = chest;
+      el.y = y;
+      moved++;
+    }
+  }
   const face: Box = { x0: head.x0 + 20, x1: head.x1 - 20, y0: head.y0 + (head.y1 - head.y0) * 0.3, y1: head.y1 };
   // A word behind the head still shows above it: a card in front must not cover it either.
   const words = els.map(textBox).filter((b): b is Box => b !== null);
@@ -711,6 +1011,57 @@ function tidy(els: StudioEl[], head: Box, cutout: boolean) {
     }
     placed.push(card.box);
   }
+  return moved;
+}
+
+/**
+ * QA box "Words on screen" (owner, 18 Dec 2026): the team fixes a part's big word by hand, without AI
+ * or HeyGen. place: auto (as the system put it), behind / in front of the speaker, above the head, on
+ * the chest; size: times bigger or smaller; dx / dy: pixels moved; hide: the word (and its mouse,
+ * loop and underline) is not drawn.
+ */
+
+const BIG_KINDS = new Set<StudioEl["kind"]>(["big", "retro", "stack"]);
+
+/** Applies one part's fix to its big word. Pure: returns the part's elements. */
+export function applyWordFix(els: StudioEl[], fix: WordFix, head: Box): StudioEl[] {
+  const bigs = els.filter((el) => BIG_KINDS.has(el.kind));
+  if (!bigs.length) return els;
+  if (fix.hide) {
+    const ys = bigs.map((el) => ("y" in el ? el.y : 0));
+    // The word goes with the things drawn for it: the mouse that writes it, its loop and its underline.
+    return els.filter((el) => !BIG_KINDS.has(el.kind) && el.kind !== "drag" && !(el.kind === "loop" && ys.some((y) => Math.abs(el.y - y) < 60)));
+  }
+  for (const el of bigs) {
+    if (el.kind !== "big" && el.kind !== "retro" && el.kind !== "stack") continue;
+    const before = { x: el.x ?? 540, y: el.y };
+    el.size = Math.round(el.size * Math.min(WORD_FIX_LIMITS.size_max, Math.max(WORD_FIX_LIMITS.size_min, fix.size)));
+    const half = el.size * 0.475;
+    if (fix.place === "behind" && el.kind === "big") el.behind = true;
+    else if (fix.place === "front" && el.kind === "big") el.behind = false;
+    else if (fix.place === "above") {
+      if (el.kind === "big") el.behind = false;
+      el.y = Math.round(Math.max(110 + half, head.y0 - GAP - half));
+    } else if (fix.place === "chest") {
+      if (el.kind === "big") el.behind = false;
+      el.y = Math.round(Math.min(1880 - half, head.y1 + GAP + half));
+    }
+    el.y = Math.round(clamp(el.y + fix.dy, half, 1920 - half));
+    if (fix.dx !== 0) el.x = Math.round(clamp(before.x + fix.dx, 0, 1080));
+    // What is drawn for the word moves with it: its loop / underline and the mouse that writes it.
+    const mx = (el.x ?? 540) - before.x;
+    const my = el.y - before.y;
+    for (const o of els) {
+      if (o.kind === "loop" && Math.abs(o.y - before.y) < 60) {
+        o.x = Math.round(o.x + mx);
+        o.y = Math.round(o.y + my);
+      } else if (o.kind === "drag" && el.kind === "retro") {
+        o.path = o.path.map(([x, y]) => [Math.round(x + mx), Math.round(y + my)] as [number, number]);
+        o.x1 = Math.round(o.x1 + mx);
+      }
+    }
+  }
+  return els;
 }
 
 /** Part words: the caption words whose start falls inside [start, end). */

@@ -43,7 +43,7 @@ describe("trigger.config.ts", () => {
       queue.push(...runtimeImports(read(file)));
     }
     const configSource = read("trigger.config.ts");
-    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/qa/script-letters.ts", "lib/studio-background.ts", "lib/style-kits.ts", "lib/templates.ts"]);
+    expect([...needed].sort()).toEqual(["lib/captions.ts", "lib/graphics-layer.ts", "lib/plain-error.ts", "lib/qa/script-letters.ts", "lib/studio-background.ts", "lib/studio-blocks.ts", "lib/style-kits.ts", "lib/templates.ts"]);
     for (const file of needed) expect(configSource).toContain(`"./${file}"`);
   });
 

@@ -226,6 +226,8 @@ export const studioDirectorOutput = z.object({
         names: z.array(z.string().max(40)).max(4).default([]),
         /** A city, country or place said in this part, exactly as written, or "". */
         place: z.string().max(40).default(""),
+        /** The whole script's mood (the same on every part): story, tips, sales or emotional. */
+        mood: z.enum(["story", "tips", "sales", "emotional", ""]).default(""),
       }),
     )
     .max(40),

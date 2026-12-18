@@ -68,6 +68,7 @@ export default defineConfig({
           "./lib/style-kits.ts",
           "./lib/templates.ts",
           "./lib/studio-background.ts",
+          "./lib/studio-blocks.ts",
           "./lib/qa/script-letters.ts",
           "./tsconfig.json",
         ],

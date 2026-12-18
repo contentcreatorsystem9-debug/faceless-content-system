@@ -5,6 +5,7 @@ import type { Beat } from "@/lib/style-kits";
 import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
 import { studioDirectionSchema } from "@/lib/studio-director";
 import { studioBackgroundSchema } from "@/lib/studio-background";
+import { WORD_FIX_LIMITS, WORD_PLACES, type WordFix } from "@/lib/word-fix";
 import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
@@ -63,6 +64,16 @@ export const faceAdjustSchema = z.object({
   zoom: z.number().min(FACE_ADJUST.zoom_min).max(FACE_ADJUST.zoom_max),
 });
 
+/** One part's big word fixed by hand in the QA box "Words on screen" (lib/studio-layout.ts applyWordFix). */
+export const wordFixSchema = z.object({
+  part: z.number().int().min(1).max(40),
+  place: z.enum(WORD_PLACES),
+  size: z.number().min(WORD_FIX_LIMITS.size_min).max(WORD_FIX_LIMITS.size_max),
+  dx: z.number().int().min(-WORD_FIX_LIMITS.move_max).max(WORD_FIX_LIMITS.move_max),
+  dy: z.number().int().min(-WORD_FIX_LIMITS.move_max).max(WORD_FIX_LIMITS.move_max),
+  hide: z.boolean(),
+});
+
 export const templatePlanSchema = z.object({
   template: z.enum(TEMPLATE_IDS),
   parts: z
@@ -89,6 +100,8 @@ export const templatePlanSchema = z.object({
   colour: z.string().regex(HEX_COLOUR).nullable().optional(),
   /** Studio Pop: what stands behind the cut-out speaker (lib/studio-background.ts), read like the colour. Kept for re-edits. */
   background: studioBackgroundSchema.nullable().optional(),
+  /** Studio Pop: the team's hand fixes of the big words (QA box "Words on screen"). Kept for re-edits. */
+  word_fixes: z.array(wordFixSchema).max(40).optional(),
 });
 export type TemplatePlan = z.infer<typeof templatePlanSchema>;
 
@@ -100,6 +113,8 @@ export type FaceSettings = {
   fit: FaceFit | null;
   adjust: FaceAdjust | null;
   noCircle: boolean;
+  /** Studio Pop: each part's big word and its saved fix, for the "Words on screen" box. Null = not Studio Pop. */
+  words: { parts: { part: number; text: string }[]; fixes: WordFix[] } | null;
 };
 
 /** The face settings saved in a template plan. Pure. */
@@ -110,6 +125,13 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
     fit: plan.face_fit ?? null,
     adjust: plan.face_adjust ?? null,
     noCircle: plan.no_circle ?? false,
+    words:
+      plan.template === "studio_pop" && plan.studio
+        ? {
+            parts: plan.studio.parts.filter((p) => (p.big ?? "").trim()).map((p) => ({ part: p.n, text: p.big!.trim().toUpperCase() })),
+            fixes: plan.word_fixes ?? [],
+          }
+        : null,
   };
 }
 
