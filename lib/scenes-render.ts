@@ -7,6 +7,7 @@ import type { StyleTemplateProps } from "@/remotion/StyleTemplate";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import type { StudioBeat, StudioReelProps } from "@/remotion/studio/StudioReel";
 import { bundleRemotion } from "@/lib/remotion-bundle";
+import { pinLocalhost } from "@/lib/local-host";
 
 // Renders the whole PICTURE of a scenes video (remotion/StyleTemplate.tsx): the twin, b-roll,
 // split screens, circles, cards, panels, captions and the end card, as a silent H.264 MP4.
@@ -192,6 +193,8 @@ async function renderComposition(args: {
 }): Promise<RenderScenesResult> {
   const { input, props, publicDir, started } = args;
   const { renderMedia, selectComposition } = await import("@remotion/renderer");
+  // Remotion fetches the media back from http://localhost: never let that name need a lookup.
+  pinLocalhost();
   // In its own process: the bundler cannot load under the worker's "react-server" condition.
   const serveUrl = await bundleRemotion({ entryPoint: path.join(ROOT, "remotion", "index.ts"), publicDir, root: ROOT });
   const bundled = Date.now();
