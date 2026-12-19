@@ -312,7 +312,8 @@ export function layoutStudio(input: {
     const shown = input.cardShows?.find((f) => f.part === part.n)?.show;
     if (shown && shown !== "auto" && part.media.length > 0) {
       pics = part.media;
-      if ((shown === "circle" || shown === "wall") && part.media.length >= 2) block = shown === "wall" && input.cutout ? "wall" : "reels";
+      // A part too short to turn and stop shows two pictures instead of the circle.
+      if ((shown === "circle" || shown === "wall") && part.media.length >= 2 && (shown === "wall" || dur >= REELS_MIN_S)) block = shown === "wall" && input.cutout ? "wall" : "reels";
       else if (shown === "two" || shown === "one" || shown === "circle" || shown === "wall") {
         block = "photos";
         pics = part.media.slice(0, shown === "one" ? 1 : 2);
@@ -471,9 +472,11 @@ export function layoutStudio(input: {
             tilt: st.tilt,
             at: at(st.off),
             dir: 1 as const,
-            // One slow round (owner: "normal", not fast): 2.4 s, less in a short part (never under
-            // 1.6 s) so a card stops and floats before the part ends when there is time.
-            fly: round(clamp(e - at(st.off) - CLOCK_HOLD_S, CLOCK_MIN_S, CLOCK_ROUND_S)),
+            // As the scene allows (owner, 19 Dec 2026: "scene chhota ho to kam ghoomay aur ruk jaye,
+            // scene ke hisaab se"): always the same calm speed (a whole round takes 2.4 s), so a short
+            // part turns the cards only part of the way round, then they STOP and stay before it ends.
+            fly: clockFly(e - at(st.off), dur),
+            turn: round(clockFly(e - at(st.off), dur) / CLOCK_ROUND_S),
             ...(captions[i] ? { caption: captions[i] } : {}),
           })),
         });
@@ -619,10 +622,12 @@ export function layoutStudio(input: {
         break;
       }
       case "follow": {
-        const size = fit(big.toUpperCase(), 190);
-        const y = round(Math.max(320, H - 260));
+        // The ask word (FOLLOW, SHARE...) big and behind the head, like the other big words (owner,
+        // 19 Dec 2026: it was small above the head and hard to see).
+        const size = room(fit(big.toUpperCase(), 230));
+        const y = behind ? bigY(H + 12, size) : round(Math.max(320, H - 260));
         if (big) {
-          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y, size, tone: "ink" });
+          els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y, size, tone: "gloss", behind });
           els.push({ kind: "loop", at: round(Math.min(bigAt + 0.3, e - 0.25)), x: 540, y, w: 960, h: 290, ghost: true, tilt: -3 });
         }
         if (c.sticker) els.push({ kind: "sticker", at: stickerAt, text: c.sticker, x: 820, y: y + 190, rotate: 7, style: "white", size: 54 });
@@ -771,19 +776,28 @@ export const iconForWord = (word: string): WordIconName | undefined => {
 };
 
 /** The tilted ring the reel cards fly round: centred on the head, its front arc below the chin. */
-/** Seconds of the clock circle's one round when the part has time (owner's C5, "normal" speed). */
+/** Seconds of one whole round of the clock circle (owner's C5, "normal" speed); the speed never changes. */
 export const CLOCK_ROUND_S = 2.4;
-/** ...and never faster than this, even in a short part (owner: "jaldi na ghoomay"). */
-export const CLOCK_MIN_S = 1.6;
-/** After the round the cards stay still on the circle at least this long (owner, 18 Dec 2026: they left before they stopped). */
-export const CLOCK_HOLD_S = 1;
+/** The shortest turn, in seconds at that speed (a quarter round). */
+export const CLOCK_MIN_S = 0.6;
+/** After turning the cards stay still on the circle: about a third of the part, between these (owner, 18 Dec 2026: they left before they stopped). */
+export const CLOCK_HOLD_MIN_S = 0.6;
+export const CLOCK_HOLD_S = 1.2;
 /** When the last of the four starts its round (they go a breath apart). */
 const CLOCK_LAST_START_S = 0.2 + 3 * 0.08;
 /**
- * The shortest part that can show the clock circle: the last card's start, one round at its slowest
- * allowed speed and the stay. A shorter part shows its pictures another way (the wall, or the photos).
+ * The shortest part that can show the clock circle: the last card's start, the shortest turn and the
+ * shortest stay. A shorter part shows its pictures another way (the photos).
  */
-export const REELS_MIN_S = Math.round((CLOCK_LAST_START_S + CLOCK_MIN_S + CLOCK_HOLD_S) * 100) / 100;
+export const REELS_MIN_S = Math.round((CLOCK_LAST_START_S + CLOCK_MIN_S + CLOCK_HOLD_MIN_S) * 100) / 100;
+/**
+ * Seconds a clock card turns, given the seconds left in the part after it starts and the part's length:
+ * all of it but the stay, at most one whole round, at least the shortest turn. Pure.
+ */
+export function clockFly(left: number, partS: number): number {
+  const hold = Math.min(CLOCK_HOLD_S, Math.max(CLOCK_HOLD_MIN_S, partS * 0.35));
+  return Math.round(Math.min(CLOCK_ROUND_S, Math.max(CLOCK_MIN_S, left - hold)) * 100) / 100;
+}
 
 export function headRing(face: FaceFit, scale: number): { cx: number; cy: number; rx: number; ry: number; hw: number } {
   const head = headBox(face, scale);

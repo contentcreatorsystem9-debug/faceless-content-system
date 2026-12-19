@@ -63,6 +63,34 @@ export function saidIn(phrase: string, line: string): boolean {
 /** A number is said: in digits, or in Roman Urdu / Hindi words ("ikkees", "do hazaar"). */
 const hasNumber = (line: string) => /\d/.test(line) || spokenNumber(line) !== undefined;
 const saysFollow = (line: string) => tokens(line).some((w) => w.startsWith("follow"));
+/** The words of the closing ask. follow / subscribe always ask; the others only next to an ask word. */
+const ASK_ALWAYS = /^(follow|subscribe)$/;
+const ASK_MAYBE = /^(share|like|comment|save)$/;
+const ASK_JOIN = /^(aur|and|or|ya|ko|bhi|please|plz|zaroor|zarur)$/;
+const ASK_VERB = /^(karein|karen|krein|kren|karo|kro|kar|kr|kijiye|kijie|kariye|karna|krna|kardo|kardein|dein|den|do|lein|len|lo|now|video|post|reel|channel)$/;
+/**
+ * The ask word said in the line ("follow", "share", "subscribe", ...), or undefined (owner, 19 Dec
+ * 2026: "jab bhi follow / share / subscribe bole to wo main caption bane, sir ke peeche"). share,
+ * like, comment and save count only in an ask ("like aur share karein", "share karo"), not in "market
+ * share" or "I like it". The first ask word of the line, as it is said. Pure.
+ */
+export function askWordIn(line: string): string | undefined {
+  const raw = cleanWords(line);
+  const asSaid = (w: string) => raw.find((r) => normalizeToken(r) === w) ?? w;
+  const words = tokens(line);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    if (ASK_ALWAYS.test(w)) return asSaid(w);
+    if (!ASK_MAYBE.test(w)) continue;
+    // Walk on through a list of asks ("like, share aur follow") to the verb that ends it.
+    for (let j = i + 1; j < Math.min(words.length, i + 6); j++) {
+      const next = words[j]!;
+      if (ASK_VERB.test(next) || ASK_ALWAYS.test(next)) return asSaid(w);
+      if (!ASK_JOIN.test(next) && !ASK_MAYBE.test(next)) break;
+    }
+  }
+  return undefined;
+}
 /**
  * The search bar types the line, so it belongs only where the speaker asks to type or look
  * something up (17 Dec 2026: it typed half sentences in the middle of the video for no reason).
@@ -238,7 +266,8 @@ export function applyStudioRules(parts: StudioPartInput[], answer: Answer[] | nu
     }
     // A question line's search bar comes once a video (a real "comment / search" ask may repeat it).
     if (block === "search_bar" && !saysAsk(part.line) && choices.some((c) => c.block === "search_bar")) block = previous === "kinetic" ? "big_word" : "kinetic";
-    const word = block === "number" ? numberIn(part.line) : (said(asked?.big, part.line, "big") ?? bigFallback(part));
+    // The closing ask is the big word whenever it is said (follow, share, subscribe...).
+    const word = block === "number" ? numberIn(part.line) : (askWordIn(part.line) ?? said(asked?.big, part.line, "big") ?? bigFallback(part));
     // A number word chosen as the big word is shown as digits too ("IKTEES" never fills the screen).
     const big = word && block !== "number" ? (spokenNumber(word) ?? word) : word;
     const label = said(asked?.label, part.line, "label") ?? cleanWords(part.line).slice(0, 3).join(" ");

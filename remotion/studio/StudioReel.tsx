@@ -123,7 +123,7 @@ export type StudioEl =
       w: number;
       h: number;
       /** fly = seconds for the clock circle's one round (it lands, then floats). */
-      items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string; fly?: number }[];
+      items: { src: string; x: number; y: number; tilt: number; at: number; dir?: 1 | -1; caption?: string; fly?: number; turn?: number }[];
       /** With the cut-out: the ring round the head the orbit and wheel cards travel on (behind it, then in front). */
       orbit?: { cx: number; cy: number; rx: number; ry: number; hw?: number };
       /** How the cards come (lib/studio-looks.ts); absent = orbit with a ring, else spin on the spot. */
@@ -525,8 +525,8 @@ function Scribble({ el }: { el: Extract<StudioEl, { kind: "scribble" }> }) {
 }
 
 /** Four-point sparkle, bold ×, outlined circle and rounded square (the references' little marks). */
-function MarkShape({ ch, red }: { ch: "+" | "×" | "○" | "□"; red?: boolean }) {
-  const c = red ? C.red : ON_PHOTO ? "#fff" : INK;
+function MarkShape({ ch, red, light }: { ch: "+" | "×" | "○" | "□"; red?: boolean; light?: boolean }) {
+  const c = red ? C.red : (light ?? ON_PHOTO) ? "#fff" : INK;
   if (ch === "+")
     return (
       <svg width={52} height={52} viewBox="0 0 24 24"><path d="M12 1.5c.7 6 3.8 9.3 10.5 10.5C15.8 13.2 12.7 16.3 12 22.5 11.3 16.3 8.2 13.2 1.5 12 8.2 10.8 11.3 7.5 12 1.5z" fill={c} /></svg>
@@ -1538,15 +1538,17 @@ function cardPose(motion: CardLook, it: ReelItem, i: number, life: number, ring:
     // clock's hands, all the same way. Once round, slowing down, and it STOPS ON THE CIRCLE round the
     // head (owner: "gol ghoom kar wahi pe ruk jayein"), where it floats gently (MotionCard adds the
     // float once `done` is 1). Never behind the head.
-    // Not fast (owner: "jaldi na ghoomay, normal ghoomay"): about 2.4 s for the round, slow at the
-    // start and the end; a short part gives it less (`fly` from the layout).
-    const FLY = (it.fly ?? 2.4) * TEMPO;
+    // Not fast (owner: "jaldi na ghoomay, normal ghoomay"): about 2.4 s for a whole round, slow at the
+    // start and the end. A short part turns it only part of the way (`fly` seconds, `turn` of a round,
+    // from the layout, which already left time for the stay), at the same speed.
+    const FLY = it.fly !== undefined ? it.fly : 2.4 * TEMPO;
+    const turn = it.turn ?? 1;
     const p = clamp01(life / FLY);
     const k = 0.5 - 0.5 * Math.cos(Math.PI * p);
     // The card's stop is ON the circle (the layout put it there): it ends where it started its round.
     const c = clockCircle(ring);
     const end = Math.atan2((it.y - ring.cy) / (it.y < ring.cy ? c.rUp : c.rDown), (it.x - ring.cx) / c.r);
-    const th = end - (1 - k) * Math.PI * 2;
+    const th = end - (1 - k) * Math.PI * 2 * turn;
     const now = onClock(ring, c, th);
     // A last small step onto its exact place (the layout may have kept it inside the frame).
     const land = smooth((p - 0.85) / 0.15);
@@ -2558,6 +2560,7 @@ export function StudioReel(props: StudioReelProps) {
             {...(props.face_place ? { place: props.face_place } : {})}
             name={props.name}
             role={props.role}
+            look={look}
             // Simple (owner, 19 Dec 2026: "end card bhi simple ho, B-roll wala nahi"): no pictures going round.
             pictures={[]}
           />
@@ -2580,7 +2583,7 @@ export function StudioReel(props: StudioReelProps) {
 const END_CX = 540;
 const END_CY = 700;
 const END_R = 220;
-function StudioEndCard({ face, stillS, place, name, role, pictures }: { face: StudioReelProps["face"]; stillS: number; place?: FacePlacement; name: string; role: string; pictures: string[] }) {
+function StudioEndCard({ face, stillS, place, name, role, pictures, look }: { face: StudioReelProps["face"]; stillS: number; place?: FacePlacement; name: string; role: string; pictures: string[]; look: BackgroundLook }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
@@ -2614,16 +2617,22 @@ function StudioEndCard({ face, stillS, place, name, role, pictures }: { face: St
   };
   const mNow = mouse((t - mouseFrom) / 0.5);
   const mBefore = mouse((t - 1 / fps - mouseFrom) / 0.5);
+  // The same background as the video (owner, 19 Dec 2026: "bg colour change karein to end card ka
+  // colour bhi change ho"). "Your room" would show the speaker talking behind the card, so it is
+  // the blurred room here. Text turns white on dark backgrounds, as in the video.
+  const light = look.lightText;
+  const endLook: BackgroundLook = look.kind === "room" ? { ...look, kind: "blur" } : look;
   return (
-    <AbsoluteFill style={{ background: "#F3F3F6", overflow: "hidden" }}>
+    <AbsoluteFill style={{ background: look.base, overflow: "hidden" }}>
+      <Backdrop look={endLook} face={face} t={t} scale={1} durationS={4} />
       <AbsoluteFill style={{ background: `radial-gradient(circle at ${END_CX}px ${END_CY}px, rgba(${C.rgb},${0.2 * Math.min(1, pop)}) 0px, rgba(${C.softRgb},0.08) 420px, transparent 760px)` }} />
-      <Texture kind="dots" t={t} light />
+      <Texture kind="dots" t={t} light={light} />
       {/* The studio's marks, popping in round the edges. */}
       {([[120, 220, "+"], [960, 300, "×"], [140, 1260, "○"], [950, 1180, "□"], [520, 120, "+"]] as const).map(([x, y, ch], i) => {
         const m = spring({ frame: frame - 4 - i * 3, fps, config: { damping: 11, stiffness: 200 } });
         return (
           <div key={i} style={centred(x, y + Math.sin(t * 2 + i) * 6, { transform: `translate(-50%, -50%) scale(${m}) rotate(${t * 20 * (i % 2 ? 1 : -1)}deg)` })}>
-            <MarkShape ch={ch} red={i % 2 === 0} />
+            <MarkShape ch={ch} red={i % 2 === 0} light={light} />
           </div>
         );
       })}
@@ -2666,7 +2675,7 @@ function StudioEndCard({ face, stillS, place, name, role, pictures }: { face: St
         {letters.map((ch, i) => {
           const q = easeOut(clamp01((since(STUDIO_END.name) - i * 0.03) / 0.22));
           return (
-            <span key={i} style={{ display: "inline-block", fontFamily: BIG_FONT, fontSize: nameSize, color: INK, opacity: q, transform: `translateY(${(1 - q) * 50}px) scale(${1.4 - 0.4 * q})`, filter: q < 0.97 ? mb(0, (1 - q) * 24) : undefined, textShadow: "4px 5px 0 #d6d6dd" }}>
+            <span key={i} style={{ display: "inline-block", fontFamily: BIG_FONT, fontSize: nameSize, color: light ? "#fff" : INK, opacity: q, transform: `translateY(${(1 - q) * 50}px) scale(${1.4 - 0.4 * q})`, filter: q < 0.97 ? mb(0, (1 - q) * 24) : undefined, textShadow: light ? "0 6px 22px rgba(0,0,0,0.45)" : "4px 5px 0 #d6d6dd" }}>
               {ch === " " ? "\u00a0" : ch}
             </span>
           );
