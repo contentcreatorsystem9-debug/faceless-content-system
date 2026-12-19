@@ -56,10 +56,8 @@ export const rawSamples: Scene[] = [
 
 // Finished videos (11 Dec 2026): the five sample people above-style clips (AI-made, not clients),
 // (plus the business coach: Sir's Airbnb video, our 2 Dec edit, voice faded out after "sambhal li" so it ends on a full sentence, end card kept) edited by our own engine, each on its own template: captions, stock clips, music, end card.
-export type EditedSample = Scene & { look: string; language: string; /** The clip has no sound (no sound button). */ silent?: boolean };
+export type EditedSample = Scene & { look: string; language: string };
 export const editedSamples: EditedSample[] = [
-  // The Studio Pop template's own preview (owner, 19 Dec 2026: "jo video template mein hai wohi laga do"): 246 KB, no sound.
-  { id: "e-studio-pop", label: "Business coach", long: "a business coach on the Studio Pop look", look: "Studio Pop", language: "Preview", poster: "/templates/studio_pop.jpg", video: "/templates/studio_pop.mp4", caption: ["", ""], silent: true },
   { id: "e-coach", label: "Business coach", long: "a business coach (one of our own team) telling the Airbnb story", look: "Classic", language: "Roman Urdu", poster: "/images/edited-coach.jpg", video: "/videos/edited-coach.mp4", caption: ["", ""] },
   { id: "e-realestate", label: "Real estate agent", long: "a real estate agent", look: "Luxury Gold", language: "English", poster: "/images/edited-realestate.jpg", video: "/videos/edited-realestate.mp4", caption: ["", ""] },
   { id: "e-lawyer", label: "Lawyer", long: "a lawyer", look: "Split Story", language: "English", poster: "/images/edited-lawyer.jpg", video: "/videos/edited-lawyer.mp4", caption: ["", ""] },
