@@ -214,7 +214,7 @@ export function FinishedVideos() {
       <div className="mx-auto mt-12 flex max-w-7xl snap-x snap-mandatory gap-5 overflow-x-auto px-2 pb-4 xl:justify-center xl:overflow-visible">
         {editedSamples.map((s, i) => (
           <Reveal key={s.id} delay={i * 90} className="flex shrink-0 snap-center flex-col items-center">
-            <TwinVideo scene={s} className="aspect-[9/16] w-[220px] ring-1 xl:w-[180px] ring-border" showLabel={false} showBadge={false} showCaption={false} shade={false} soundToggle />
+            <TwinVideo scene={s} className="aspect-[9/16] w-[220px] ring-1 xl:w-[160px] ring-border" showLabel={false} showBadge={false} showCaption={false} shade={false} soundToggle={!s.silent} />
             <p className="mt-3 text-sm font-semibold">{s.label}</p>
             <p className="text-xs text-muted-foreground">{s.look} look · {s.language}</p>
           </Reveal>
