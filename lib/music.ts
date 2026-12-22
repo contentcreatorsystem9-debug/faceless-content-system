@@ -93,7 +93,7 @@ const round = (s: number) => Math.round(s * 1000) / 1000;
 /** The audio part of -filter_complex; always ends in [aout]. */
 export function audioFilterGraph(input: AudioGraphInput): string {
   const tail =
-    input.loudness === null ? "" : input.loudness === "measure" ? `,${loudnormMeasureFilter()}` : `,${loudnormApplyFilter(input.loudness)},aresample=48000`;
+    input.loudness === null ? "" : input.loudness === "measure" ? `,${loudnormMeasureFilter()}` : `,${loudnormApplyFilter(input.loudness)},${input.sfx ? `alimiter=limit=${LOUDNESS.effects_limit}:attack=2:release=40:level=false,` : ""}aresample=48000`;
   const fx = input.sfx ? `[${input.sfx.input}:a]${FORMAT}[fx]` : null;
   const hold = round(Math.max(0, input.holdS ?? EDIT.end_hold_s));
   // The voice is padded first, so every amix (duration=first) and the music run into the end hold.

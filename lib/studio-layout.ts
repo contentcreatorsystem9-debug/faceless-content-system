@@ -35,7 +35,7 @@ export type StudioLayoutPart = {
   speaker?: { present: boolean; face: FaceFit | null };
 };
 
-export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is" | "cuts" | "camera" | "texture" | "fonts" | "tempo"> & {
+export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is" | "cuts" | "camera" | "texture" | "fonts" | "tempo" | "blurs"> & {
   /** How full the video is (owner, 18 Dec 2026: never mostly the head talking): checked and filled. */
   /** parts_measured / words_moved: the self-check with the real cut-out (lib/person-mask.ts). */
   busy: { longest_gap_s: number; per_10s: number; filled: number; parts_measured: number; words_moved: number };
@@ -845,6 +845,7 @@ export function eventTimes(els: StudioEl[]): number[] {
     if (el.kind === "pin") times.push(el.textAt);
     if (el.kind === "follow") times.push(el.clickAt);
     if (el.kind === "helix") times.push(el.out);
+    if (el.kind === "chest") times.push(el.mainAt);
   }
   return times.sort((a, b) => a - b);
 }

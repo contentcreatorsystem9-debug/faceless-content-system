@@ -179,6 +179,7 @@ export const TEMPLATE_IDS = [
   "split_story",
   "podcast_clip",
   "studio_pop",
+  "black_studio",
 ] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
@@ -339,10 +340,19 @@ export const VIDEO_TEMPLATES: Record<TemplateId, VideoTemplate> = {
     heading: "Poppins ExtraBold", caption: "clean", icons: "line", keyword: "tag", transition: "cut", frame: "none", seam: 0,
     splits: ["slant", "corner_window", "diagonal"],
   },
+  // Black Studio (owner, 22 Dec 2026: "black aur light lime, bilkul is reel jaisa"): the same way of
+  // working as Studio Pop (speaker cut out, own composition) with its own places and moves, on black
+  // (lib/black-layout.ts, remotion/studio/BlackBlocks.tsx).
+  black_studio: {
+    id: "black_studio", name: "Black Studio", feel: "Kala studio, light lime: seedhiyon jaise cards, bare chamakte lafz sir ke peeche",
+    colours: { bg: "#0A0A0D", accent: "#CFFF70", accent2: "#FFFFFF", text: "#FFFFFF" },
+    heading: "Poppins ExtraBold", caption: "clean", icons: "line", keyword: "tag", transition: "cut", frame: "none", seam: 0,
+    splits: ["slant", "corner_window", "diagonal"],
+  },
 };
 
 /** Templates drawn by their own composition instead of TemplateReel (no split scenes). */
-export const STUDIO_TEMPLATES: readonly TemplateId[] = ["studio_pop"];
+export const STUDIO_TEMPLATES: readonly TemplateId[] = ["studio_pop", "black_studio"];
 export const isStudioTemplate = (id: TemplateId): boolean => STUDIO_TEMPLATES.includes(id);
 
 export const ICON_NAMES = ["home", "users", "bed", "money", "pin", "calendar", "briefcase", "rocket"] as const;
@@ -496,4 +506,5 @@ export const TEMPLATE_ABOUT: Record<TemplateId, string> = {
   split_story: "A new shape every scene: three parts, V shape, slanted band.",
   podcast_clip: "Podcast style: sound waves, big words in the middle.",
   studio_pop: "Studio style: the speaker cut out on a light studio, spinning cards, a phone feed, big glossy words.",
+  black_studio: "Dark studio: the speaker cut out on black with light lime words, cards like stairs above the head and down the side.",
 };

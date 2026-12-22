@@ -89,7 +89,7 @@ export function UploadForm({ maxMinutes }: { maxMinutes: number }) {
       <TemplateChoice value={look} onChange={setLook} disabled={busy} />
       {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={busy} /> : null}
       {look !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={busy} /> : null}
-      {studio ? <BackgroundChoice value={background} onChange={setBackground} photoLink={uploadBackgroundPhotoLinkAction} brandColour={colour} disabled={busy} /> : null}
+      {look !== "none" && studio ? <BackgroundChoice template={look} value={background} onChange={setBackground} photoLink={uploadBackgroundPhotoLinkAction} brandColour={colour} disabled={busy} /> : null}
       <Button type="button" onClick={submit} disabled={busy} className="w-full sm:w-auto">
         <Upload aria-hidden /> {busy ? `Uploading… ${percent}%` : "Upload and edit"}
       </Button>

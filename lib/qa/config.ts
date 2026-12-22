@@ -258,6 +258,11 @@ export const LOUDNESS = {
   target_tp: -1.5,
   target_lra: 11,
   tolerance_lu: 1,
+  /**
+   * Videos with sound effects: the highest peak after loudnorm (0.631 = -4 dB). A sharp click grew up
+   * to 1.7 dB in the AAC encode (22 Dec 2026: +0.2 dBFS measured) and Gate 4 would refuse the video.
+   */
+  effects_limit: 0.631,
   max_true_peak_db: -1,
 } as const;
 

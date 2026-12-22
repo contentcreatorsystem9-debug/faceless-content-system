@@ -15,8 +15,9 @@ import {
   useVideoConfig,
 } from "remotion";
 import { StillFace } from "../templates/EndCard";
-import { headTransform, type FacePlacement } from "../../lib/templates";
-import { backgroundLook, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
+import { BlackCaptions, BlackCuts, BlackLight, BlackLine, BlackWord, Blocks, Burst, ChestWords, DotWave, Floor, Framed, Sparkles, Swing, Tag, type BlackCut } from "./BlackBlocks";
+import { headTransform, VIDEO_TEMPLATES, type FacePlacement } from "../../lib/templates";
+import { backgroundLook, isDark, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
 import { CARD_TYPE_STEP_S, CLOCK_CARD_SCALE, clockCircle, onClock, STUDIO_END } from "../../lib/studio-blocks";
 import type { CameraLook, CardLook, CutLook, FontLook, HelixLook, TextureLook, WordLook } from "../../lib/studio-looks";
 
@@ -70,6 +71,8 @@ let MEDIA: Record<string, { src: string; duration_s: number; still?: boolean }> 
  * with a soft dark shadow instead of near-black. Set by StudioReel like C.
  */
 let ON_PHOTO = false;
+/** Icons on the brand colour: white, or near-black on Black Studio's light lime. */
+let ON_ACCENT = "#fff";
 /** Colour + shadow of text that floats with no card behind it. */
 const loose = (): CSSProperties => (ON_PHOTO ? { color: "#fff", textShadow: "0 3px 14px rgba(0,0,0,0.6), 0 1px 3px rgba(0,0,0,0.5)" } : { color: INK });
 
@@ -80,8 +83,8 @@ export type IconName = "house" | "bed" | "wallet" | "hotel" | "pin" | "pencil" |
 export type CardKind = "menu" | "chart" | "doc" | IconName;
 
 export type StudioEl =
-  | ({ kind: "label"; style: "pill" | "cursor" | "plain" | "thin"; text: string; x: number; y: number; size?: number; align?: "left" | "center"; /** When each word is said (s). */ times?: number[] } & At)
-  | ({ kind: "big"; text: string; x?: number; y: number; size: number; tone: "gloss" | "ink" | "deep"; italic?: boolean; behind?: boolean; /** How it lands (lib/studio-looks.ts); absent = rise. */ entry?: WordLook } & At)
+  | ({ kind: "label"; style: "pill" | "cursor" | "plain" | "thin" | /** Black Studio: over / under the big word. */ "arc" | "under"; text: string; x: number; y: number; size?: number; align?: "left" | "center"; /** When each word is said (s). */ times?: number[] } & At)
+  | ({ kind: "big"; text: string; x?: number; y: number; size: number; tone: "gloss" | "ink" | "deep"; italic?: boolean; behind?: boolean; /** How it lands (lib/studio-looks.ts); absent = rise. */ entry?: WordLook; /** Black Studio (lib/black-layout.ts): its own letters, a glow, a tilt, when they leave. */ skin?: "black"; glow?: boolean; tilt?: number; out?: number } & At)
   | ({ kind: "sticker"; text: string; x: number; y: number; rotate: number; style: "white" | "grey"; size?: number } & At)
   | ({ kind: "loop"; x: number; y: number; w: number; h: number; tilt?: number; ghost?: boolean } & At)
   | ({ kind: "swoosh"; x: number; y: number; w: number } & At)
@@ -118,6 +121,16 @@ export type StudioEl =
   | ({ kind: "pixelCorners"; dur: number } & At)
   | ({ kind: "disc"; x: number; y: number; r: number } & At)
   | ({ kind: "wall"; items: { x: number; y: number; w: number; h: number; at: number; src?: string; swap?: string; swapAt?: number; caption?: string; text?: string[] }[] } & At)
+  /** Black Studio's pieces (lib/black-layout.ts, drawn in BlackBlocks.tsx). */
+  | ({ kind: "framed"; mono?: boolean; out?: number; items: { src: string; x: number; y: number; w: number; h: number; tilt: number; at: number }[] } & At)
+  | ({ kind: "tag"; text: string; x: number; y: number; side: -1 | 1 } & At)
+  | ({ kind: "dotWave"; x: number; y: number } & At)
+  /** Black Studio: a faint grid on the floor behind the speaker. */
+  | ({ kind: "floor"; y: number; out: number } & At)
+  | ({ kind: "blocks"; x: number; y: number; seed: string } & At)
+  | ({ kind: "burst"; x: number; y: number; r: number } & At)
+  | ({ kind: "swing"; side: -1 | 1; y0: number; y1: number } & At)
+  | ({ kind: "chest"; top: string; main: string; mainAt: number; x: number; y: number; size: number } & At)
   | ({
       kind: "reels";
       w: number;
@@ -153,7 +166,7 @@ export type StudioReelProps = {
   /** White-wash cuts (the picture fades to a soft white blur and back). */
   washes: number[];
   /** The speaker's size per shot (scaled from the bottom centre); changes happen under a cut. */
-  shots: { start: number; scale: number }[];
+  shots: { start: number; scale: number; /** Steps this far to the side (px, Black Studio). */ x?: number }[];
   /** Pushes on the whole picture. */
   zooms: { start: number; end: number; from: number; to: number; ease?: "slow" | "snap" }[];
   /** The words as said (captions); hidden in `quiet` (a bar or a big word already says them). */
@@ -178,13 +191,17 @@ export type StudioReelProps = {
    */
   as_is?: [number, number][];
   /** Cuts drawn over the picture (the whips, washes and pixel corners are their own lists). */
-  cuts?: { at: number; kind: Exclude<CutLook, "whip" | "flash" | "pixel"> }[];
+  cuts?: { at: number; kind: Exclude<CutLook, "whip" | "flash" | "pixel"> | BlackCut }[];
   /** This video's camera, texture and letters (lib/studio-looks.ts); absent = push, clean, archivo. */
   camera?: CameraLook;
   texture?: TextureLook;
   fonts?: FontLook;
   /** How long moves take (1 = as designed; a slow speaker gets slower moves). */
   tempo?: number;
+  /** black = the Black Studio template (lib/black-layout.ts): black room, light lime, its own pieces. */
+  variant?: "black";
+  /** Moments the whole picture goes soft for a blink (Black Studio's cuts). */
+  blurs?: number[];
 };
 
 // ---------------------------------------------------------------------------
@@ -881,7 +898,7 @@ function Bar({ text, width, button, pressed }: { text: ReactNode; width: number;
   return (
     <div style={{ ...bar(), width, height: 132, borderRadius: 999, display: "flex", alignItems: "center", gap: 22, padding: "0 20px" }}>
       <div style={{ width: 88, height: 88, flex: "none", borderRadius: 999, background: `linear-gradient(160deg, ${tint(0.28)}, ${shade(0.1)})`, border: `5px solid ${tint(0.8)}`, display: "grid", placeItems: "center" }}>
-        <IconSvg name="user" size={50} stroke={2.4} />
+        <IconSvg name="user" size={50} stroke={2.4} color={ON_ACCENT} />
       </div>
       <div style={{ flex: 1, fontFamily: "PoppinsSB", fontSize: 46, color: INK, whiteSpace: "nowrap", overflow: "hidden" }}>{text}</div>
       <div style={{ width: 92, height: 92, flex: "none", borderRadius: 999, background: `linear-gradient(160deg, ${tint(0.12)}, ${shade(0.1)})`, display: "grid", placeItems: "center", boxShadow: `0 8px 16px rgba(${C.deepRgb},0.35)`, transform: `scale(${pressed ?? 1})` }}>{button}</div>
@@ -890,7 +907,7 @@ function Bar({ text, width, button, pressed }: { text: ReactNode; width: number;
 }
 
 const SendIcon = () => (
-  <svg width={46} height={46} viewBox="0 0 24 24"><path d="M3.5 11.5 20.5 4 14 20.5l-2.6-6.9z" fill="#fff" stroke="#fff" strokeWidth={1.4} strokeLinejoin="round" /></svg>
+  <svg width={46} height={46} viewBox="0 0 24 24"><path d="M3.5 11.5 20.5 4 14 20.5l-2.6-6.9z" fill={ON_ACCENT} stroke={ON_ACCENT} strokeWidth={1.4} strokeLinejoin="round" /></svg>
 );
 
 /** A small glass bubble with a red check badge ("I'll send it to you"). */
@@ -899,7 +916,7 @@ function Bubble({ text, s, x, y }: { text: string; s: number; x: number; y: numb
     <div style={centred(x, y, { display: "flex", alignItems: "center", gap: 14, transform: `translate(-50%, -50%) scale(${s})` })}>
       <div style={{ ...bar(), borderRadius: 999, padding: "16px 34px", fontFamily: "PoppinsSB", fontSize: 38, color: INK, whiteSpace: "nowrap" }}>{text}</div>
       <div style={{ width: 62, height: 62, borderRadius: 999, background: `linear-gradient(160deg, ${tint(0.12)}, ${shade(0.1)})`, border: "4px solid #fff", boxShadow: `0 8px 16px rgba(${C.deepRgb},0.35)`, display: "grid", placeItems: "center" }}>
-        <IconSvg name="check" size={36} stroke={3.4} />
+        <IconSvg name="check" size={36} stroke={3.4} color={ON_ACCENT} />
       </div>
     </div>
   );
@@ -939,7 +956,7 @@ function Follow({ el }: { el: Extract<StudioEl, { kind: "follow" }> }) {
         <Bar
           width={920}
           text={<>{text.slice(0, shown)}<span style={{ color: C.red, opacity: !done && Math.floor(t * 3) % 2 === 0 ? 1 : 0 }}>|</span></>}
-          button={done ? <IconSvg name="check" size={46} stroke={3.4} /> : <SendIcon />}
+          button={done ? <IconSvg name="check" size={46} stroke={3.4} color={ON_ACCENT} /> : <SendIcon />}
           pressed={press}
         />
       </div>
@@ -2247,10 +2264,21 @@ function WallText({ lines, life, w, h }: { lines: string[]; life: number; w: num
   );
 }
 
+/** A framed card's picture: a clip starts when its card comes, a photo stands still. */
+const framedMedia = (src: string, style: CSSProperties, from: number) => <Sequence from={Math.round(from * STUDIO_SIZE.fps)} layout="none"><Media src={src} style={style} /></Sequence>;
+
 function Block({ el, side }: { el: StudioEl; side: "back" | "front" }) {
   switch (el.kind) {
-    case "label": return <Label el={el} />;
-    case "big": return <Big el={el} />;
+    case "label": return el.style === "arc" || el.style === "under" ? <BlackLine el={el} colour={ON_PHOTO ? "#ffffff" : INK} /> : <Label el={el} />;
+    case "big": return el.skin === "black" ? <BlackWord el={el} accent={C.red} tempo={TEMPO} /> : <Big el={el} />;
+    case "framed": return <Framed el={el} accent={C.red} media={framedMedia} />;
+    case "tag": return <Tag el={el} accent={C.red} ink={isDark(C.red) ? "#ffffff" : INK} />;
+    case "dotWave": return <DotWave el={el} accent={C.red} />;
+    case "floor": return <Floor el={el} accent={C.red} />;
+    case "blocks": return <Blocks el={el} accent={C.red} />;
+    case "burst": return <Burst el={el} accent={C.red} />;
+    case "swing": return <Swing el={el} accent={C.red} />;
+    case "chest": return <ChestWords el={el} accent={C.red} />;
     case "sticker": return <Sticker el={el} />;
     case "kinetic": return <Kinetic el={el} />;
     case "loop": return <Loop el={el} />;
@@ -2337,10 +2365,10 @@ function Captions({ words, quiet, until }: { words: StudioReelProps["words"]; qu
  * and "room" use the speaker's own video (scaled like the speaker so the two line up), "photo" the
  * uploaded picture with a slow push.
  */
-function Backdrop({ look, face, t, scale, durationS }: { look: BackgroundLook; face: StudioReelProps["face"]; t: number; scale: number; durationS: number }) {
+function Backdrop({ look, face, t, scale, durationS, x = 0, soft = false }: { look: BackgroundLook; face: StudioReelProps["face"]; t: number; scale: number; durationS: number; /** The speaker's step to the side (the sharp room steps with them). */ x?: number; /** The sharp room's edges melt away. */ soft?: boolean }) {
   const [a, b, c] = look.stops;
   const cover: CSSProperties = { width: "100%", height: "100%", objectFit: "cover" };
-  const likeSpeaker: CSSProperties = { transform: `scale(${scale})`, transformOrigin: "50% 100%" };
+  const likeSpeaker: CSSProperties = { transform: `${x ? `translateX(${x.toFixed(1)}px) ` : ""}scale(${scale})`, transformOrigin: "50% 100%", ...(soft ? ROOM_FADE : {}) };
   switch (look.kind) {
     case "studio":
       return <AbsoluteFill style={{ background: `radial-gradient(ellipse 75% 55% at 50% 35%, ${a} 0%, ${b} 50%, ${c} 100%)` }} />;
@@ -2402,20 +2430,32 @@ function Backdrop({ look, face, t, scale, durationS }: { look: BackgroundLook; f
   }
 }
 
+const SIDES = "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 4%, black 13%, black 87%, rgba(0,0,0,0.35) 96%, transparent 100%)";
+const SIDE_FADE: CSSProperties = { WebkitMaskImage: SIDES, maskImage: SIDES };
+/** The speaker's own sharp room drawn smaller: its four edges melt into the blurred one. */
+const ENDS = "linear-gradient(180deg, transparent 0%, black 12%, black 100%)";
+const ROOM_FADE: CSSProperties = { WebkitMaskImage: `${SIDES}, ${ENDS}`, maskImage: `${SIDES}, ${ENDS}`, WebkitMaskComposite: "source-in", maskComposite: "intersect" };
+/** Black Studio's own background, when the client picked none. */
+const BLACK_ROOM: StudioBackground = { kind: "solid", colour: VIDEO_TEMPLATES.black_studio.colours.bg, pattern: "dots", photo: null };
+
 export function StudioReel(props: StudioReelProps) {
   useFonts();
   const t = useT();
   const { fps } = useVideoConfig();
   // One render = one set of props (every frame of a video has the same colour and clips), so the
   // palette and the clip list are set here once for all the blocks instead of passed to each.
-  const look = backgroundLook(props.background, props.colour ?? STUDIO_ACCENT);
+  const black = props.variant === "black";
+  const accent = props.colour ?? (black ? VIDEO_TEMPLATES.black_studio.colours.accent : STUDIO_ACCENT);
+  const look = backgroundLook(props.background ?? (black ? BLACK_ROOM : null), accent);
   // eslint-disable-next-line react-hooks/globals
-  C = paletteFor(props.person ? look.accent : (props.colour ?? STUDIO_ACCENT));
+  C = paletteFor(props.person ? look.accent : accent);
   // eslint-disable-next-line react-hooks/globals
   MEDIA = props.media;
   // Light text on dark backgrounds and on every picture (owner, 16 Dec 2026: text colour by itself).
   // eslint-disable-next-line react-hooks/globals
   ON_PHOTO = !props.person || look.lightText;
+  // eslint-disable-next-line react-hooks/globals
+  ON_ACCENT = black && !isDark(C.red) ? INK : "#fff";
   // eslint-disable-next-line react-hooks/globals
   TEMPO = props.tempo ?? 1;
   // eslint-disable-next-line react-hooks/globals
@@ -2470,7 +2510,9 @@ export function StudioReel(props: StudioReelProps) {
   const shotNow = props.shots[shotAt]?.scale ?? 1;
   const shotBefore = props.shots[shotAt - 1]?.scale ?? shotNow;
   const shotGlide = shotAt < 0 ? 1 : smooth(clamp01((t - props.shots[shotAt]!.start) / 0.45));
-  const shot = { scale: shotBefore + (shotNow - shotBefore) * shotGlide };
+  const stepNow = props.shots[shotAt]?.x ?? 0;
+  const stepBefore = props.shots[shotAt - 1]?.x ?? stepNow;
+  const shot = { scale: shotBefore + (shotNow - shotBefore) * shotGlide, x: stepBefore + (stepNow - stepBefore) * shotGlide };
   // Camera look "zoomblur": every new part punches in and settles, blurred while it moves.
   const partStarts = props.beats.map((b) => b.start).filter((s) => s > 0.05);
   let punchBlur = 0;
@@ -2483,6 +2525,11 @@ export function StudioReel(props: StudioReelProps) {
         punchBlur = Math.max(punchBlur, 7 * k);
       }
     }
+  }
+  // Black Studio's cuts: the whole picture goes soft for a blink on either side.
+  for (const at of props.blurs ?? []) {
+    const d = Math.abs(t - at);
+    if (d < 0.17) punchBlur = Math.max(punchBlur, 15 * Math.pow(1 - d / 0.17, 1.3));
   }
   // Camera look "focus": the room is sharp at each cut and goes soft while the speaker talks (rack focus).
   let roomBlur = 0;
@@ -2518,14 +2565,23 @@ export function StudioReel(props: StudioReelProps) {
             <>
               {room ? (
                 <AbsoluteFill style={{ transform: `translate(${drift.x}px, ${drift.y}px) scale(${drift.s})`, filter: roomBlur > 0.4 ? `blur(${roomBlur.toFixed(1)}px)` : undefined }}>
-                  <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} />
+                  <Backdrop look={look} face={props.face} t={t} scale={shot.scale} durationS={props.duration_s} x={shot.x} soft={black} />
                   {plainBackdrop && props.texture && props.texture !== "clean" ? <Texture kind={props.texture} t={t} light={look.lightText} /> : null}
+                  {black && plainBackdrop && look.lightText ? <BlackLight accent={C.red} t={t} /> : null}
                 </AbsoluteFill>
               ) : null}
               {wordsOn ? <Layer beats={props.beats} behind /> : null}
               {speakerOn ? (
-                <AbsoluteFill style={{ transform: `scale(${shot.scale})`, transformOrigin: "50% 100%", filter: "drop-shadow(0 26px 30px rgba(0,0,0,0.20))" }}>
-                  <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%" }} />
+                <AbsoluteFill
+                  style={{
+                    transform: `${shot.x ? `translateX(${shot.x.toFixed(1)}px) ` : ""}scale(${shot.scale})`,
+                    transformOrigin: "50% 100%",
+                    // On black a thin light runs round the speaker, so dark hair and clothes do not vanish.
+                    filter: black && look.lightText ? `drop-shadow(0 0 1.5px rgba(255,255,255,0.45)) drop-shadow(0 0 22px rgba(${C.rgb},0.30))` : "drop-shadow(0 26px 30px rgba(0,0,0,0.20))",
+                  }}
+                >
+                  {/* A close speaker is cut by the clip's own sides; drawn smaller, those straight edges melt into the black. */}
+                  <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%", ...(black ? SIDE_FADE : {}) }} />
                 </AbsoluteFill>
               ) : null}
               {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). */}
@@ -2548,10 +2604,11 @@ export function StudioReel(props: StudioReelProps) {
         <AbsoluteFill style={{ transform: `translate(${floatX * 0.4}px, ${floatY * 0.4}px) scale(${frontZoom})`, transformOrigin: "50% 40%" }}>
           {wordsOn ? <Layer beats={props.beats} behind={false} /> : null}
         </AbsoluteFill>
-        {only ? null : <Captions words={props.words} quiet={props.quiet} until={cardAt} />}
+        {black && room && !asIs ? <Sparkles t={t} colour={look.lightText ? "#ffffff" : C.red} /> : null}
+        {only ? null : black ? <BlackCaptions words={props.words} quiet={props.quiet} until={cardAt} accent={C.red} /> : <Captions words={props.words} quiet={props.quiet} until={cardAt} />}
       </AbsoluteFill>
       {wash > 0 && !only ? <AbsoluteFill style={{ background: "#f7f7f9", opacity: wash * 0.75 }} /> : null}
-      {props.cuts && props.cuts.length > 0 && t < cardAt && !only ? <CutFx cuts={props.cuts} /> : null}
+      {props.cuts && props.cuts.length > 0 && t < cardAt && !only ? black ? <BlackCuts cuts={props.cuts} accent={C.red} /> : <CutFx cuts={props.cuts} /> : null}
       {props.end_card && !only ? (
         <Sequence from={Math.round(props.end_card.start_s * fps)}>
           <StudioEndCard
@@ -2695,7 +2752,7 @@ function StudioEndCard({ face, stillS, place, name, role, pictures, look }: { fa
         <Bar
           width={900}
           text={<>{text.slice(0, shown)}<span style={{ color: C.red, opacity: !clicked && Math.floor(t * 3) % 2 === 0 ? 1 : 0 }}>|</span></>}
-          button={clicked ? <IconSvg name="check" size={46} stroke={3.4} /> : <SendIcon />}
+          button={clicked ? <IconSvg name="check" size={46} stroke={3.4} color={ON_ACCENT} /> : <SendIcon />}
           pressed={press}
         />
       </div>

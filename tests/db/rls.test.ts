@@ -376,6 +376,8 @@ describe("avatars (Phase 3 twin creation)", () => {
     await asRole("service_role", null, async () => {
       // Studio Pop (20261216010000) is allowed too.
       await db.query("update public.brands set video_template = 'studio_pop' where id = $1", [BRAND_A]);
+      // Black Studio (20261222010000) too.
+      await db.query("update public.brands set video_template = 'black_studio' where id = $1", [BRAND_A]);
       await db.query("update public.brands set video_template = 'bold_pop' where id = $1", [BRAND_A]);
       await expect(db.query("update public.brands set video_template = 'neon_night' where id = $1", [BRAND_A])).rejects.toThrow(/check constraint/);
     });

@@ -3,7 +3,8 @@ import { parsePercent } from "@/lib/music-levels";
 import { brollFixSchema, cardFixSchema, faceAdjustSchema, wordFixSchema, type BrollFix } from "@/lib/template-edit";
 import type { WordFix } from "@/lib/word-fix";
 import { isPlainCardFix, type CardFix } from "@/lib/card-fix";
-import type { FaceAdjust } from "@/lib/templates";
+import { normaliseHex, type FaceAdjust } from "@/lib/templates";
+import { parseBackground, type StudioBackground } from "@/lib/studio-background";
 import type { Proposal } from "@/lib/qa/revision";
 import { CHANGE_ACTIONS, sceneChangeSchema, type SceneChange } from "@/lib/scene-revision";
 
@@ -119,6 +120,22 @@ function brollOf(form: FormData): BrollFix[] | undefined {
   return [...new Map(fixes.data.map((f) => [f.part, f])).values()];
 }
 
+/** The "Colour and background" box (every template). colour null = the template's own; background only on a studio template. */
+export type LookChange = { colour: string | null; background?: StudioBackground | null };
+
+function lookOf(form: FormData): LookChange | undefined {
+  if (form.get("look_change") !== "1") return undefined;
+  const typed = String(form.get("colour") ?? "").trim();
+  const colour = typed ? normaliseHex(typed) : null;
+  // A colour that cannot be read is no change at all, never a silent "template colours".
+  if (typed && !colour) return undefined;
+  if (form.get("background") === null) return { colour };
+  const raw = String(form.get("background"));
+  const background = parseBackground(raw);
+  if (raw && !background) return undefined;
+  return { colour, background };
+}
+
 /** "Re-edit now" (the confirmed change list), "Apply to video" (music only) and the face section. */
 export function startFromForm(form: FormData): {
   videoId: string;
@@ -132,6 +149,7 @@ export function startFromForm(form: FormData): {
   cards?: CardFix[];
   renew?: "all";
   broll?: BrollFix[];
+  look?: LookChange;
 } | null {
   const videoId = uuid.safeParse(form.get("video_id"));
   let raw: unknown;
@@ -149,7 +167,8 @@ export function startFromForm(form: FormData): {
   // "Pick new B-roll" (Upload & Edit): new pictures for every B-roll part.
   const renew = form.get("renew_all") === "1" ? ("all" as const) : undefined;
   const broll = brollOf(form);
-  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words && !cards && !renew && !broll)) return null;
+  const look = lookOf(form);
+  if (!videoId.success || !changes.success || (changes.data.length === 0 && !music && !volume && !face && !words && !cards && !renew && !broll && !look)) return null;
   return {
     videoId: videoId.data,
     comment: String(form.get("comment") ?? ""),
@@ -162,5 +181,6 @@ export function startFromForm(form: FormData): {
     ...(cards ? { cards } : {}),
     ...(renew ? { renew } : {}),
     ...(broll ? { broll } : {}),
+    ...(look ? { look } : {}),
   };
 }

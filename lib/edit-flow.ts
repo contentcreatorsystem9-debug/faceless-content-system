@@ -35,15 +35,17 @@ import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import type { CardDownload, CardSearch } from "@/lib/stock-cards";
 import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
+import { brightEnough, clipLight } from "@/lib/dark-clip";
 import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
+import { BLACK_VARIANT, layoutBlack } from "@/lib/black-layout";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
 import { previewPathFor, savePreviews, studioPreviewPlan } from "@/lib/studio-preview";
 import { personMaskArgs, readMasks, type PersonMask } from "@/lib/person-mask";
 import { paceOf, pickLooks, readLooks } from "@/lib/studio-looks";
 import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
 import { DEFAULT_BACKGROUND, type StudioBackground } from "@/lib/studio-background";
-import { EMPTY_MAX_S, emptyStretch, mainSpeaker, speakerParts, speakerStill, TRACK_FPS, type SpeakerTrack } from "@/lib/speaker-track";
+import { EMPTY_FLAT, EMPTY_FLAT_BLACK, EMPTY_MAX_S, emptyStretch, mainSpeaker, speakerParts, speakerStill, TRACK_FPS, type SpeakerTrack } from "@/lib/speaker-track";
 
 /** The tiny frames Studio Pop's safety net compares (two a second). */
 export const SELF_CHECK_W = 54;
@@ -861,7 +863,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         // Every picture of the part, also the ones the team left out (the QA preview shows the system's choice).
         const allPartMedia: Record<number, string[]> = {};
         for (const part of plan.parts) {
-          const list = labels[part.n] ? [labels[part.n]!] : [];
+          let list = labels[part.n] ? [labels[part.n]!] : [];
           for (const [k, card] of (part.media ? (part.more_media ?? []) : []).entries()) {
             if (avoided.has(card.id) || usedClips.has(card.id)) continue;
             try {
@@ -874,6 +876,22 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
               list.push(label);
             } catch (error) {
               logAdminError("[edit] an extra Studio Pop picture could not be downloaded; left out", { videoId: video.id, clip: card.id }, error);
+            }
+          }
+          // An almost black clip looks like an empty frame on the black studio; the plan forgets it too, so
+          // the QA boxes and the next edit show the same pictures as the video.
+          if (plan.template === "black_studio" && list.length > 1) {
+            const light = Object.fromEntries(
+              await Promise.all(list.map(async (l) => [l, await clipLight(media[l]!.file, media[l]!.still === true, { ffmpeg: deps.ffmpeg, workDir, name: l })] as const)),
+            );
+            const shown = brightEnough(list, light);
+            if (shown.length < list.length) {
+              const cards = [part.media!, ...(part.more_media ?? [])];
+              const kept = shown.flatMap((l) => cards.filter((c) => c.id === idOf[l]));
+              console.info(`[edit] dark pictures left out video=${video.id} part=${part.n} ${list.filter((l) => !shown.includes(l)).map((l) => `${idOf[l]}=${Math.round(light[l] ?? 0)}`).join(",")}`);
+              part.media = kept[0]!;
+              part.more_media = kept.slice(1);
+              list = shown;
             }
           }
           // The team left these pictures out (QA box "Cards on screen"): never shown in this part.
@@ -961,14 +979,18 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           looks,
           ...(masks?.length ? { masks } : {}),
         });
-        const layout = layoutStudio({
+        // Black Studio places the same parts its own way (lib/black-layout.ts); everything around it is shared.
+        const black = plan.template === "black_studio";
+        const stillLabels = Object.keys(media).filter((label) => media[label]!.still);
+        const layOut = (given: Parameters<typeof layoutStudio>[0]) => (black ? layoutBlack({ ...given, stills: stillLabels }) : layoutStudio(given));
+        const layout = layOut({
           ...layoutInput(partMedia),
           ...(plan.word_fixes?.length ? { wordFixes: plan.word_fixes } : {}),
           ...(plan.card_fixes?.length ? { cardShows: plan.card_fixes.map((f) => ({ part: f.part, show: f.show, ...(f.place ? { place: f.place } : {}) })) } : {}),
         });
         // The system's own choice, without the team's hand fixes: what the QA boxes show as "the system's".
         const handFixed = Boolean(plan.word_fixes?.length || plan.card_fixes?.length);
-        const system = handFixed ? layoutStudio(layoutInput(allPartMedia)) : layout;
+        const system = handFixed ? layOut(layoutInput(allPartMedia)) : layout;
         const { busy, word_places: _wordPlaces, card_places: _cardPlaces, word_spots: _wordSpots, ...drawnLayout } = layout;
         // Where the system put each big word and how it showed the pictures, for the QA boxes.
         plan.word_places = system.word_places;
@@ -991,6 +1013,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         }
         const studioProps: StudioReelProps = {
           duration_s: Math.round((durationS + cardS) * 1000) / 1000,
+          ...(black ? BLACK_VARIANT : {}),
           ...(background ? { background } : {}),
           person: null,
           face: null,
@@ -1013,7 +1036,8 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           parts: plan.parts.map((p) => ({ n: p.n, pictures: allPartMedia[p.n] ?? [] })),
           idOf,
           workDir,
-          options: (n, show) => layoutStudio({ ...layoutInput(allPartMedia), cardShows: [{ part: n, show }] }),
+          black,
+          options: (n, show) => layOut({ ...layoutInput(allPartMedia), cardShows: [{ part: n, show }] }),
         });
         const { word_places: _sp, card_places: _sc, word_spots: _sw, busy: _sb, ...systemDrawn } = system;
         const stills = preview.stills.map((st) => ({ ...st, props: systemDrawn }));
@@ -1044,7 +1068,7 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
         // upload at that moment is not, the drawing went wrong; the plain edit is made instead.
         if (deps.smallFrames) {
           const [drawnFrames, uploadFrames] = await Promise.all([deps.smallFrames(studioFile, workDir, "check-drawn"), deps.smallFrames(rawFile, workDir, "check-upload")]);
-          const gap = emptyStretch(drawnFrames, uploadFrames, 1 / TRACK_FPS, voiceS);
+          const gap = emptyStretch(drawnFrames, uploadFrames, 1 / TRACK_FPS, voiceS, black ? EMPTY_FLAT_BLACK : EMPTY_FLAT);
           if (gap.length_s >= EMPTY_MAX_S) throw new Error(`the Studio Pop picture is empty for ${gap.length_s} s from ${gap.start_s} s`);
         }
         console.info(
@@ -1059,7 +1083,10 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           file: studioFile,
           scenes: [
             ...plan.parts.map((p, i) => {
-              const block = direction.parts[i]!.block;
+              // Black Studio shows a part's pictures in its own scenes, whatever the block is called.
+              const blackShow = black ? layout.card_places.find((c) => c.part === p.n)?.show : undefined;
+              const chosen = direction.parts[i]!.block;
+              const block = black ? (blackShow && blackShow !== "none" ? "photos" : chosen === "number" ? "number" : "big_word") : chosen;
               const ids = (partMedia[p.n] ?? []).flatMap((label) => (idOf[label] ? [idOf[label]!] : []));
               return {
                 type: PICTURE_BLOCKS.has(block) && ids.length > 0 ? ("split" as const) : block === "number" ? ("stat" as const) : i === 0 ? ("full_face" as const) : ("face_card" as const),

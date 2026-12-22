@@ -32,12 +32,12 @@ export const partPreviewSchema = z.object({
   word: z
     .object({
       src: z.string().max(300),
-      spot: z.object({ kind: z.enum(["big", "retro", "stack"]), x: z.number(), y: z.number(), size: z.number(), behind: z.boolean() }),
+      spot: z.object({ kind: z.enum(["big", "retro", "stack"]), x: z.number(), y: z.number(), size: z.number(), behind: z.boolean(), drops: z.boolean().optional() }),
       head: box,
     })
     .optional(),
   /** Where the cards sit for each way of showing them (auto = the system's choice). */
-  cards: z.object({ auto: spots, circle: spots.optional(), wall: spots.optional(), two: spots.optional(), one: spots.optional() }).optional(),
+  cards: z.object({ auto: spots, circle: spots.optional(), wall: spots.optional(), two: spots.optional(), one: spots.optional(), stairs: spots.optional(), column: spots.optional(), behind: spots.optional() }).optional(),
 });
 export type PartPreview = z.infer<typeof partPreviewSchema>;
 /** The same, with signed links in place of the storage paths (what the page gets). */
@@ -60,6 +60,10 @@ function previewCardsAt(cards: PartPreview["cards"], show: CardShow, hidden: str
   const keep = (list: CardSpot[] | undefined) => (list ?? []).filter((s) => !s.id || !hidden.includes(s.id));
   if ((show === "circle" || show === "wall") && left.length < 2) {
     const one = cards.one?.[0] ?? cards.auto[0];
+    return one ? [{ ...one, id: left[0] }] : [];
+  }
+  if ((show === "stairs" || show === "column") && left.length < 2) {
+    const one = cards.behind?.[0] ?? cards.auto[0];
     return one ? [{ ...one, id: left[0] }] : [];
   }
   const list = show === "auto" ? keep(cards.auto) : keep(cards[show] ?? cards.auto);

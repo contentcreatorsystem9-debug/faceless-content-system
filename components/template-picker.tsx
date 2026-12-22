@@ -110,7 +110,7 @@ export function TemplatePicker({
       </div>
       {colourAvailable && pick !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={disabled} /> : null}
       {showBackground && photoLink ? (
-        <BackgroundChoice value={background} onChange={setBackground} photoLink={photoLink} photoPreview={photoPreview} brandColour={colour} disabled={disabled} />
+        <BackgroundChoice value={background} onChange={setBackground} photoLink={photoLink} photoPreview={photoPreview} brandColour={colour} template={pick as TemplateId} disabled={disabled} />
       ) : null}
       <div className="bg-background/95 sticky bottom-0 z-10 flex flex-col gap-2 border-t py-3 backdrop-blur sm:flex-row sm:items-center">
         <Button type="submit" disabled={disabled || pending || !pick || !changed} className="sm:min-w-44">

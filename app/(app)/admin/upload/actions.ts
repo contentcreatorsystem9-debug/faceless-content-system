@@ -12,7 +12,7 @@ import { trackLabel } from "@/lib/music-store";
 import { PlainError, type ActionState } from "@/lib/plain-error";
 import { UPLOAD_EDIT } from "@/lib/qa/config";
 import { editJobFor } from "@/lib/qa/edit-job";
-import { proposeRevision, startRevision } from "@/lib/qa/revision";
+import { proposeRevision, startRevision, LOOK_APPLIED } from "@/lib/qa/revision";
 import { proposalState } from "@/lib/qa/revision-answer";
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
 import { backgroundPhotoExists, backgroundPhotoUploadLink, BACKGROUND_PHOTO_ERRORS } from "@/lib/background-photo";
@@ -266,7 +266,9 @@ export async function startUploadRevisionAction(_prev: RevisionState, formData: 
     const applied = [input.music ? trackLabel(input.music) : "", input.volume ? `volume ${input.volume}%` : ""].filter(Boolean).join(", ");
     return {
       status: "ok",
-      message: input.renew
+      message: input.look
+        ? LOOK_APPLIED
+        : input.renew
         ? NEW_BROLL_STARTED
         : input.broll
         ? brollAppliedMessage(input.broll)

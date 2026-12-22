@@ -9,7 +9,7 @@ import type { StudioLayout } from "@/lib/studio-layout";
 import type { StudioBeat, StudioEl } from "@/remotion/studio/StudioReel";
 
 const BIG = new Set<StudioEl["kind"]>(["big", "retro", "stack"]);
-const PICTURE_CARDS = new Set<StudioEl["kind"]>(["reels", "photos", "wall"]);
+const PICTURE_CARDS = new Set<StudioEl["kind"]>(["reels", "photos", "wall", "framed"]);
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -61,7 +61,7 @@ export function cardSpotsOf(beat: StudioBeat, idOf: Record<string, string | unde
     if (el.kind === "reels") {
       const k = el.orbit ? CLOCK_CARD_SCALE : 1;
       for (const it of el.items) add(it.x, it.y, el.w * k, el.h * k, it.tilt, it.src);
-    } else if (el.kind === "photos") {
+    } else if (el.kind === "photos" || el.kind === "framed") {
       for (const it of el.items) add(it.x, it.y, it.w, it.h, it.tilt, it.src);
     } else if (el.kind === "wall") {
       for (const it of el.items) if (it.src) add(it.x, it.y, it.w, it.h, 0, it.src);
@@ -71,8 +71,9 @@ export function cardSpotsOf(beat: StudioBeat, idOf: Record<string, string | unde
 }
 
 /** The ways of showing a part's pictures worth a preview, for how many pictures it has. */
-export function cardOptions(pictures: number, cutout: boolean): ("circle" | "wall" | "two" | "one")[] {
+export function cardOptions(pictures: number, cutout: boolean, black = false): Option[] {
   if (pictures <= 0) return [];
+  if (black) return [...(pictures >= 2 ? (["stairs", "column"] as const) : []), ...(cutout ? (["behind"] as const) : [])];
   return [...(pictures >= 2 ? (["circle"] as const) : []), ...(pictures >= 2 && cutout ? (["wall"] as const) : []), ...(pictures >= 2 ? (["two"] as const) : []), "one"];
 }
 
@@ -81,7 +82,7 @@ export function previewPathFor(brandId: string, videoId: string, run: string, na
   return `final/${brandId}/${videoId}/previews/${run}-${name}`;
 }
 
-type Option = "circle" | "wall" | "two" | "one";
+type Option = "circle" | "wall" | "two" | "one" | "stairs" | "column" | "behind";
 export type PreviewStill = { t: number; layer: "plate" | "word" | "person"; beats: StudioBeat[]; out: string };
 
 /**
@@ -92,6 +93,8 @@ export type PreviewStill = { t: number; layer: "plate" | "word" | "person"; beat
 export function studioPreviewPlan(input: {
   system: StudioLayout;
   cutout: boolean;
+  /** Black Studio (lib/black-layout.ts): its own ways of showing pictures. */
+  black?: boolean;
   parts: { n: number; pictures: string[] }[];
   idOf: Record<string, string | undefined>;
   workDir: string;
@@ -113,7 +116,7 @@ export function studioPreviewPlan(input: {
     let cards: PartPreview["cards"];
     if (part.pictures.length > 0) {
       cards = { auto: cardSpotsOf(beat, input.idOf) };
-      for (const option of cardOptions(part.pictures.length, input.cutout)) {
+      for (const option of cardOptions(part.pictures.length, input.cutout, input.black)) {
         try {
           const other = input.options(part.n, option).beats[i];
           if (other) cards[option] = cardSpotsOf(other, input.idOf);

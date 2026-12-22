@@ -12,7 +12,7 @@ import { createHumanReviewStore } from "@/lib/qa/queue-store";
 import { runClaudeTask } from "@/lib/claude";
 import { createPipelineStore } from "@/lib/qa/pipeline-store";
 import { trackLabel } from "@/lib/music-store";
-import { proposeRevision, startEditAnyway, startRevision } from "@/lib/qa/revision";
+import { proposeRevision, startEditAnyway, startRevision, LOOK_APPLIED } from "@/lib/qa/revision";
 import { previewFromForm, startFromForm, type RevisionState } from "@/lib/qa/revision-form";
 import { ACTION_LABELS } from "@/lib/scene-revision";
 import type { editVideoTask } from "@/trigger/edit-video";
@@ -84,7 +84,9 @@ export async function startRevisionAction(_prev: RevisionState, formData: FormDa
     const applied = [input.music ? trackLabel(input.music) : "", input.volume ? `volume ${input.volume}%` : ""].filter(Boolean).join(", ");
     return {
       status: "ok",
-      message: input.renew
+      message: input.look
+        ? LOOK_APPLIED
+        : input.renew
         ? NEW_BROLL_STARTED
         : input.broll
         ? brollAppliedMessage(input.broll)

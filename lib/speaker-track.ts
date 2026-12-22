@@ -134,6 +134,11 @@ export function flatShare(rgb: SmallFrame): number {
 
 /** A frame this flat or flatter is empty. */
 export const EMPTY_FLAT = 0.9;
+/**
+ * Black Studio's background is black on purpose: a far speaker in a dark suit measured 0.90 there
+ * (22 Dec 2026), so only a picture with next to nothing on it counts as empty.
+ */
+export const EMPTY_FLAT_BLACK = 0.965;
 /** Empty this long (where the upload was not) = the drawn video failed. */
 export const EMPTY_MAX_S = 1.5;
 
@@ -142,12 +147,12 @@ export const EMPTY_MAX_S = 1.5;
  * out of a frame that had no speaker, a block drew nothing...). Returns the longest such stretch in
  * seconds and when it starts. `until_s` = where the end card begins (not checked). Pure.
  */
-export function emptyStretch(drawn: SmallFrame[], upload: SmallFrame[], stepS: number, untilS: number): { start_s: number; length_s: number } {
+export function emptyStretch(drawn: SmallFrame[], upload: SmallFrame[], stepS: number, untilS: number, flat = EMPTY_FLAT): { start_s: number; length_s: number } {
   let best = { start_s: 0, length_s: 0 };
   let runStart = -1;
   const frames = Math.min(drawn.length, upload.length, Math.floor(untilS / stepS + 1e-6));
   for (let i = 0; i <= frames; i++) {
-    const empty = i < frames && flatShare(drawn[i]!) >= EMPTY_FLAT && flatShare(upload[i]!) < EMPTY_FLAT;
+    const empty = i < frames && flatShare(drawn[i]!) >= flat && flatShare(upload[i]!) < EMPTY_FLAT;
     if (empty && runStart < 0) runStart = i;
     if (!empty && runStart >= 0) {
       const length = (i - runStart) * stepS;

@@ -408,7 +408,7 @@ describe("runEditJob", () => {
       alpha: boolean,
       background?: { plan: unknown; photo?: { path: string; bytes: Uint8Array } },
       studioPlan?: unknown,
-      extra: Partial<Parameters<typeof runEditJob>[1]> = {},
+      { templateId, parts, ...extra }: Partial<Parameters<typeof runEditJob>[1]> & { templateId?: string; parts?: typeof templatePlan.parts } = {},
     ) => {
       const m = memory();
       if (rawBytes) m.stored.set(RAW, { bytes: rawBytes, type: "video/webm" });
@@ -440,7 +440,7 @@ describe("runEditJob", () => {
       };
       const cardDownload = vi.fn(async (c: { id: string }) => stockClip(c.id));
       const outcome = await runEditJob(
-        { ...scenesJob, templatePlan: { ...templatePlan, template: "studio_pop" as const, ...(background ? { background: background.plan as never } : {}), ...(studioPlan ? { studio: studioPlan as never } : {}) } },
+        { ...scenesJob, templatePlan: { ...templatePlan, ...(parts ? { parts } : {}), template: (templateId ?? "studio_pop") as "studio_pop", ...(background ? { background: background.plan as never } : {}), ...(studioPlan ? { studio: studioPlan as never } : {}) } },
         { ...m, studio, cutout, probeAlpha: async () => alpha, cardDownload, ffmpeg, tmpRoot, fontsDir: captionFontsDir(), music: fixtureMusicLibrary(), ...extra },
       );
       const input = studio.mock.calls[0]?.[0] as unknown as
@@ -481,6 +481,41 @@ describe("runEditJob", () => {
       expect(smallFrames).toHaveBeenCalledTimes(2);
       const manifest = editManifestSchema.parse(row.edit_manifest);
       expect(manifest).toMatchObject({ scenes_renderer: "fallback", captions_renderer: "ass" });
+    });
+
+    it("Black Studio goes the same way with its own layout: black look, speaker cut out, pictures by its own scenes", async () => {
+      const { outcome, cutout, input, row } = await studioRun(WEBM, true, undefined, undefined, { templateId: "black_studio" });
+      expect(outcome.status).toBe("edited");
+      expect(cutout).not.toHaveBeenCalled();
+      expect(input!.person).not.toBeNull();
+      const props = input!.props as unknown as { variant?: string; background?: unknown; beats: { els: { kind: string; skin?: string }[] }[]; cuts?: { kind: string }[] };
+      expect(props.variant).toBe("black");
+      const big = props.beats.flatMap((b) => b.els).filter((el) => el.kind === "big");
+      expect(big.length).toBeGreaterThan(0);
+      expect(big.every((el) => el.skin === "black")).toBe(true);
+      expect(props.cuts!.every((c) => ["ribbon", "beam", "streaks"].includes(c.kind))).toBe(true);
+      expect(editManifestSchema.parse(row.edit_manifest)).toMatchObject({ scenes_renderer: "remotion", template_plan: { template: "black_studio" } });
+    });
+
+    it("Black Studio leaves out an almost black stock clip when the part has brighter ones, in the video and in the saved plan", async () => {
+      const parts = templatePlan.parts.map((p) => (p.n === 2 ? { ...p, more_media: [card("pexels:2"), card("pexels:3")] } : p));
+      // The part's first clip is black, the other two are bright.
+      const ffmpeg: FfmpegRunner = async (args) => {
+        const out = args.at(-1)!;
+        if (out.endsWith("-light.raw")) {
+          await writeFile(out, Buffer.alloc(32 * 32 * 2, out.endsWith("part-2-light.raw") ? 3 : 140));
+          return { stderr: "" };
+        }
+        return okFfmpeg(args);
+      };
+      const run = async (templateId: string) => (await studioRun(null, false, undefined, undefined, { templateId, parts, ffmpeg })).row;
+      const ids = (row: Record<string, unknown>) => {
+        const part = editManifestSchema.parse(row.edit_manifest).template_plan!.parts.find((p) => p.n === 2)!;
+        return [part.media?.id, ...(part.more_media ?? []).map((c) => c.id)];
+      };
+      expect(ids(await run("black_studio"))).toEqual(["pexels:2", "pexels:3"]);
+      // Studio Pop is light: a dark clip is a picture like any other there.
+      expect(ids(await run("studio_pop"))).toEqual(["pexels:1", "pexels:2", "pexels:3"]);
     });
 
     it("Studio Pop's safety net passes a full picture (the Studio Pop video is kept)", async () => {

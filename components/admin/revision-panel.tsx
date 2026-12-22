@@ -1,8 +1,10 @@
 "use client";
 
+import { isStudioTemplate, VIDEO_TEMPLATES } from "@/lib/templates";
 import { Check, Play } from "lucide-react";
 import { useActionState, useState } from "react";
 import { FacePosition } from "@/components/admin/face-position";
+import { LookFix } from "@/components/admin/look-fix";
 import { WordFixes } from "@/components/admin/word-fixes";
 import { CardFixes } from "@/components/admin/card-fixes";
 import { BrollFixes } from "@/components/admin/broll-fixes";
@@ -93,9 +95,9 @@ export function RevisionPanel({
         <h3 className="text-sm font-medium">Change and re-edit</h3>
         <p className="text-muted-foreground text-xs">
           {musicOnly
-            ? face?.template === "studio_pop"
-              ? "This video is on Studio Pop: change all its clips with “Pick new B-roll”, or one part’s pictures with “New pictures” in Cards on screen. Here you can change the words, the cards and the music. No HeyGen cost."
-              : "This video is on a template: change all its clips with “Pick new B-roll”, or one part’s clip in B-roll per scene. Here you can also change the face position and the music. No HeyGen cost."
+            ? face && isStudioTemplate(face.template)
+              ? `This video is on ${VIDEO_TEMPLATES[face.template].name}: change all its clips with “Pick new B-roll”, or one part’s pictures with “New pictures” in Cards on screen. Here you can change the colour, the words, the cards and the music. No HeyGen cost.`
+              : "This video is on a template: change all its clips with “Pick new B-roll”, or one part’s clip in B-roll per scene. Here you can also change the colour, the face position and the music. No HeyGen cost."
             : uploaded
               ? "Only the scenes you name change."
               : "Same HeyGen video, only the scenes you name change. No HeyGen cost."}
@@ -134,7 +136,8 @@ export function RevisionPanel({
         </form>
       ) : null}
       {/* Studio Pop has no face circle or split shapes (owner, 18 Dec 2026: "is video mein circle wala edit kyun aata hai"): its speaker is placed by the measured face, and its words and cards have their own boxes. */}
-      {face && face.template !== "studio_pop" ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
+      {face && !isStudioTemplate(face.template) ? <FacePosition videoId={videoId} face={face} voiceUrl={voiceUrl} start={start} /> : null}
+      {face ? <LookFix videoId={videoId} face={face} start={start} /> : null}
       {face?.words ? <WordFixes videoId={videoId} words={face.words} start={start} previews={face.previews} cards={face.cards} /> : null}
       {face?.cards ? <CardFixes videoId={videoId} cards={face.cards} start={start} previews={face.previews} words={face.words} /> : null}
       {face?.broll ? <BrollFixes videoId={videoId} broll={face.broll} start={start} /> : null}

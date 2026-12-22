@@ -41,6 +41,11 @@ describe("sound effects", () => {
     const music = { input: 1, durationS: 10 };
     expect(audioFilterGraph({ music, sfx: { input: 3 }, loudness: null })).toContain("[talk][fx]amix");
     expect(audioFilterGraph({ music, loudness: null, stem: "voice" })).not.toContain("[fx]");
+    // The final mix with effects is limited, so a sharp click stays under Gate 4's peak after the AAC encode.
+    const measured = { input_i: -20, input_tp: -3, input_lra: 5, input_thresh: -30, target_offset: 0 };
+    expect(audioFilterGraph({ music, sfx: { input: 3 }, loudness: measured })).toMatch(/linear=true:print_format=summary,alimiter=limit=0\.631:[^,]*level=false,aresample=48000\[aout\]$/);
+    expect(audioFilterGraph({ music, loudness: measured })).not.toContain("alimiter");
+    expect(audioFilterGraph({ music, sfx: { input: 3 }, loudness: "measure" })).not.toContain("alimiter");
     expect(audioFilterGraph({ loudness: null })).toBe(audioFilterGraph({ sfx: null, loudness: null }));
     const measure = buildLoudnessMeasureArgs({ input: "/tmp/raw.mp4", musicPath: "/tmp/bed.m4a", durationS: 10, sfxPath: "/tmp/sfx.wav" });
     expect(measure).toContain("/tmp/sfx.wav");

@@ -1,3 +1,4 @@
+import { isStudioTemplate } from "@/lib/templates";
 import type { StockCard } from "@/lib/broll";
 import { autoPicks, offersFor, type AutoPickDeps, type ReviewScene } from "@/lib/broll-review";
 import { PlainError } from "@/lib/plain-error";
@@ -91,7 +92,7 @@ export async function renewBroll(plan: TemplatePlan, deps: RenewDeps, avoid: Rea
   const out = withoutRenew({ ...plan, parts: plan.parts.map((p) => ({ ...p })) });
   const renewed: number[] = [];
   const kept: number[] = [];
-  const studio = plan.template === "studio_pop";
+  const studio = isStudioTemplate(plan.template);
   const never = new Set([...avoid, ...shownIds(plan)]);
   for (const part of out.parts) {
     if (!asked.has(part.n)) continue;

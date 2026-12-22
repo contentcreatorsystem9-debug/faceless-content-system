@@ -1,8 +1,9 @@
+import { isStudioTemplate } from "@/lib/templates";
 import type { RunTask } from "@/lib/qa/script-pipeline";
 import type { WordFix } from "@/lib/word-fix";
 import type { CardFix } from "@/lib/card-fix";
 import type { BrollFix } from "@/lib/template-edit";
-import type { FaceChange } from "@/lib/qa/revision-form";
+import type { FaceChange, LookChange } from "@/lib/qa/revision-form";
 import { editManifestSchema, type EditManifest } from "@/lib/qa/edit-manifest";
 import { editJobFor } from "@/lib/qa/edit-job";
 import type { GateContext, PipelineStore } from "@/lib/qa/pipeline-types";
@@ -97,8 +98,11 @@ export async function proposeRevision(
 }
 
 export const FACE_TEMPLATE_ONLY = "The face position can be changed only on a template video.";
-export const WORDS_STUDIO_ONLY = "Words on screen can be changed only on a Studio Pop video.";
-export const CARDS_STUDIO_ONLY = "Cards on screen can be changed only on a Studio Pop video.";
+export const WORDS_STUDIO_ONLY = "Words on screen can be changed only on a Studio Pop or Black Studio video.";
+export const CARDS_STUDIO_ONLY = "Cards on screen can be changed only on a Studio Pop or Black Studio video.";
+export const LOOK_TEMPLATE_ONLY = "The colour can be changed only for a video made on a template.";
+export const LOOK_PHOTO = "A new photo is added in the client’s Video template (or in “Change the look” for an upload). Here choose one of the other backgrounds.";
+export const LOOK_APPLIED = "New colours applied. The video is being drawn again (a few minutes), with the same clips, words and music. No AI and no HeyGen.";
 export const NEW_BROLL_TEMPLATE_ONLY = "New B-roll can be picked only for a video made on a template.";
 export const NO_BROLL_PARTS = "This video has no parts that show B-roll, so there is nothing to pick again.";
 
@@ -121,6 +125,8 @@ export async function startRevision(
     renew?: "all";
     /** "B-roll per scene" (every template): a new clip or no clip for single parts. */
     broll?: BrollFix[];
+    /** "Colour and background" (every template): the same video, clips and words in other colours. */
+    look?: LookChange;
   },
   deps: {
     store: RevisionStore;
@@ -128,7 +134,7 @@ export async function startRevision(
     now?: () => Date;
   },
 ): Promise<{ revision: number }> {
-  if (input.changes.length === 0 && !input.music && !input.volume && !input.face && !input.words && !input.cards && !input.renew && !input.broll?.length) throw new PlainError("There is nothing to change.");
+  if (input.changes.length === 0 && !input.music && !input.volume && !input.face && !input.words && !input.cards && !input.renew && !input.look && !input.broll?.length) throw new PlainError("There is nothing to change.");
   const { ctx, manifest, plan } = await queued(input.videoId, deps.store);
   if (!plan && input.changes.length > 0) throw new PlainError(TEMPLATE_MUSIC_ONLY);
   // A template video keeps its template plan (editJobFor); only the music changes.
@@ -138,8 +144,13 @@ export async function startRevision(
   // The face section (owner, 11 Dec 2026): only a template video has face shapes to place.
   if (input.face && !base.templatePlan) throw new PlainError(FACE_TEMPLATE_ONLY);
   // The words box (owner, 18 Dec 2026): only Studio Pop draws the big words this way.
-  if (input.words && base.templatePlan?.template !== "studio_pop") throw new PlainError(WORDS_STUDIO_ONLY);
-  if (input.cards && base.templatePlan?.template !== "studio_pop") throw new PlainError(CARDS_STUDIO_ONLY);
+  const studio = base.templatePlan ? isStudioTemplate(base.templatePlan.template) : false;
+  if (input.words && !studio) throw new PlainError(WORDS_STUDIO_ONLY);
+  if (input.cards && !studio) throw new PlainError(CARDS_STUDIO_ONLY);
+  if (input.look && !base.templatePlan) throw new PlainError(LOOK_TEMPLATE_ONLY);
+  // This box offers no photo upload: only the photo the video already has may stay.
+  const photo = input.look?.background?.kind === "photo" ? input.look.background.photo : null;
+  if (photo && photo !== base.templatePlan?.background?.photo) throw new PlainError(LOOK_PHOTO);
   const withFace =
     input.face && base.templatePlan
       ? {
@@ -156,7 +167,12 @@ export async function startRevision(
   if (input.renew && renewParts.length === 0) throw new PlainError(NO_BROLL_PARTS);
   const renewed = withCards && renewParts.length > 0 ? { ...withCards, renew_parts: renewParts } : withCards;
   if (input.broll?.length && !renewed) throw new PlainError(NEW_BROLL_TEMPLATE_ONLY);
-  const templatePlan = renewed && input.broll?.length ? applyBrollFixes(renewed, input.broll) : renewed;
+  const withBroll = renewed && input.broll?.length ? applyBrollFixes(renewed, input.broll) : renewed;
+  // The colour of this one video; the brand's own colour (Video template) is not touched.
+  const templatePlan =
+    withBroll && input.look
+      ? { ...withBroll, colour: input.look.colour, ...(studio && input.look.background !== undefined ? { background: input.look.background } : {}) }
+      : withBroll;
   const job: EditJob = {
     ...base,
     sceneRenderer: "remotion",
@@ -171,7 +187,7 @@ export async function startRevision(
     ].slice(-10),
     avoidBrollClips: [...new Set([...(base.avoidBrollClips ?? []), ...changed.avoid])].slice(-20),
     // Only the music or its volume: keep the picture, mix the sound again (about a minute).
-    ...(input.changes.length === 0 && !input.face && !input.words && !input.cards && !input.renew && !input.broll?.length && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
+    ...(input.changes.length === 0 && !input.face && !input.words && !input.cards && !input.renew && !input.look && !input.broll?.length && ctx.video.final_path && manifest.music ? { audioOnly: { fromPath: ctx.video.final_path, manifest } } : {}),
   };
 
   // Only one click wins: the video leaves the queue before the task is started.

@@ -16,6 +16,7 @@ import {
   type PhotoLinkAction,
   type StudioBackground,
 } from "@/lib/studio-background";
+import { VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
 // The Studio Pop background (owner, 16 Dec 2026): "Template's own" (the soft grey studio) or one
 // of the kinds in lib/studio-background.ts, with a colour (swatches, picker or a hex code), a
@@ -40,11 +41,13 @@ function sendPhoto(url: string, file: File, onPercent: (p: number) => void): Pro
 }
 
 /** A small moving-free picture of what the background looks like. */
-function Swatch({ kind, colour }: { kind: BackgroundKind | null; colour: string }) {
+function Swatch({ kind, colour, own }: { kind: BackgroundKind | null; colour: string; /** The template's own background when it is one plain colour. */ own?: string }) {
   const look = backgroundLook(kind ? { kind, colour: colour || null, pattern: "dots", photo: null } : null, colour || STAND_IN);
   const [a, b, c] = look.stops;
   const style: React.CSSProperties =
-    kind === null || kind === "studio"
+    kind === null && own
+      ? { background: own }
+      : kind === null || kind === "studio"
       ? { background: `radial-gradient(ellipse 75% 55% at 50% 35%, ${a}, ${b} 50%, ${c})` }
       : kind === "solid"
         ? { background: b }
@@ -75,13 +78,16 @@ export function BackgroundChoice({
   photoPreview = null,
   brandColour = "",
   disabled = false,
+  template = "studio_pop",
 }: {
   name?: string;
+  /** The chosen look: "Template's own" shows its background (grey for Studio Pop, black for Black Studio). */
+  template?: TemplateId;
   /** null = the template's own (the soft grey studio). */
   value: StudioBackground | null;
   onChange: (value: StudioBackground | null) => void;
-  /** Server action that gives an upload link for the photo (checked on the server). */
-  photoLink: PhotoLinkAction;
+  /** Server action that gives an upload link for the photo (checked on the server). Absent = no photo upload here. */
+  photoLink?: PhotoLinkAction;
   /** A short link to the saved photo, to show it. */
   photoPreview?: string | null;
   /** The colour chosen above ("" = the template's), shown on the colour backgrounds that follow it. */
@@ -98,7 +104,7 @@ export function BackgroundChoice({
     onChange({ kind: next, colour: value?.colour ?? null, pattern: value?.pattern ?? "dots", photo: next === "photo" ? (value?.photo ?? null) : null });
   };
   const upload = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || !photoLink) return;
     setProblem("");
     if (!BACKGROUND_PHOTO_TYPES[file.type]) return setProblem("Use a JPG, PNG or WebP photo.");
     if (file.size > BACKGROUND_PHOTO_MAX_BYTES) return setProblem("This photo is over 10 MB. Use a smaller one.");
@@ -115,15 +121,16 @@ export function BackgroundChoice({
       setPercent(null);
     }
   };
+  const own = template === "black_studio" ? VIDEO_TEMPLATES.black_studio.colours.bg : undefined;
   const needsPhoto = kind === "photo" && !value?.photo;
 
   return (
     <fieldset className="space-y-3" disabled={disabled}>
       <legend className="text-sm font-medium">Background behind you</legend>
       <input type="hidden" name={name} value={value && !needsPhoto ? JSON.stringify(value) : ""} />
-      <p className="text-muted-foreground text-xs">Studio Pop cuts you out of your video, so anything can stand behind you. Words on top turn light or dark by themselves.</p>
+      <p className="text-muted-foreground text-xs">This look cuts you out of your video, so anything can stand behind you. Words on top turn light or dark by themselves.</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-        {([null, ...BACKGROUND_KINDS] as (BackgroundKind | null)[]).map((k) => {
+        {([null, ...BACKGROUND_KINDS] as (BackgroundKind | null)[]).filter((k) => k !== "photo" || photoLink || value?.photo).map((k) => {
           const chosen = kind === k;
           const label = k ? BACKGROUND_ABOUT[k].name : "Template's own";
           return (
@@ -132,10 +139,10 @@ export function BackgroundChoice({
               type="button"
               onClick={() => pick(k)}
               aria-pressed={chosen}
-              title={k ? BACKGROUND_ABOUT[k].about : "The soft light-grey studio of Studio Pop."}
+              title={k ? BACKGROUND_ABOUT[k].about : own ? "The black studio of this look." : "The soft light-grey studio of Studio Pop."}
               className={`relative space-y-1 rounded-lg border-2 p-1.5 text-left ${chosen ? "border-primary" : "border-border"}`}
             >
-              <Swatch kind={k} colour={value?.colour ?? brandColour} />
+              <Swatch kind={k} colour={value?.colour ?? brandColour} own={own} />
               <span className="block text-[11px] leading-tight font-medium">{label}</span>
               {chosen ? (
                 <span className="bg-primary text-primary-foreground absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-full">
@@ -179,12 +186,12 @@ export function BackgroundChoice({
             // eslint-disable-next-line @next/next/no-img-element -- a private signed link or a local preview
             <img src={preview} alt="Your background photo" className="h-24 w-14 rounded-md border object-cover" />
           ) : null}
-          <label className="border-border hover:bg-muted inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
+          {photoLink ? <label className="border-border hover:bg-muted inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
             <ImageUp className="size-4" />
             {percent !== null ? `Sending… ${percent}%` : value?.photo ? "Change the photo" : "Upload a photo"}
             <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={disabled || percent !== null} onChange={(e) => upload(e.target.files?.[0])} />
-          </label>
-          <span className="text-muted-foreground text-xs">JPG, PNG or WebP, up to 10 MB. A tall photo fits best.</span>
+          </label> : null}
+          <span className="text-muted-foreground text-xs">{photoLink ? "JPG, PNG or WebP, up to 10 MB. A tall photo fits best." : "The photo this video already has."}</span>
         </div>
       ) : null}
       {needsPhoto && !problem ? <p className="text-xs text-amber-700 dark:text-amber-400">Upload a photo to use this background.</p> : null}

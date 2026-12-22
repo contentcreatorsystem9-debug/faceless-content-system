@@ -321,6 +321,38 @@ describe("Words on screen (owner, 18 Dec 2026): the team fixes a big word by han
     };
     await expect(startRevision({ videoId, changes: [], comment: "", summary: "", admin: "a@b.c", cards: [card] }, { store: store(other()), start: vi.fn() })).rejects.toThrow(CARDS_STUDIO_ONLY);
   });
+
+  it("Colour and background (owner, 22 Dec 2026): one video in another colour, same clips; background only on a studio template", async () => {
+    const form = (fields: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ video_id: videoId, changes: "[]", look_change: "1", ...fields })) f.set(k, v);
+      return f;
+    };
+    const white = { kind: "solid" as const, colour: "#FFFFFF", pattern: "dots" as const, photo: null };
+    expect(startFromForm(form({ colour: "#ff8a00", background: "" }))?.look).toEqual({ colour: "#FF8A00", background: null });
+    expect(startFromForm(form({ colour: "" }))?.look).toEqual({ colour: null });
+    expect(startFromForm(form({ colour: "#FF8A00", background: JSON.stringify(white) }))?.look).toEqual({ colour: "#FF8A00", background: white });
+    // Something unreadable is refused, never saved as "template colours".
+    expect(startFromForm(form({ colour: "blue-ish" }))).toBeNull();
+    expect(startFromForm(form({ colour: "", background: "{oops" }))).toBeNull();
+
+    const run = async (template: string, look: { colour: string | null; background?: typeof white | { kind: "photo"; colour: null; pattern: "dots"; photo: string } | null }) => {
+      const ctx = context("team_review", { ...studioManifest, template_plan: { ...studioManifest.template_plan, template } });
+      Object.assign(ctx.video, { final_path: "final/b/v/runs/run_1.mp4" });
+      const start = vi.fn(async () => {});
+      await startRevision({ videoId, changes: [], comment: "", summary: "New colours", admin: "a@b.c", look }, { store: store(ctx), start });
+      return (start.mock.calls[0] as unknown as [{ templatePlan: Record<string, unknown>; audioOnly?: unknown }])[0];
+    };
+    const black = await run("black_studio", { colour: "#FF8A00", background: white });
+    expect(black.templatePlan).toMatchObject({ template: "black_studio", colour: "#FF8A00", background: white });
+    // A new colour is a new picture, never the sound-only remix.
+    expect(black.audioOnly).toBeUndefined();
+    const other = await run("clean_minimal", { colour: "#1F6FEB", background: white });
+    expect(other.templatePlan.colour).toBe("#1F6FEB");
+    expect(other.templatePlan.background).toBeUndefined();
+    // Never another client's photo.
+    await expect(run("black_studio", { colour: null, background: { kind: "photo", colour: null, pattern: "dots", photo: "backgrounds/other/x.jpg" } })).rejects.toThrow(/photo/);
+  });
 });
 
 describe("New B-roll (owner, 19 Dec 2026): Pick new B-roll on an upload, New pictures in the Cards box", () => {

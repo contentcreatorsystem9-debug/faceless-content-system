@@ -4,11 +4,11 @@ import { normalizeToken } from "@/lib/captions";
 import type { Beat } from "@/lib/style-kits";
 import { STUDIO_MAX_MEDIA } from "@/lib/studio-blocks";
 import { studioDirectionSchema } from "@/lib/studio-director";
-import { studioBackgroundSchema } from "@/lib/studio-background";
+import { studioBackgroundSchema, type StudioBackground } from "@/lib/studio-background";
 import { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
-import { CARD_PLACES, CARD_SHOWS, MAX_HIDDEN_CARDS, type CardFix, type PlacedShow } from "@/lib/card-fix";
+import { CARD_PLACES, CARD_SHOWS, cardShowsFor, MAX_HIDDEN_CARDS, type CardFix, type CardShow, type PlacedShow } from "@/lib/card-fix";
 import { partPreviewSchema, signPreviews, type PartPreview } from "@/lib/qa-preview";
-import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
+import { FACE_ADJUST, HEX_COLOUR, ICON_NAMES, isStudioTemplate, TEMPLATE_H, TEMPLATE_IDS, TEMPLATE_W, type FaceAdjust, type FaceFit, type IconName, type TemplatePart } from "@/lib/templates";
 
 // A real video drawn on the client's template (owner, 7 Dec 2026). Pure.
 //
@@ -144,7 +144,7 @@ export const templatePlanSchema = z.object({
   renew_parts: z.array(z.number().int().min(1).max(40)).max(40).optional(),
   /** Studio Pop: how the system showed each part's pictures in the last edit (shown in the QA box). */
   card_places: z
-    .array(z.object({ part: z.number().int().min(1).max(40), show: z.enum(["circle", "wall", "two", "one", "none", "phone"]) }))
+    .array(z.object({ part: z.number().int().min(1).max(40), show: z.enum(["circle", "wall", "two", "one", "none", "phone", "stairs", "column", "behind"]) }))
     .max(40)
     .optional(),
   /** Studio Pop: the QA boxes' live preview pictures of the last edit (lib/qa-preview.ts). */
@@ -160,12 +160,16 @@ export type FaceSettings = {
   fit: FaceFit | null;
   adjust: FaceAdjust | null;
   noCircle: boolean;
+  /** The colour this video was drawn with (null = the template's own) and, on a studio template, what stands behind the speaker. */
+  look: { colour: string | null; background: StudioBackground | null };
   /** Studio Pop: each part's big word and its saved fix, for the "Words on screen" box. Null = not Studio Pop. */
   words: { parts: { part: number; text: string; placed?: Exclude<WordPlace, "auto"> }[]; fixes: WordFix[] } | null;
   /** Studio Pop: each part's pictures and their saved fix, for the "Cards on screen" box. Null = not Studio Pop. */
   cards: {
     parts: { part: number; line: string; search: string | null; placed?: PlacedShow; pictures: { id: string; thumb: string; kind: "video" | "photo" }[] }[];
     fixes: CardFix[];
+    /** The ways this template can show pictures (lib/card-fix.ts cardShowsFor). */
+    shows: CardShow[];
   } | null;
   /** Studio Pop: the live preview pictures of the last edit per part (storage paths here; the page signs them). */
   previews: PartPreview[];
@@ -181,8 +185,9 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
     fit: plan.face_fit ?? null,
     adjust: plan.face_adjust ?? null,
     noCircle: plan.no_circle ?? false,
+    look: { colour: plan.colour ?? null, background: plan.background ?? null },
     words:
-      plan.template === "studio_pop" && plan.studio
+      isStudioTemplate(plan.template) && plan.studio
         ? {
             parts: plan.studio.parts
               .filter((p) => (p.big ?? "").trim())
@@ -194,7 +199,7 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
           }
         : null,
     cards:
-      plan.template === "studio_pop" && plan.studio
+      isStudioTemplate(plan.template) && plan.studio
         ? {
             parts: plan.parts
               .map((p) => {
@@ -210,11 +215,12 @@ export function faceSettingsOf(plan: TemplatePlan): FaceSettings {
               })
               .filter((p) => p.pictures.length > 0),
             fixes: plan.card_fixes ?? [],
+            shows: cardShowsFor(plan.template),
           }
         : null,
-    previews: plan.template === "studio_pop" ? (plan.previews ?? []) : [],
+    previews: isStudioTemplate(plan.template) ? (plan.previews ?? []) : [],
     broll:
-      plan.template === "studio_pop"
+      isStudioTemplate(plan.template)
         ? null
         : {
             parts: plan.parts

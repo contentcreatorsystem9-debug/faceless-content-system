@@ -150,7 +150,7 @@ export function UploadCard({ item, tracks }: { item: UploadCardData; tracks: Tra
               {look !== "none" ? <PersonFields name={personName} role={personRole} onName={setPersonName} onRole={setPersonRole} disabled={changing} /> : null}
               {look !== "none" ? <ColourChoice value={colour} onChange={setColour} disabled={changing} /> : null}
               {look !== "none" && isStudioTemplate(look) ? (
-                <BackgroundChoice value={background} onChange={setBackground} photoLink={uploadBackgroundPhotoLinkAction} brandColour={colour} disabled={changing} />
+                <BackgroundChoice value={background} onChange={setBackground} photoLink={uploadBackgroundPhotoLinkAction} brandColour={colour} template={look} disabled={changing} />
               ) : null}
               <p className="text-muted-foreground text-xs">The video is made again in this look, with new clips and music. The words heard stay the same.</p>
               <Button type="submit" variant="outline" disabled={changing}>

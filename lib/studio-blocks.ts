@@ -95,3 +95,26 @@ export function studioEndPictures(beats: { els: { kind: string; items?: unknown[
     }
   return out.slice(0, 4);
 }
+
+/**
+ * The caption page at a moment: up to three words said together. A word already written big (said in a
+ * quiet stretch) is never repeated, and a page never crosses such a stretch. Pure.
+ */
+export function captionPage<W extends { start_s: number; end_s: number }>(words: W[], quiet: [number, number][], t: number): { words: W[]; now: number } | null {
+  const written = (w: W) => quiet.some(([a, b]) => w.start_s >= a && w.start_s < b);
+  let i = -1;
+  words.forEach((w, k) => {
+    if (t >= w.start_s - 0.05) i = k;
+  });
+  const word = words[i];
+  if (!word || written(word) || t >= word.end_s + 0.25) return null;
+  let run = i;
+  while (run > 0 && !written(words[run - 1]!)) run--;
+  const from = i - ((i - run) % 3);
+  const page: W[] = [];
+  for (const w of words.slice(from, from + 3)) {
+    if (written(w)) break;
+    page.push(w);
+  }
+  return { words: page, now: i - from };
+}

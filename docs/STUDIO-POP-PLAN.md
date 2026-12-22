@@ -110,6 +110,35 @@ colour picker or a hex code (the same `ColourChoice` box).
 ### Part 4: live
 - Push, `npm run trigger:deploy`, and the live check, only when the owner says.
 
+## Black Studio (22 Dec 2026): the red reel's look in black and light lime
+Owner: "black or light lime colour mein... same to same" like the red reference reel, no Claude or HeyGen while building.
+Its own template (`black_studio`, bg `#0A0A0D`, accent `#CFFF70`), the same pipeline as Studio Pop (cut-out, transparent
+HeyGen render, backgrounds, brand colour, QA boxes, end card, sounds). Everywhere the code asks "is this a studio
+template" it calls `isStudioTemplate`. Our colours, words and pictures only; nothing of the reel's own footage.
+- **Layout:** `lib/black-layout.ts` (`layoutBlack`, same inputs and outputs as `layoutStudio`). `blackScenes` picks one scene per part:
+  one picture = `behind` (black and white framed card behind the head, oblique title, tags), photos = `stairs` (cards coming
+  down over the head), clips = `stairs` and `column` in turn (a line swings down one side and leaves three cards), no
+  picture = `legs` / `stack` / `name` in turn. The first part and the closing ask are always words. Without a cut-out:
+  `column` and words clear of the face.
+- **Room above the head:** the speaker is moved and sized per part so the head's top lands at `HEAD_AT`, from the measured head.
+- **Long parts** keep writing: `phrasesOf` gives every ~3 s its own big word; captions rest only while the part writes the words itself (`writtenStretches`).
+- **Cuts:** ribbon, falling line, two streaks of light that meet (the owner did not want the star), each with a soft blur and a small camera pull-back; pixel chains crawl round every new word (`remotion/studio/BlackBlocks.tsx`).
+- **QA box "Cards on screen":** its own choices (stairs, down one side, behind the head, none).
+- **QA box "Words on screen":** behind the person / in front / above the head / on the chest, arrows, size, remove. "Behind"
+  brings the word down behind the head (`behindTheHead`, one rule for the video and the preview); its small lines go with it
+  and never land on the face (`fixWords`).
+- **"Colour and background" box** (`components/admin/look-fix.tsx`, re-edit box of the QA queue and Upload & Edit, EVERY
+  template): this one video in another colour (swatches, picker, hex) and, on the two studio templates, another
+  background; saved as `template_plan.colour` / `background`; same clips, words and music, no AI, no HeyGen. The client's
+  own colour (Video template) is not touched. No photo upload in this box: only the photo the video already has.
+- **Dark clips** (`lib/dark-clip.ts`): a stock clip that is almost black (average light ≤ 16 of 255) is left out when the
+  part has brighter ones, also from the saved plan. **The ribbon** comes in every video with three cuts or more (`withRibbon`).
+- **Sound peak** (every video with effects, all templates): a limiter at -4 dB after loudnorm (`LOUDNESS.effects_limit`); a
+  sharp click had reached +0.2 dBFS after the AAC encode, over Gate 4's -1.
+- **Captions** never repeat a word just written big (`captionPage` in `lib/studio-blocks.ts`).
+- **Empty-picture safety net:** black is normal here, so its limit is `EMPTY_FLAT_BLACK` 0.965 (a dark suit far away measured 0.90 = the usual limit).
+- **Migration `20261222010000`** (owner runs it) before a brand can pick it; Upload & Edit needs none.
+
 ## Cost
 - About $0.15 to $0.30 of Claude for each 45 s video: the director on Sonnet, the picture checks on Haiku.
 - Cut-out and chroma key cost nothing beyond worker time.

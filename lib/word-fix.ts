@@ -21,7 +21,10 @@ export const WORD_PLACE_LABELS: Record<WordPlace, string> = {
 /** A box in the 1080 x 1920 frame. */
 export type FrameBox = { x0: number; x1: number; y0: number; y1: number };
 /** A big word as the system placed it (big = the plain big word; retro / stack = typed or stacked words). */
-export type WordSpot = { kind: "big" | "retro" | "stack"; x: number; y: number; size: number; behind: boolean };
+export type WordSpot = { kind: "big" | "retro" | "stack"; x: number; y: number; size: number; behind: boolean; /** Black Studio: "behind the person" also brings it down behind the head. */ drops?: boolean };
+
+/** Where a word above the head goes when the team puts it behind the person: its lower part behind the hair. */
+export const behindTheHead = (y: number, size: number, head: { y0: number }): number => Math.round(Math.max(y, head.y0 - 0.16 * size));
 
 const WORD_GAP = 14;
 const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -35,7 +38,10 @@ export function fixedWord(word: WordSpot, fix: Pick<WordFix, "place" | "size" | 
   const size = Math.round(word.size * clampTo(fix.size, WORD_FIX_LIMITS.size_min, WORD_FIX_LIMITS.size_max));
   const half = size * 0.475;
   let { y, behind } = word;
-  if (fix.place === "behind" && word.kind === "big") behind = true;
+  if (fix.place === "behind" && word.kind === "big") {
+    if (word.drops && !behind) y = behindTheHead(y, word.size, head);
+    behind = true;
+  }
   else if (fix.place === "front" && word.kind === "big") behind = false;
   else if (fix.place === "above") {
     if (word.kind === "big") behind = false;

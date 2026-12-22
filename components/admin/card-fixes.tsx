@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { announce } from "@/components/progress/announcer";
 import { PreviewPair, previewCardList, previewWord } from "@/components/admin/scene-preview";
 import { Button } from "@/components/ui/button";
-import { CARD_PLACE_LABELS, CARD_PLACES, CARD_SHOW_LABELS, CARD_SHOWS, isPlainCardFix, type CardFix, type CardPlace, type CardShow } from "@/lib/card-fix";
+import { CARD_PLACE_LABELS, CARD_PLACES, CARD_SHOW_LABELS, isPlainCardFix, type CardFix, type CardPlace, type CardShow } from "@/lib/card-fix";
 import { IDLE_REVISION, type RevisionState } from "@/lib/qa/revision-form";
 import type { FaceSettings } from "@/lib/template-edit";
 
@@ -112,7 +112,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
                     // The place is only for one or two pictures.
                     edit(p.part, ({ place, ...x }) => ({ ...x, show, ...(place && (show === "two" || show === "one") ? { place } : {}) }));
                   }}>
-                  {CARD_SHOWS.map((show) => (
+                  {cards.shows.map((show) => (
                     <option key={show} value={show}>
                       {show === "auto" && p.placed ? `${CARD_SHOW_LABELS.auto} (${CARD_SHOW_LABELS[p.placed].toLowerCase()})` : CARD_SHOW_LABELS[show]}
                     </option>
@@ -131,6 +131,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
                   <RefreshCw className="size-4" /> {f.renew ? "New pictures: on" : "New pictures"}
                 </Button>
                 {(f.show === "circle" || f.show === "wall") && left < 2 && !f.renew ? <span className="text-xs text-amber-600">Needs 2 or more pictures; shows them beside the speaker instead.</span> : null}
+                {(f.show === "stairs" || f.show === "column") && left < 2 && !f.renew ? <span className="text-xs text-amber-600">Needs 2 or more pictures; shows the one behind the head instead.</span> : null}
                 {left === 0 && f.show !== "none" && !f.renew ? <span className="text-xs text-amber-600">All pictures left out: this part shows its words only.</span> : null}
                 {isPlainCardFix(f) ? null : (
                   <Button type="button" size="sm" variant="ghost" onClick={() => edit(p.part, () => blank(p.part))}>

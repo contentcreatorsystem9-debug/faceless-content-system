@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyStretch, flatShare, mainSpeaker, speakerParts, speakerStill, type SpeakerTrack, type TrackFace } from "@/lib/speaker-track";
+import { EMPTY_FLAT_BLACK, emptyStretch, flatShare, mainSpeaker, speakerParts, speakerStill, type SpeakerTrack, type TrackFace } from "@/lib/speaker-track";
 import { layoutStudio, type StudioLayoutPart } from "@/lib/studio-layout";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 
@@ -133,5 +133,14 @@ describe("the safety net: the drawn picture is never emptier than the upload", (
     expect(emptyStretch(drawn, upload, 0.5, 10).length_s).toBe(0);
     const late = Array.from({ length: 20 }, (_, i) => (i >= 16 ? flat(0, 0, 0) : speakerOnBlack()));
     expect(emptyStretch(late, Array.from({ length: 20 }, (_, i) => busy(i)), 0.5, 8).length_s).toBe(0);
+  });
+
+  it("Black Studio: a far speaker in a dark suit on the black background is a picture, a black screen is still a failure", () => {
+    const upload = Array.from({ length: 20 }, (_, i) => busy(i));
+    // 93% of the frame is black, the rest the face and a shirt.
+    const darkSuit = Uint8Array.from({ length: 5400 * 3 }, (_, i) => (i < 5400 * 3 * 0.07 ? 90 + ((i * 53) % 160) : 8));
+    expect(emptyStretch(upload.map(() => darkSuit), upload, 0.5, 10).length_s).toBeGreaterThan(1.5);
+    expect(emptyStretch(upload.map(() => darkSuit), upload, 0.5, 10, EMPTY_FLAT_BLACK).length_s).toBe(0);
+    expect(emptyStretch(upload.map((_, i) => (i >= 6 && i < 11 ? flat(8, 8, 10) : darkSuit)), upload, 0.5, 10, EMPTY_FLAT_BLACK).length_s).toBe(2.5);
   });
 });
