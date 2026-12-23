@@ -1,3 +1,4 @@
+import { fillsScreen } from "@/lib/picture-shows";
 import "server-only";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -35,13 +36,13 @@ import type { StudioReelProps } from "@/remotion/studio/StudioReel";
 import type { TemplateReelProps } from "@/remotion/templates/TemplateReel";
 import type { CardDownload, CardSearch } from "@/lib/stock-cards";
 import { followAt, templatePartsFor, templatePlanSchema, type TemplatePlan } from "@/lib/template-edit";
-import { brightEnough, clipLight } from "@/lib/dark-clip";
+import { clipLook, goodPictures } from "@/lib/dark-clip";
 import { isStudioTemplate, planTemplateScenes, STILL_PAUSE_S, stillMomentS, VIDEO_TEMPLATES, type FaceFit } from "@/lib/templates";
 import { applyStudioRules, studioInputsOf } from "@/lib/studio-director";
 import { BLACK_VARIANT, layoutBlack } from "@/lib/black-layout";
 import { layoutStudio, wordsIn } from "@/lib/studio-layout";
 import { previewPathFor, savePreviews, studioPreviewPlan } from "@/lib/studio-preview";
-import { personMaskArgs, readMasks, type PersonMask } from "@/lib/person-mask";
+import { bodyDrop, personMaskArgs, readMasks, type PersonMask } from "@/lib/person-mask";
 import { paceOf, pickLooks, readLooks } from "@/lib/studio-looks";
 import { alphaPersonArgs, flattenTransparentArgs, isWebmBytes, probeAlpha } from "@/lib/transparent-video";
 import { DEFAULT_BACKGROUND, type StudioBackground } from "@/lib/studio-background";
@@ -878,17 +879,18 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
               logAdminError("[edit] an extra Studio Pop picture could not be downloaded; left out", { videoId: video.id, clip: card.id }, error);
             }
           }
-          // An almost black clip looks like an empty frame on the black studio; the plan forgets it too, so
+          // A clip filmed for a green screen is never shown when the part has another, and an almost black
+          // clip looks like an empty frame on the black studio; the plan forgets them too, so
           // the QA boxes and the next edit show the same pictures as the video.
-          if (plan.template === "black_studio" && list.length > 1) {
-            const light = Object.fromEntries(
-              await Promise.all(list.map(async (l) => [l, await clipLight(media[l]!.file, media[l]!.still === true, { ffmpeg: deps.ffmpeg, workDir, name: l })] as const)),
+          if (list.length > 1) {
+            const seenAs = Object.fromEntries(
+              await Promise.all(list.map(async (l) => [l, await clipLook(media[l]!.file, media[l]!.still === true, { ffmpeg: deps.ffmpeg, workDir, name: l })] as const)),
             );
-            const shown = brightEnough(list, light);
+            const shown = goodPictures(list, seenAs, plan.template === "black_studio");
             if (shown.length < list.length) {
               const cards = [part.media!, ...(part.more_media ?? [])];
               const kept = shown.flatMap((l) => cards.filter((c) => c.id === idOf[l]));
-              console.info(`[edit] dark pictures left out video=${video.id} part=${part.n} ${list.filter((l) => !shown.includes(l)).map((l) => `${idOf[l]}=${Math.round(light[l] ?? 0)}`).join(",")}`);
+              console.info(`[edit] dark or green-screen pictures left out video=${video.id} part=${part.n} ${list.filter((l) => !shown.includes(l)).map((l) => `${idOf[l]}=${Math.round(seenAs[l]?.light ?? 0)}/${Math.round((seenAs[l]?.green ?? 0) * 100)}%`).join(",")}`);
               part.media = kept[0]!;
               part.more_media = kept.slice(1);
               list = shown;
@@ -978,11 +980,17 @@ export async function runEditJob(input: EditJob, deps: EditDeps): Promise<EditOu
           seed: video.id,
           looks,
           ...(masks?.length ? { masks } : {}),
+          crisp,
         });
         // Black Studio places the same parts its own way (lib/black-layout.ts); everything around it is shared.
         const black = plan.template === "black_studio";
+        // The pictures that stay sharp when they fill the whole screen.
+        const sizeOf = Object.fromEntries(plan.parts.flatMap((p) => (p.media ? [p.media, ...(p.more_media ?? [])] : [])).map((c) => [c.id, c]));
+        const crisp = Object.keys(media).filter((label) => fillsScreen(sizeOf[idOf[label] ?? ""]));
         const stillLabels = Object.keys(media).filter((label) => media[label]!.still);
-        const layOut = (given: Parameters<typeof layoutStudio>[0]) => (black ? layoutBlack({ ...given, stills: stillLabels }) : layoutStudio(given));
+        // A speaker cut out from behind a table stands on the frame's bottom (in their own room the table is there).
+        const drop = black && masks?.length && plan.background?.kind !== "room" ? bodyDrop(masks) : 0;
+        const layOut = (given: Parameters<typeof layoutStudio>[0]) => (black ? layoutBlack({ ...given, stills: stillLabels, drop }) : layoutStudio(given));
         const layout = layOut({
           ...layoutInput(partMedia),
           ...(plan.word_fixes?.length ? { wordFixes: plan.word_fixes } : {}),

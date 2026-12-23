@@ -1,5 +1,5 @@
 import type { TimedWord } from "@/lib/broll";
-import { headInPart, maskCoverage, masksIn } from "@/lib/person-mask";
+import { headInPart, lowerMask, maskCoverage, masksIn } from "@/lib/person-mask";
 import type { CardShow, PlacedCards } from "@/lib/card-fix";
 import { behindTheHead, type PlacedWord, type WordFix } from "@/lib/word-fix";
 import { CLASSIC_LOOKS, tempoOf } from "@/lib/studio-looks";
@@ -8,19 +8,24 @@ import {
   bigWordBox,
   eventTimes,
   fit,
+  fullOnTop,
   FONT_WIDTH,
   hairBox,
   headBox,
   hiddenByHead,
   layoutStudio,
   MAX_HIDDEN_WORD,
+  photoWords,
   placeOfWord,
+  tagsFor,
   type Box,
   type StudioLayout,
   type StudioLayoutPart,
 } from "@/lib/studio-layout";
 import { normalizeToken } from "@/lib/captions";
-import { FACE_REF } from "@/lib/templates";
+import { crispFirst, fullWindow, isPictureStyle, pictureShow, speakDuring, type PictureStyle } from "@/lib/picture-shows";
+import { saysPhone } from "@/lib/studio-director";
+import { FACE_REF, type FaceFit } from "@/lib/templates";
 import type { StudioBeat, StudioEl, StudioReelProps } from "@/remotion/studio/StudioReel";
 
 // Black Studio layout (owner, 22 Dec 2026: "black aur light lime mein, bilkul is reel jaisa"). The same
@@ -33,23 +38,30 @@ import type { StudioBeat, StudioEl, StudioReelProps } from "@/remotion/studio/St
 //   name   = no picture: a small line and a glowing word right behind the head
 //   legs   = no picture: an oblique title above the head, a second line across the body
 //   stack  = no picture (and the closing ask): small line, big word, line under it, above the head
+//   mobile / polaroid / full = lib/picture-shows.ts, words above the head as in stack
 // Every place is worked out from the MEASURED head of that part, so it holds for any speaker, near or
 // far, sitting or standing. Cards never cover the face; a word the head would hide moves above it.
 
-export type BlackScene = "behind" | "stairs" | "column" | "name" | "legs" | "stack";
+export type BlackScene = "behind" | "stairs" | "column" | "name" | "legs" | "stack" | PictureStyle;
 type LayoutInput = Parameters<typeof layoutStudio>[0] & {
   /** Media labels that are photos (clips play in the side column, photos go on the stairs). */
   stills?: string[];
+  /** How much lower the cut-out speaker is drawn (px, lib/person-mask.ts bodyDrop). */
+  drop?: number;
 };
 
 const W = 1080;
 const H_FRAME = 1920;
 /** Where the top of the head should be for each scene (px from the top, measured on the reference). */
-export const HEAD_AT: Record<BlackScene, number> = { behind: 790, stairs: 790, column: 600, name: 640, legs: 570, stack: 600 };
+export const HEAD_AT: Record<BlackScene, number> = { behind: 790, stairs: 790, column: 600, name: 640, legs: 570, stack: 600, mobile: 600, polaroid: 600, full: 600 };
 /** How small or large the cut-out speaker may be drawn. */
 export const SPEAKER_SCALE = { min: 0.56, max: 1.12 } as const;
 /** The speaker steps this far away from the side column. */
 const COLUMN_STEP = 70;
+/** ...and this far from a phone or the Polaroid photos, so they can be large. */
+const PICTURE_STEP = 100;
+/** Room kept free between a big word and the frame's side (px). */
+const WORD_EDGE = 40;
 /** The lowest a side card may reach: the captions are written under it. */
 const COLUMN_FLOOR = 1590;
 /** Longest stretch with nothing new on screen before a few squares flash. */
@@ -132,26 +144,10 @@ export function writtenStretches(words: TimedWord[], shown: TimedWord[], s: numb
   return out;
 }
 
-/** Up to `n` short tags for a part: the names said, else its longer words (never the title again). */
-export function tagsFor(part: Pick<StudioLayoutPart, "words" | "choice">, n: number): string[] {
-  const skip = new Set((part.choice.big ?? "").split(/\s+/).map(normalizeToken));
-  const out: string[] = [];
-  const add = (text: string) => {
-    const t = clean(text).toUpperCase();
-    if (t.length < 2 || t.length > 12 || skip.has(normalizeToken(t)) || out.includes(t) || out.length >= n) return;
-    out.push(t);
-  };
-  for (const name of part.choice.names ?? []) add(name);
-  const long = part.words.filter((w) => clean(w.text).length >= 5 && !skip.has(normalizeToken(w.text))).sort((a, b) => clean(b.text).length - clean(a.text).length).slice(0, n);
-  // In the order they are said.
-  for (const w of [...long].sort((a, b) => a.start_s - b.start_s)) add(w.text);
-  return out;
-}
-
 /** Which scene each part gets. Pictures first; the word scenes take turns, never the same twice running. */
 export function blackScenes(
   parts: StudioLayoutPart[],
-  options: { cutout: boolean; stills?: string[]; shows?: { part: number; show: CardShow }[] },
+  options: { cutout: boolean; stills?: string[]; crisp?: string[]; shows?: { part: number; show: CardShow }[] },
 ): BlackScene[] {
   const out: BlackScene[] = [];
   let pictureTurn = 0;
@@ -182,6 +178,7 @@ export function blackScenes(
       const fits = asked === "behind" ? options.cutout : pics >= 2;
       if (fits) return void out.push(asked);
     }
+    if (isPictureStyle(asked)) return void out.push(asked);
     // Without the cut-out nothing can stand behind the head or above a full-frame face.
     if (!options.cutout) return void out.push("column");
     if (pics === 1) return void out.push("behind");
@@ -190,8 +187,38 @@ export function blackScenes(
     const next: BlackScene = clips < 2 ? "stairs" : pictureTurn++ % 2 === 0 ? "stairs" : "column";
     out.push(next === before ? (next === "stairs" ? "column" : "stairs") : next);
   });
+  return withPictureStyles(out, parts, options);
+}
+
+/** A video with this many picture parts also gets one Polaroid part and one full screen clip. */
+const STYLES_FROM_PARTS = 4;
+/** The shortest part a full screen clip comes in by itself: the speaker is still seen for most of it. */
+const FULL_PART_S = 2.6;
+
+/**
+ * The system's own use of the three newer styles, sparing: the phone where the line talks about a
+ * phone or an app (never twice running), and in a video with many picture parts one Polaroid part (a
+ * still photo first) and one full screen clip (the longest part whose clip is big enough). The team's choices stay.
+ */
+function withPictureStyles(scenes: BlackScene[], parts: StudioLayoutPart[], options: Parameters<typeof blackScenes>[1]): BlackScene[] {
+  const out = [...scenes];
+  const isPicture = (scene: BlackScene) => scene === "behind" || scene === "stairs" || scene === "column";
+  const isStill = (src: string) => options.stills?.includes(src) === true;
+  const open = parts
+    .map((part, i) => ({ part, i, dur: part.end_s - part.start_s }))
+    .filter(({ part, i }) => isPicture(scenes[i]!) && (!part.speaker || part.speaker.present) && !(options.shows ?? []).some((f) => f.part === part.n && f.show !== "auto"));
+  for (const { part, i } of open) if (saysPhone(part.words.map((w) => w.text).join(" ")) && out[i - 1] !== "mobile") out[i] = "mobile";
+  if (scenes.filter(isPicture).length < STYLES_FROM_PARTS) return out;
+  const left = () => open.filter(({ i }) => isPicture(out[i]!));
+  const full = left().filter(({ part, dur }) => dur >= FULL_PART_S && part.media.some((m) => options.crisp?.includes(m))).sort((a, b) => b.dur - a.dur)[0];
+  if (full) out[full.i] = "full";
+  const photo = left().sort((a, b) => Number(b.part.media.some(isStill)) - Number(a.part.media.some(isStill)) || Number(out[b.i - 1] !== "full") - Number(out[a.i - 1] !== "full") || b.dur - a.dur)[0];
+  if (photo) out[photo.i] = "polaroid";
   return out;
 }
+
+/** Room kept free at the frame's side for a card's frame and tilt (px). */
+const CARD_EDGE = 34;
 
 /** The stairs, worked out from the head: the last card stands beside it, never on it. */
 export function stairSpots(head: Box, count: number, flip = false): { x: number; y: number; w: number; h: number; tilt: number }[] {
@@ -201,18 +228,24 @@ export function stairSpots(head: Box, count: number, flip = false): { x: number;
   const k = clamp((H - 110) / 660, 0.55, 1);
   const w = 372 * k;
   const h = 470 * k;
+  // The flight is worked out for the right side; the other way round everything is mirrored, the head too.
+  const [hx0, hx1] = flip ? [W - head.x1, W - head.x0] : [head.x0, head.x1];
   const steps = n === 3 ? [[0.28, 390], [0.52, 307], [0.745, 125]] : n === 2 ? [[0.33, 370], [0.645, 250]] : [[0.5, 330]];
   return steps.map(([fx, up], i) => {
     let x = fx! * W;
     let y = H - up! * k;
-    // A card that reaches down to the head stands beside it; if there is no room there, above it.
-    if (y + h / 2 > H - 6 && x - w / 2 < head.x1 + 12 && x + w / 2 > head.x0 - 12) {
-      const beside = head.x1 + 14 + w / 2;
-      if (beside <= W - w * 0.4) x = beside;
-      else y = H - 14 - h / 2;
+    let size = 1;
+    // A card that reaches down to the head stands beside it, a little smaller when the room is narrow
+    // (a card is never cut by the frame); with hardly any room, above the head.
+    if (y + h / 2 > H - 6 && x - w / 2 < hx1 + 12 && x + w / 2 > hx0 - 12) {
+      const room = W - CARD_EDGE - (hx1 + 14);
+      if (room >= w * 0.62) {
+        size = Math.min(1, room / w);
+        x = hx1 + 14 + (w * size) / 2;
+      } else y = H - 14 - h / 2;
     }
     y = Math.max(h / 2 + 70, y);
-    return { x: round(flip ? W - x : x), y: round(y), w: round(w), h: round(h), tilt: (flip ? -1 : 1) * (n === 3 && i === 0 ? 6 : 5) };
+    return { x: round(flip ? W - x : x), y: round(y), w: round(w * size), h: round(h * size), tilt: (flip ? -1 : 1) * (n === 3 && i === 0 ? 6 : 5) };
   });
 }
 
@@ -289,9 +322,20 @@ export function withRibbon<C extends { kind: string }>(cuts: C[]): C[] {
 }
 
 /** The timed blocks, cuts and speaker sizes of a Black Studio video (same shape as layoutStudio's). */
-export function layoutBlack(input: LayoutInput): StudioLayout {
+export function layoutBlack(given: LayoutInput): StudioLayout {
+  // The whole speaker stands lower: the face and the cut-out's shape move with them.
+  const drop = given.drop ?? 0;
+  const lower = (face: FaceFit | null) => (face ? { ...face, y: face.y + drop } : face);
+  const input: LayoutInput = drop
+    ? {
+        ...given,
+        face: lower(given.face ?? FACE_REF),
+        parts: given.parts.map((p) => (p.speaker ? { ...p, speaker: { ...p.speaker, face: lower(p.speaker.face) } } : p)),
+        ...(given.masks ? { masks: given.masks.map((m) => lowerMask(m, drop)) } : {}),
+      }
+    : given;
   const videoFace = input.face ?? FACE_REF;
-  const scenes = blackScenes(input.parts, { cutout: input.cutout, stills: input.stills, shows: input.cardShows });
+  const scenes = blackScenes(input.parts, { cutout: input.cutout, stills: input.stills, crisp: input.crisp, shows: input.cardShows });
   const beats: StudioBeat[] = [];
   const shots: StudioLayout["shots"] = [];
   const zooms: StudioLayout["zooms"] = [];
@@ -346,7 +390,9 @@ export function layoutBlack(input: LayoutInput): StudioLayout {
     const still = headAt(scale);
     const rightSide = scene === "column" && columns++ % 2 === 1;
     // The speaker stands in the middle, or a step away from the side column.
-    const shift = input.cutout ? Math.round(clamp(W / 2 - (still.x0 + still.x1) / 2, -140, 140) + (scene === "column" ? (rightSide ? -COLUMN_STEP : COLUMN_STEP) : 0)) : 0;
+    const pictureSide: -1 | 1 = part.n % 2 ? -1 : 1;
+    const step = scene === "column" ? (rightSide ? -COLUMN_STEP : COLUMN_STEP) : scene === "mobile" || scene === "polaroid" ? -pictureSide * PICTURE_STEP : 0;
+    const shift = input.cutout ? Math.round(clamp(W / 2 - (still.x0 + still.x1) / 2, -140, 140) + step) : 0;
     const head: Box = { x0: still.x0 + shift, x1: still.x1 + shift, y0: still.y0, y1: still.y1 };
     const H = head.y0;
     const X = round((head.x0 + head.x1) / 2);
@@ -362,7 +408,7 @@ export function layoutBlack(input: LayoutInput): StudioLayout {
     const { lead, main, tail } = wordsAround(part.words, text);
     const bigAt = round(clamp(main?.start_s ?? s + Math.min(0.5, dur * 0.25), s, Math.max(s, e - 0.6)));
     // A long part goes on writing after its first words (the scenes with words over the head).
-    const writes = scene === "column" || scene === "stack" || scene === "name";
+    const writes = scene === "column" || scene === "stack" || scene === "name" || scene === "mobile" || scene === "polaroid";
     const firstEnd = (scene === "name" ? main : (tail.at(-1) ?? main))?.end_s ?? e;
     const more = writes && main && part.choice.block !== "follow" ? phrasesOf(part.words, Math.max(firstEnd - 0.02, bigAt + PHRASE.hold_s), e) : [];
     const out = round(Math.max(bigAt + 0.4, (more[0]?.start_s ?? e) - 0.26));
@@ -390,9 +436,14 @@ export function layoutBlack(input: LayoutInput): StudioLayout {
       const yBig = round(base - underH - size * 0.42);
       const until = next ? after : (more[0]?.start_s ?? e);
       const wordAt = next ? round(clamp(next.main.start_s, s, e - 0.5)) : bigAt;
+      const word: Extract<StudioEl, { kind: "big" }> = { kind: "big", skin: "black", at: wordAt, text: write.toUpperCase(), x: X, y: yBig, size, tone: "gloss" };
+      // Over the head, but whole in the frame when the speaker stands to one side.
+      const inside = (half: number) => round(half >= W / 2 - WORD_EDGE ? W / 2 : clamp(X, half + WORD_EDGE, W - half - WORD_EDGE));
+      const box = bigWordBox(word, "archivo");
+      word.x = inside((box.x1 - box.x0) / 2);
       els.push(...small(words.top, yBig - size * 0.42 - 38, 56, "arc", clamp(X - size * 0.3, 300, 700), until));
-      els.push({ kind: "big", skin: "black", at: wordAt, text: write.toUpperCase(), x: X, y: yBig, size, tone: "gloss", out: next ? round(Math.max(wordAt + 0.3, (after ?? e) - 0.26)) : out });
-      els.push(...small(words.under, base - 34, 58, "under", X, until));
+      els.push({ ...word, out: next ? round(Math.max(wordAt + 0.3, (after ?? e) - 0.26)) : out });
+      els.push(...small(words.under, base - 34, 58, "under", inside((line(words.under).text.length * 58 * 0.56) / 2), until));
       shown.push(...words.top, ...(next ? [next.main] : main ? [main] : []), ...words.under);
     };
     /** The oblique title over the head. `floor` = the lowest its letters may go. */
@@ -444,6 +495,20 @@ export function layoutBlack(input: LayoutInput): StudioLayout {
         if (text) stackAbove({ top: lead, under: tail });
         els.push({ kind: "swing", at: start, side: rightSide ? 1 : -1, y0: round(spots[0]!.y - spots[0]!.h / 2 + 10), y1: round(spots.at(-1)!.y + 80) });
         els.push({ kind: "framed", at: start, items: spots.map((spot, i) => ({ ...spot, src: part.media[i]!, at: at(start - s + 0.14 + i * 0.07) })) });
+        break;
+      }
+      case "mobile":
+      case "polaroid": {
+        if (text) stackAbove({ top: lead, under: tail });
+        els.push(...pictureShow(scene, { media: part.media, tags: photoWords(part) }, { s, e, head, side: pictureSide }));
+        break;
+      }
+      case "full": {
+        const media = crispFirst(part.media, input.crisp);
+        const clip = fullWindow(s, e, main ? bigAt : undefined);
+        const seenThen = (w: TimedWord) => w.end_s <= clip.from || w.start_s >= clip.to;
+        if (text && !clip.coversWord) stackAbove({ top: lead.filter(seenThen), under: tail.filter(seenThen) });
+        els.push(...pictureShow("full", { media, tags: [] }, { s, e, head, side: 1, ...(main ? { bigAt } : {}) }));
         break;
       }
       case "name": {
@@ -528,15 +593,17 @@ export function layoutBlack(input: LayoutInput): StudioLayout {
     zooms.push({ start: s, end: e, from: 1, to: 1.035 });
 
     // The captions say the words the part does not write itself.
-    quiet.push(...writtenStretches(part.words, shown, s, e));
+    const written = writtenStretches(part.words, shown, s, e);
+    const clip = els.find((el) => el.kind === "full");
+    quiet.push(...(clip?.kind === "full" ? speakDuring(written, clip.at, clip.out) : written));
 
-    if (part.media.length > 0) cardPlaces.push({ part: part.n, show: scene === "behind" || scene === "stairs" || scene === "column" ? scene : "none" });
+    if (part.media.length > 0) cardPlaces.push({ part: part.n, show: scene === "behind" || scene === "stairs" || scene === "column" || isPictureStyle(scene) ? scene : "none" });
     const placed = placeOfWord(els, head);
     if (placed) wordPlaces.push({ part: part.n, place: placed });
     const big = els.find((el): el is Extract<StudioEl, { kind: "big" }> => el.kind === "big");
     if (big) wordSpots.push({ part: part.n, head: { ...head }, word: { kind: "big", x: big.x ?? 540, y: big.y, size: big.size, behind: big.behind === true, ...(big.behind ? {} : { drops: true }) } });
     const fix = input.wordFixes?.find((f) => f.part === part.n);
-    beats.push({ start: s, end: e, els: fix ? fixWords(els, fix, head) : els });
+    beats.push({ start: s, end: e, els: fullOnTop(fix ? fixWords(els, fix, head) : els) });
   });
 
   const total = input.parts.length ? input.parts.at(-1)!.end_s - input.parts[0]!.start_s : 0;
@@ -550,6 +617,7 @@ export function layoutBlack(input: LayoutInput): StudioLayout {
     quiet,
     as_is: asIs,
     cuts: withRibbon(cuts),
+    ...(drop ? { drop } : {}),
     camera: "push",
     texture: "clean",
     fonts: "archivo",

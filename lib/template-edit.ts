@@ -144,7 +144,7 @@ export const templatePlanSchema = z.object({
   renew_parts: z.array(z.number().int().min(1).max(40)).max(40).optional(),
   /** Studio Pop: how the system showed each part's pictures in the last edit (shown in the QA box). */
   card_places: z
-    .array(z.object({ part: z.number().int().min(1).max(40), show: z.enum(["circle", "wall", "two", "one", "none", "phone", "stairs", "column", "behind"]) }))
+    .array(z.object({ part: z.number().int().min(1).max(40), show: z.enum(["phone", ...CARD_SHOWS.filter((s) => s !== "auto")] as [PlacedShow, ...PlacedShow[]]) }))
     .max(40)
     .optional(),
   /** Studio Pop: the QA boxes' live preview pictures of the last edit (lib/qa-preview.ts). */

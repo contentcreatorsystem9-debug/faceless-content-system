@@ -46,6 +46,46 @@ export function readMasks(raw: Uint8Array): PersonMask[] {
   return out;
 }
 
+/** A body that ends this close to the frame's bottom is not moved (px). */
+const NEARLY_DOWN = 60;
+/** The most a body is moved down (px). */
+const MAX_DROP = 520;
+
+/**
+ * How far down the cut-out must move so the body ends at the bottom of the frame (23 Dec 2026: a
+ * speaker at a table was cut flat where the table was and hung in the air). The body is followed from
+ * the top of the head, row by row, until it stops; the middle value of the whole video counts, so a
+ * frame where a piece of the table came along changes nothing. A multiple of 10 (one mask row); 0 = stay.
+ */
+export function bodyDrop(masks: PersonMask[]): number {
+  const ends: number[] = [];
+  for (const { data } of masks) {
+    const wide = Array.from({ length: MASK_H }, (_, y) => {
+      let n = 0;
+      for (let x = 0; x < MASK_W; x++) if (data[y * MASK_W + x]! > 127) n++;
+      return n;
+    });
+    const top = wide.findIndex((n) => n >= 3);
+    if (top < 0) continue;
+    const least = Math.max(3, Math.max(...wide) * 0.15);
+    let end = top;
+    while (end < MASK_H && (wide[end]! >= least || end < top + 12)) end++;
+    ends.push(end);
+  }
+  if (!ends.length) return 0;
+  const gap = (MASK_H - ends.sort((a, b) => a - b)[Math.floor(ends.length / 2)]!) * (FRAME_H / MASK_H);
+  // Two rows more than the gap: the camera's float never shows the cut edge.
+  return gap <= NEARLY_DOWN ? 0 : Math.min(MAX_DROP, gap + 20);
+}
+
+/** The same mask with the person `drop` px lower. */
+export function lowerMask(mask: PersonMask, drop: number): PersonMask {
+  const rows = Math.round((drop / FRAME_H) * MASK_H);
+  const data = new Uint8Array(MASK_W * MASK_H);
+  data.set(mask.data.subarray(0, (MASK_H - rows) * MASK_W), rows * MASK_W);
+  return { at_s: mask.at_s, data };
+}
+
 /** The masks seen during [start, end] (at least the nearest one, so a short part is still checked). */
 export function masksIn(masks: PersonMask[], start: number, end: number): PersonMask[] {
   const inside = masks.filter((m) => m.at_s >= start - 0.01 && m.at_s <= end + 0.01);

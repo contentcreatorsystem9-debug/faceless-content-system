@@ -4,6 +4,7 @@ import { fixedWord, type PlacedWord, type WordFix, type WordSpot } from "@/lib/w
 import { placedSpots, type CardPlace, type CardShow, type PlacedCards } from "@/lib/card-fix";
 export { WORD_FIX_LIMITS, WORD_PLACES, type WordFix, type WordPlace } from "@/lib/word-fix";
 import { normalizeToken } from "@/lib/captions";
+import { crispFirst, isPictureStyle, pictureShow, speakDuring, type PictureStyle } from "@/lib/picture-shows";
 import type { StudioChoice } from "@/lib/studio-director";
 import { CLOCK_ANGLES, CLOCK_CARD_SCALE, clockCircle, onClock, type StudioBlock } from "@/lib/studio-blocks";
 import { CLASSIC_LOOKS, roundCards, tempoOf, type CutLook, type FontLook, type StudioLooks } from "@/lib/studio-looks";
@@ -35,7 +36,7 @@ export type StudioLayoutPart = {
   speaker?: { present: boolean; face: FaceFit | null };
 };
 
-export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is" | "cuts" | "camera" | "texture" | "fonts" | "tempo" | "blurs"> & {
+export type StudioLayout = Pick<StudioReelProps, "beats" | "whips" | "washes" | "shots" | "zooms" | "quiet" | "as_is" | "cuts" | "camera" | "texture" | "fonts" | "tempo" | "blurs" | "drop"> & {
   /** How full the video is (owner, 18 Dec 2026: never mostly the head talking): checked and filled. */
   /** parts_measured / words_moved: the self-check with the real cut-out (lib/person-mask.ts). */
   busy: { longest_gap_s: number; per_10s: number; filled: number; parts_measured: number; words_moved: number };
@@ -189,6 +190,8 @@ export function layoutStudio(input: {
   wordFixes?: WordFix[];
   /** QA box "Cards on screen": how the team wants a part's pictures shown (its hidden pictures are already left out of `media`). */
   cardShows?: { part: number; show: CardShow; place?: CardPlace }[];
+  /** Media labels big enough to fill the whole screen without going soft (lib/picture-shows.ts fillsScreen). */
+  crisp?: string[];
 }): StudioLayout {
   const videoFace = input.face ?? FACE_REF;
   const looks = input.looks ?? CLASSIC_LOOKS;
@@ -310,6 +313,7 @@ export function layoutStudio(input: {
     }
     // The team's own choice in the QA box "Cards on screen" wins over the rules above.
     const shown = input.cardShows?.find((f) => f.part === part.n)?.show;
+    let style: PictureStyle | null = null;
     if (shown && shown !== "auto" && part.media.length > 0) {
       pics = part.media;
       // A part too short to turn and stop shows two pictures instead of the circle.
@@ -317,6 +321,10 @@ export function layoutStudio(input: {
       else if (shown === "two" || shown === "one" || shown === "circle" || shown === "wall") {
         block = "photos";
         pics = part.media.slice(0, shown === "one" ? 1 : 2);
+      } else if (isPictureStyle(shown)) {
+        // The phone and the photos stand where the side photos do; the full screen clip goes over a word part.
+        style = shown;
+        block = shown === "full" ? (c.big ? "big_word" : "kinetic") : "photos";
       } else if (shown === "none") block = c.big ? "big_word" : "kinetic";
     }
     // The writing mouse only in its one part; another big word part lands as a big word.
@@ -324,7 +332,7 @@ export function layoutStudio(input: {
     else if (block === "kinetic" && (c.big ?? "").trim()) block = "big_word";
     if (part.media.length > 0) {
       const how: PlacedCards["show"] =
-        block === "reels" ? "circle" : block === "wall" ? "wall" : block === "phone" ? "phone" : block === "photos" ? (pics.length >= 2 ? "two" : "one") : "none";
+        style ?? (block === "reels" ? "circle" : block === "wall" ? "wall" : block === "phone" ? "phone" : block === "photos" ? (pics.length >= 2 ? "two" : "one") : "none");
       cardPlaces.push({ part: part.n, show: how });
     }
     const scale = input.cutout ? SHOT[block] : 1;
@@ -561,6 +569,10 @@ export function layoutStudio(input: {
           els.push({ kind: "big", at: bigAt, text: big.toUpperCase(), y: bigY(H + 22, size), size, tone: "gloss", behind });
           els.push({ kind: "loop", at: round(Math.min(bigAt + 0.4, e - 0.25)), x: X, y: bigY(H + 17, size), w: 1010, h: 290, ghost: true });
         }
+        if (style) {
+          els.push(...pictureShow(style, { media: pics, tags: photoWords(part) }, { s, e, head: headBox(face, scale), side: part.n % 2 ? -1 : 1 }), marks(at(0.1), rand));
+          break;
+        }
         const items: Extract<StudioEl, { kind: "photos" }>["items"] = [
           { src: pics[0]!, x: 170, y: round(H + 402), w: 280, h: 390, tilt: -7, at: at(0.8), from: "left" },
         ];
@@ -683,6 +695,11 @@ export function layoutStudio(input: {
       if (el.kind === "reels") el.motion = el.orbit ? roundCards(looks.cards) : "spin";
     }
     if (pixelCuts.includes(s)) els.push({ kind: "pixelCorners", at: s, dur: 0.6 });
+    if (style === "full") {
+      els.push(...pictureShow("full", { media: crispFirst(pics, input.crisp), tags: [] }, { s, e, head: headBox(face, scale), side: 1, ...(big ? { bigAt } : {}) }));
+      const clip = els.at(-1)!;
+      if (clip.kind === "full") quiet.splice(0, quiet.length, ...speakDuring(quiet, clip.at, clip.out));
+    }
     // Small animated icons for the things said (owner, 18 Dec 2026: "small animated icons har jagah"),
     // each when its word is said, beside the head, never on it (tidy moves them off cards).
     if (block !== "follow") els.push(...wordIcons(part.words, { s, e, H, X, part: part.n }));
@@ -710,7 +727,7 @@ export function layoutStudio(input: {
       wordSpots.push({ part: part.n, head: { ...head }, word: { kind: firstBig.kind, x: firstBig.x ?? 540, y: firstBig.y, size: firstBig.size, behind: firstBig.kind === "big" && firstBig.behind === true } });
     }
     const fix = input.wordFixes?.find((f) => f.part === part.n);
-    beats.push({ start: s, end: e, els: fix ? applyWordFix(els, fix, head) : els });
+    beats.push({ start: s, end: e, els: fullOnTop(fix ? applyWordFix(els, fix, head) : els) });
   });
 
   const total = input.parts.length ? input.parts.at(-1)!.end_s - input.parts[0]!.start_s : 0;
@@ -830,6 +847,35 @@ export function wordIcons(words: TimedWord[], ctx: { s: number; e: number; H: nu
   return out;
 }
 
+const cleanWord = (text: string) => text.replace(/^[^\p{L}\p{N}$@#]+|[^\p{L}\p{N}%!?]+$/gu, "");
+
+/** Up to `n` short tags for a part: the names said, else its longer words (never the title again). */
+export function tagsFor(part: Pick<StudioLayoutPart, "words" | "choice">, n: number): string[] {
+  const skip = new Set((part.choice.big ?? "").split(/\s+/).map(normalizeToken));
+  const out: string[] = [];
+  const add = (text: string) => {
+    const t = cleanWord(text).toUpperCase();
+    if (t.length < 2 || t.length > 12 || skip.has(normalizeToken(t)) || out.includes(t) || out.length >= n) return;
+    out.push(t);
+  };
+  for (const name of part.choice.names ?? []) add(name);
+  const long = part.words.filter((w) => cleanWord(w.text).length >= 5 && !skip.has(normalizeToken(w.text))).sort((a, b) => cleanWord(b.text).length - cleanWord(a.text).length).slice(0, n);
+  // In the order they are said.
+  for (const w of [...long].sort((a, b) => a.start_s - b.start_s)) add(w.text);
+  return out;
+}
+
+/** The word written under each photo: the names said, else the part's big word on the first one; never a filler word. */
+export function photoWords(part: Pick<StudioLayoutPart, "words" | "choice">): string[] {
+  const short = (t: string) => t.length >= 2 && t.length <= 14;
+  const names = (part.choice.names ?? []).map(cleanWord).filter(short);
+  const big = cleanWord((part.choice.big ?? "").trim());
+  return names.length ? names.slice(0, 2) : short(big) ? [big] : tagsFor(part, 1);
+}
+
+/** A full screen clip is drawn last, over everything else of its part. */
+export const fullOnTop = (els: StudioEl[]): StudioEl[] => [...els.filter((el) => el.kind !== "full"), ...els.filter((el) => el.kind === "full")];
+
 /** Every moment something new starts in a part (an element, a card, a word flying in, a click...). */
 export function eventTimes(els: StudioEl[]): number[] {
   const times: number[] = [];
@@ -844,7 +890,7 @@ export function eventTimes(els: StudioEl[]): number[] {
     if (el.kind === "card" && el.tick !== undefined) times.push(el.tick);
     if (el.kind === "pin") times.push(el.textAt);
     if (el.kind === "follow") times.push(el.clickAt);
-    if (el.kind === "helix") times.push(el.out);
+    if (el.kind === "helix" || el.kind === "full") times.push(el.out);
     if (el.kind === "chest") times.push(el.mainAt);
   }
   return times.sort((a, b) => a - b);
@@ -1030,7 +1076,9 @@ export function cardBoxes(els: StudioEl[]): { box: Box; move: (dy: number) => vo
       out.push({ box: el.text ? around(el.x, el.y + 45, w * 1.2, w * 0.88 + 110) : around(el.x, el.y, w * 1.05, w * 0.88), move: (dy) => (el.y = round(el.y + dy)) });
     } else if (el.kind === "button" || el.kind === "icon") {
       out.push({ box: around(el.x, el.y, 120, 120), move: (dy) => (el.y = round(el.y + dy)) });
-    } else if (el.kind === "wall" || el.kind === "photos") {
+    } else if (el.kind === "mobile") {
+      out.push({ box: around(el.x, el.y, el.w, el.h), move: (dy) => (el.y = round(el.y + dy)) });
+    } else if (el.kind === "wall" || el.kind === "photos" || el.kind === "polaroid") {
       for (const it of el.items) out.push({ box: around(it.x, it.y, it.w * 1.04, it.h * 1.04), move: (dy) => (it.y = round(it.y + dy)), group: el });
     } else if (el.kind === "names") {
       for (const it of el.items) out.push({ box: around(it.x, it.y, 330, 400), move: (dy) => (it.y = round(it.y + dy)), group: el });
@@ -1131,7 +1179,9 @@ function tidy(els: StudioEl[], head: Box, cutout: boolean, font: FontLook = "arc
     }
     // 2. No room above (a head near the top of the frame): in front, across the chest, under the chin.
     const chest = Math.floor(Math.min(el.size, widest, 260));
-    const y = round(head.y1 + GAP + chest * 0.475);
+    // Under the thin line when that already moved to the chest (23 Dec 2026: PANI stood on its own line).
+    const lineEnd = Math.max(head.y1, ...lines.map((l) => textBox(l)).filter((b): b is Box => b !== null && b.y1 > head.y1 && b.y0 < head.y1 + 2 * GAP + chest).map((b) => b.y1));
+    const y = round(lineEnd + GAP + chest * 0.475);
     if (chest >= 90 && y + chest * 0.475 <= 1700) {
       el.behind = false;
       el.size = chest;

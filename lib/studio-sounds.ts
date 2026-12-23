@@ -102,11 +102,19 @@ export function studioSfxCues(layout: Pick<StudioLayout, "beats" | "whips" | "wa
         break;
       case "photos":
       case "framed":
+      case "polaroid":
         el.items.forEach((it) => add("swipe", it.at));
         break;
       // Black Studio's pieces: a hit for the strong word across the body, a pop for the tags.
       case "chest":
         add("boom", el.mainAt);
+        break;
+      case "mobile":
+        add("swipe", el.at);
+        break;
+      case "full":
+        add("whoosh", el.at);
+        add("swipe", el.out - 0.2);
         break;
       case "tag":
         add("pop", el.at);

@@ -607,7 +607,7 @@ describe("QA boxes' live preview (owner, 18 Dec 2026)", () => {
     }
     // Part 2 has three pictures: every way of showing them is previewed.
     const two = plan.previews.find((p) => p.part === 2)!;
-    expect(Object.keys(two.cards ?? {}).sort()).toEqual(["auto", "circle", "one", "two", "wall"]);
+    expect(Object.keys(two.cards ?? {}).sort()).toEqual(["auto", "circle", "full", "mobile", "one", "polaroid", "two", "wall"]);
     expect(two.cards!.two!.length).toBe(2);
     expect(two.cards!.one!.length).toBe(1);
   });

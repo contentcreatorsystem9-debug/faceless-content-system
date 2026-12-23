@@ -3,13 +3,14 @@
 // each way of showing the pictures puts the cards. Pure; lib/edit-flow.ts renders and saves them.
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import type { CardShow } from "@/lib/card-fix";
 import type { CardSpot, PartPreview } from "@/lib/qa-preview";
 import { CLOCK_CARD_SCALE } from "@/lib/studio-blocks";
 import type { StudioLayout } from "@/lib/studio-layout";
 import type { StudioBeat, StudioEl } from "@/remotion/studio/StudioReel";
 
 const BIG = new Set<StudioEl["kind"]>(["big", "retro", "stack"]);
-const PICTURE_CARDS = new Set<StudioEl["kind"]>(["reels", "photos", "wall", "framed"]);
+const PICTURE_CARDS = new Set<StudioEl["kind"]>(["reels", "photos", "wall", "framed", "mobile", "full", "polaroid"]);
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -61,8 +62,12 @@ export function cardSpotsOf(beat: StudioBeat, idOf: Record<string, string | unde
     if (el.kind === "reels") {
       const k = el.orbit ? CLOCK_CARD_SCALE : 1;
       for (const it of el.items) add(it.x, it.y, el.w * k, el.h * k, it.tilt, it.src);
-    } else if (el.kind === "photos" || el.kind === "framed") {
+    } else if (el.kind === "photos" || el.kind === "framed" || el.kind === "polaroid") {
       for (const it of el.items) add(it.x, it.y, it.w, it.h, it.tilt, it.src);
+    } else if (el.kind === "mobile") {
+      add(el.x, el.y, el.w, el.h, 0, el.src);
+    } else if (el.kind === "full") {
+      add(540, 960, 1080, 1920, 0, el.src);
     } else if (el.kind === "wall") {
       for (const it of el.items) if (it.src) add(it.x, it.y, it.w, it.h, 0, it.src);
     }
@@ -73,8 +78,9 @@ export function cardSpotsOf(beat: StudioBeat, idOf: Record<string, string | unde
 /** The ways of showing a part's pictures worth a preview, for how many pictures it has. */
 export function cardOptions(pictures: number, cutout: boolean, black = false): Option[] {
   if (pictures <= 0) return [];
-  if (black) return [...(pictures >= 2 ? (["stairs", "column"] as const) : []), ...(cutout ? (["behind"] as const) : [])];
-  return [...(pictures >= 2 ? (["circle"] as const) : []), ...(pictures >= 2 && cutout ? (["wall"] as const) : []), ...(pictures >= 2 ? (["two"] as const) : []), "one"];
+  const both = ["mobile", "full", "polaroid"] as const;
+  if (black) return [...(pictures >= 2 ? (["stairs", "column"] as const) : []), ...(cutout ? (["behind"] as const) : []), ...both];
+  return [...(pictures >= 2 ? (["circle"] as const) : []), ...(pictures >= 2 && cutout ? (["wall"] as const) : []), ...(pictures >= 2 ? (["two"] as const) : []), "one", ...both];
 }
 
 /** Storage path of one preview picture: beside the video's runs, one flat folder (easy to list and delete). */
@@ -82,7 +88,7 @@ export function previewPathFor(brandId: string, videoId: string, run: string, na
   return `final/${brandId}/${videoId}/previews/${run}-${name}`;
 }
 
-type Option = "circle" | "wall" | "two" | "one" | "stairs" | "column" | "behind";
+type Option = Exclude<CardShow, "auto" | "none">;
 export type PreviewStill = { t: number; layer: "plate" | "word" | "person"; beats: StudioBeat[]; out: string };
 
 /**

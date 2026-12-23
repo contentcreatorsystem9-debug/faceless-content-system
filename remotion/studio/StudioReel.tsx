@@ -16,6 +16,7 @@ import {
 } from "remotion";
 import { StillFace } from "../templates/EndCard";
 import { BlackCaptions, BlackCuts, BlackLight, BlackLine, BlackWord, Blocks, Burst, ChestWords, DotWave, Floor, Framed, Sparkles, Swing, Tag, type BlackCut } from "./BlackBlocks";
+import { FullScreen, Mobile, Polaroids } from "./PictureShows";
 import { headTransform, VIDEO_TEMPLATES, type FacePlacement } from "../../lib/templates";
 import { backgroundLook, isDark, mix, type BackgroundLook, type StudioBackground } from "../../lib/studio-background";
 import { CARD_TYPE_STEP_S, CLOCK_CARD_SCALE, clockCircle, onClock, STUDIO_END } from "../../lib/studio-blocks";
@@ -123,6 +124,10 @@ export type StudioEl =
   | ({ kind: "wall"; items: { x: number; y: number; w: number; h: number; at: number; src?: string; swap?: string; swapAt?: number; caption?: string; text?: string[] }[] } & At)
   /** Black Studio's pieces (lib/black-layout.ts, drawn in BlackBlocks.tsx). */
   | ({ kind: "framed"; mono?: boolean; out?: number; items: { src: string; x: number; y: number; w: number; h: number; tilt: number; at: number }[] } & At)
+  /** Both studio templates (lib/picture-shows.ts, drawn in PictureShows.tsx): a phone, a full screen clip, white-edged photos. */
+  | ({ kind: "mobile"; src: string; x: number; y: number; w: number; h: number; side: -1 | 1 } & At)
+  | ({ kind: "full"; src: string; out: number } & At)
+  | ({ kind: "polaroid"; items: { src: string; x: number; y: number; w: number; h: number; tilt: number; at: number; text: string }[] } & At)
   | ({ kind: "tag"; text: string; x: number; y: number; side: -1 | 1 } & At)
   | ({ kind: "dotWave"; x: number; y: number } & At)
   /** Black Studio: a faint grid on the floor behind the speaker. */
@@ -156,6 +161,8 @@ export type StudioReelProps = {
   preview?: "plate" | "word" | "person";
   /** The speaker cut out (transparent video), or null: then `face` fills the frame. */
   person: { src: string } | null;
+  /** The cut-out speaker is drawn this much lower, so the body ends at the frame's bottom (px, Black Studio). */
+  drop?: number;
   /** The speaker's own video (the end card's still picture, and the picture when there is no cut-out). */
   face: { src: string; duration_s: number } | null;
   /** Media label → file (stock clips and photos), filled by lib/scenes-render.ts. */
@@ -362,7 +369,7 @@ function Label({ el }: { el: Extract<StudioEl, { kind: "label" }> }) {
   const ink = thin ? C.red : ON_PHOTO ? "#ffffff" : INK;
   const faint = thin ? tint(0.6) : ON_PHOTO ? "#d8d8dc" : "#a7a8ae";
   return (
-    <div style={{ ...pos, display: "flex", alignItems: "center", gap: size * 0.35, fontFamily: thin ? "ThinItalic" : "PoppinsSB", fontSize: size, ...(thin ? (ON_PHOTO ? { textShadow: "0 2px 12px rgba(0,0,0,0.75)" } : {}) : loose()), whiteSpace: "nowrap" }}>
+    <div style={{ ...pos, display: "flex", alignItems: "center", gap: size * 0.35, fontFamily: thin ? "ThinItalic" : "PoppinsSB", fontSize: size, ...(thin ? (ON_PHOTO ? { textShadow: "0 2px 12px rgba(0,0,0,0.75)" } : {}) : { ...loose(), ...(ON_PHOTO ? {} : { textShadow: "0 0 9px rgba(255,255,255,0.95), 0 0 3px rgba(255,255,255,0.9)" }) }), whiteSpace: "nowrap" }}>
       {el.style === "cursor" ? <div style={{ width: size * 0.12, height: size * 1.05, background: C.red, borderRadius: 3, opacity: Math.min(1, s * 2) }} /> : null}
       <span style={{ display: "flex", gap: size * 0.26, alignItems: "baseline" }}>
         {words.map((word, i) => {
@@ -2272,6 +2279,9 @@ function Block({ el, side }: { el: StudioEl; side: "back" | "front" }) {
     case "label": return el.style === "arc" || el.style === "under" ? <BlackLine el={el} colour={ON_PHOTO ? "#ffffff" : INK} /> : <Label el={el} />;
     case "big": return el.skin === "black" ? <BlackWord el={el} accent={C.red} tempo={TEMPO} /> : <Big el={el} />;
     case "framed": return <Framed el={el} accent={C.red} media={framedMedia} />;
+    case "mobile": return <Mobile el={el} accent={C.red} media={framedMedia} />;
+    case "full": return <FullScreen el={el} accent={C.red} media={framedMedia} />;
+    case "polaroid": return <Polaroids el={el} media={framedMedia} />;
     case "tag": return <Tag el={el} accent={C.red} ink={isDark(C.red) ? "#ffffff" : INK} />;
     case "dotWave": return <DotWave el={el} accent={C.red} />;
     case "floor": return <Floor el={el} accent={C.red} />;
@@ -2581,11 +2591,11 @@ export function StudioReel(props: StudioReelProps) {
                   }}
                 >
                   {/* A close speaker is cut by the clip's own sides; drawn smaller, those straight edges melt into the black. */}
-                  <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%", ...(black ? SIDE_FADE : {}) }} />
+                  <OffthreadVideo src={staticFile(props.person.src)} transparent muted style={{ width: "100%", height: "100%", ...(props.drop ? { transform: `translateY(${props.drop}px)` } : {}), ...(black ? SIDE_FADE : {}) }} />
                 </AbsoluteFill>
               ) : null}
-              {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). */}
-              {look.floor && room ? <AbsoluteFill style={{ background: `linear-gradient(180deg, ${look.floor}00 88%, ${look.floor} 97%)` }} /> : null}
+              {/* Soft floor: hides the hard bottom edge of the table under the speaker (colour backgrounds only). It goes on below the frame, so the camera float never lifts it off the edge. */}
+              {look.floor && room ? <div style={{ position: "absolute", left: -40, right: -40, top: 0, height: 2000, background: `linear-gradient(180deg, ${look.floor}00 1690px, ${look.floor} 1862px)` }} /> : null}
             </>
           ) : props.face && room ? (
             // No cut-out: the speaker's own video fills the frame (never made smaller: the edges would show).

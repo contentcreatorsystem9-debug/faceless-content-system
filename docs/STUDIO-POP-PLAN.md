@@ -135,10 +135,30 @@ template" it calls `isStudioTemplate`. Our colours, words and pictures only; not
   part has brighter ones, also from the saved plan. **The ribbon** comes in every video with three cuts or more (`withRibbon`).
 - **Sound peak** (every video with effects, all templates): a limiter at -4 dB after loudnorm (`LOUDNESS.effects_limit`); a
   sharp click had reached +0.2 dBFS after the AAC encode, over Gate 4's -1.
-- **Captions** never repeat a word just written big (`captionPage` in `lib/studio-blocks.ts`).
+- **Captions** never repeat a word just written big (`captionPage` in `lib/studio-blocks.ts`); a dark edge keeps them readable on a white shirt.
+- **From Sir's video (23 Dec 2026):** a speaker cut flat at a table hung in the air: `bodyDrop` (`lib/person-mask.ts`) measures
+  where the body ends and the whole speaker is drawn that much lower (`drop`; not with "Your room", where the table is there).
+  Stairs cards get smaller instead of leaving the frame. **Green-screen clips** (3% or more pure screen green) are left out
+  like dark ones when the part has another picture, on both studio templates (`goodPictures` in `lib/dark-clip.ts`).
 - **Empty-picture safety net:** black is normal here, so its limit is `EMPTY_FLAT_BLACK` 0.965 (a dark suit far away measured 0.90 = the usual limit).
 - **Migration `20261222010000`** (owner runs it) before a brand can pick it; Upload & Edit needs none.
 
 ## Cost
 - About $0.15 to $0.30 of Claude for each 45 s video: the director on Sonnet, the picture checks on Haiku.
 - Cut-out and chroma key cost nothing beyond worker time.
+
+## Phone, full screen, Polaroid (23 Dec 2026): three more ways to show a part's pictures
+
+Owner: "ye teeno add karo". On both studio templates, in "Cards on screen" (QA queue and Upload & Edit), with the live
+preview; no AI, no HeyGen. Places and times in `lib/picture-shows.ts`, drawn by `remotion/studio/PictureShows.tsx`.
+
+- **Clip inside a phone** (`mobile`): a phone swings in beside the speaker and the clip plays on it.
+- **Full screen for 1 to 2 seconds** (`full`): the clip opens over everything, then the speaker is back. The part always opens
+  and closes on the speaker, the clip comes after (or before) the big word, and every word said under it is in the captions.
+  The sharpest picture is taken; a clip blown up more than 1.8 times (`fillsScreen`, for example 1280 x 720) looks soft.
+- **Polaroid photos** (`polaroid`): one or two white-edged photos fall in tilted; the name said or the big word is written under
+  the first. Close speaker: one over the other on one side, else one on each side.
+- The phone and the photos never touch the face and never leave the frame (tested for six kinds of speaker, both templates).
+  On Black Studio the speaker steps 100 px aside for them.
+- **By itself** only Black Studio uses them, sparingly: the phone where the line talks about a phone or an app; in a video with
+  four or more picture parts also one Polaroid part and one full screen clip (a sharp clip in a part of 2.6 s or more).

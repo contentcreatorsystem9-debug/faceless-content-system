@@ -37,7 +37,7 @@ export const partPreviewSchema = z.object({
     })
     .optional(),
   /** Where the cards sit for each way of showing them (auto = the system's choice). */
-  cards: z.object({ auto: spots, circle: spots.optional(), wall: spots.optional(), two: spots.optional(), one: spots.optional(), stairs: spots.optional(), column: spots.optional(), behind: spots.optional() }).optional(),
+  cards: z.object({ auto: spots, circle: spots.optional(), wall: spots.optional(), two: spots.optional(), one: spots.optional(), stairs: spots.optional(), column: spots.optional(), behind: spots.optional(), mobile: spots.optional(), full: spots.optional(), polaroid: spots.optional() }).optional(),
 });
 export type PartPreview = z.infer<typeof partPreviewSchema>;
 /** The same, with signed links in place of the storage paths (what the page gets). */

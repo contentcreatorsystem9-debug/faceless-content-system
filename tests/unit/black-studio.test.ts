@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { blackScenes, columnSpots, HEAD_AT, layoutBlack, phrasesOf, stairSpots, tagsFor, withRibbon, wordsAround, writtenStretches } from "@/lib/black-layout";
-import { brightEnough } from "@/lib/dark-clip";
+import { blackScenes, columnSpots, HEAD_AT, layoutBlack, phrasesOf, stairSpots, withRibbon, wordsAround, writtenStretches } from "@/lib/black-layout";
+import { goodPictures, lookOfPixels } from "@/lib/dark-clip";
+import { bodyDrop, lowerMask, MASK_H, MASK_W, type PersonMask } from "@/lib/person-mask";
 import { captionPage } from "@/lib/studio-blocks";
 import { cardShowsFor } from "@/lib/card-fix";
 import { fixedWord } from "@/lib/word-fix";
 import { applyStudioRules, type StudioPartInput } from "@/lib/studio-director";
-import { eventTimes, headBox, touches, type Box, type StudioLayoutPart } from "@/lib/studio-layout";
+import { eventTimes, headBox, touches, tagsFor, type Box, type StudioLayoutPart } from "@/lib/studio-layout";
 import { cardSpotsOf, studioPreviewPlan } from "@/lib/studio-preview";
 import { studioSfxCues } from "@/lib/studio-sounds";
 import { FACE_REF, isStudioTemplate, type FaceFit } from "@/lib/templates";
@@ -49,7 +50,7 @@ const cardsOf = (els: StudioEl[]) => els.filter((el): el is Framed => el.kind ==
 describe("Black Studio layout", () => {
   it("is a studio template with its own ways of showing pictures", () => {
     expect(isStudioTemplate("black_studio")).toBe(true);
-    expect(cardShowsFor("black_studio")).toEqual(["auto", "stairs", "column", "behind", "none"]);
+    expect(cardShowsFor("black_studio")).toEqual(["auto", "stairs", "column", "behind", "mobile", "full", "polaroid", "none"]);
     expect(cardShowsFor("studio_pop")).toContain("circle");
     expect(cardShowsFor("studio_pop")).not.toContain("stairs");
   });
@@ -172,9 +173,36 @@ describe("Black Studio layout", () => {
   });
 
   it("a part with brighter pictures does not show an almost black one; alone it stays", () => {
-    expect(brightEnough(["a", "b", "c"], { a: 5, b: 29, c: 120 })).toEqual(["b", "c"]);
-    expect(brightEnough(["a", "b"], { a: 5, b: 3 })).toEqual(["a", "b"]);
-    expect(brightEnough(["a", "b"], { a: null, b: 90 })).toEqual(["a", "b"]);
+    const light = (n: number) => ({ light: n, green: 0 });
+    expect(goodPictures(["a", "b", "c"], { a: light(5), b: light(29), c: light(120) }, true)).toEqual(["b", "c"]);
+    expect(goodPictures(["a", "b"], { a: light(5), b: light(3) }, true)).toEqual(["a", "b"]);
+    expect(goodPictures(["a", "b"], { a: null, b: light(90) }, true)).toEqual(["a", "b"]);
+    // On Studio Pop's light background a dark clip is fine.
+    expect(goodPictures(["a", "b"], { a: light(5), b: light(90) }, false)).toEqual(["a", "b"]);
+  });
+
+  it("a clip filmed for a green screen is left out on both studio looks; grass is not a green screen", () => {
+    const px = (...list: number[][]) => new Uint8Array(list.flat());
+    const screen = lookOfPixels(px([40, 200, 60], [0, 0, 0]))!;
+    const grass = lookOfPixels(px([90, 140, 50], [120, 170, 70]))!;
+    expect(screen.green).toBe(0.5);
+    expect(grass.green).toBe(0);
+    for (const black of [true, false]) expect(goodPictures(["a", "b"], { a: screen, b: grass }, black)).toEqual(["b"]);
+    expect(goodPictures(["a"], { a: screen }, true)).toEqual(["a"]);
+  });
+
+  it("a speaker cut flat at a table is moved down to the frame's bottom, words and cards with them", () => {
+    const body = (end: number, at_s = 0): PersonMask => {
+      const data = new Uint8Array(MASK_W * MASK_H);
+      for (let y = 55; y < end; y++) for (let x = y < 90 ? 42 : 12; x < (y < 90 ? 66 : 96); x++) data[y * MASK_W + x] = 255;
+      return { at_s, data };
+    };
+    // Ends at 1550 of 1920; one frame with a piece of the table counts for nothing.
+    expect(bodyDrop([body(155), body(155, 0.5), body(MASK_H, 1)])).toBe(390);
+    expect(bodyDrop([body(MASK_H)])).toBe(0);
+    expect(bodyDrop([body(188)])).toBe(0);
+    expect(bodyDrop([])).toBe(0);
+    expect(bodyDrop([lowerMask(body(155), 390)])).toBe(0);
   });
 
   it("captions never repeat a word that was just written big", () => {
@@ -237,7 +265,7 @@ describe("Black Studio layout", () => {
       options: (part, show) => lay(FACE_REF, true, { cardShows: [{ part, show }] }),
     });
     const three = plan.previews.find((p) => p.part === 3)!;
-    expect(Object.keys(three.cards!).sort()).toEqual(["auto", "behind", "column", "stairs"]);
+    expect(Object.keys(three.cards!).sort()).toEqual(["auto", "behind", "column", "full", "mobile", "polaroid", "stairs"]);
   });
 
   it("the stairs go down and to the side, the column down one side", () => {
@@ -246,6 +274,14 @@ describe("Black Studio layout", () => {
     expect(s[0]!.x).toBeLessThan(s[1]!.x);
     expect(s[1]!.x).toBeLessThan(s[2]!.x);
     expect(s[2]!.y).toBeGreaterThan(s[0]!.y);
+    // Never cut by the frame, whichever way round and however wide the head is.
+    for (const flip of [false, true])
+      for (const x1 of [680, 742, 800, 860])
+        for (const y0 of [560, 700, 790, 900])
+          for (const c of stairSpots({ x0: 330, x1, y0, y1: y0 + 330 }, 3, flip)) {
+            expect(c.x - c.w / 2).toBeGreaterThan(20);
+            expect(c.x + c.w / 2).toBeLessThan(1060);
+          }
     const c = columnSpots({ ...head, y0: 600, y1: 900 }, 3);
     expect(c.every((x) => x.x < 400)).toBe(true);
     expect(columnSpots({ ...head, y0: 600, y1: 900 }, 3, true).every((x) => x.x > 680)).toBe(true);

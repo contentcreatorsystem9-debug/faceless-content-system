@@ -99,7 +99,8 @@ export function ChestWords({ el, accent }: { el: El<"chest">; accent: string }) 
   const b = easeOut((t - el.mainAt) / 0.3);
   const n = el.main.length;
   const topSize = Math.min(el.size * 0.5, 760 / Math.max(1, el.top.length * 0.58));
-  const shadow = "drop-shadow(0 4px 3px rgba(0,0,0,0.65)) drop-shadow(0 0 22px rgba(0,0,0,0.6))";
+  // A tight dark edge first: the words must read on a white shirt too.
+  const shadow = "drop-shadow(0 0 2px rgba(0,0,0,0.9)) drop-shadow(0 4px 4px rgba(0,0,0,0.75)) drop-shadow(0 0 22px rgba(0,0,0,0.6))";
   return (
     <>
       {el.top ? (
@@ -376,7 +377,7 @@ export function BlackCaptions({ words, quiet, until, accent }: { words: { text: 
   const page = captionPage(words, quiet, t);
   if (!page) return null;
   return (
-    <div style={at(540, 1640, { display: "flex", gap: 18, whiteSpace: "nowrap", fontFamily: "PoppinsXB", fontSize: 62, textShadow: "0 4px 10px rgba(0,0,0,0.85), 0 0 26px rgba(0,0,0,0.75)" })}>
+    <div style={at(540, 1640, { display: "flex", gap: 18, whiteSpace: "nowrap", fontFamily: "PoppinsXB", fontSize: 62, WebkitTextStroke: "9px rgba(8,8,11,0.92)", paintOrder: "stroke fill", textShadow: "0 5px 12px rgba(0,0,0,0.7)" })}>
       {page.words.map((w, j) => (
         <span key={j} style={{ color: j === page.now ? accent : "#ffffff" }}>{w.text}</span>
       ))}

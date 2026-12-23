@@ -132,6 +132,7 @@ export function CardFixes({ videoId, cards, start, previews = [], words = null }
                 </Button>
                 {(f.show === "circle" || f.show === "wall") && left < 2 && !f.renew ? <span className="text-xs text-amber-600">Needs 2 or more pictures; shows them beside the speaker instead.</span> : null}
                 {(f.show === "stairs" || f.show === "column") && left < 2 && !f.renew ? <span className="text-xs text-amber-600">Needs 2 or more pictures; shows the one behind the head instead.</span> : null}
+                {f.show === "full" && left > 0 ? <span className="text-muted-foreground text-xs">The clip covers the whole picture for a moment, then the person is back.</span> : null}
                 {left === 0 && f.show !== "none" && !f.renew ? <span className="text-xs text-amber-600">All pictures left out: this part shows its words only.</span> : null}
                 {isPlainCardFix(f) ? null : (
                   <Button type="button" size="sm" variant="ghost" onClick={() => edit(p.part, () => blank(p.part))}>

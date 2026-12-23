@@ -7,8 +7,10 @@
  * head and stay (the clock circle); wall = the cards fly in from the camera; two / one = one or two
  * pictures beside the speaker; none = no pictures in this part. Black Studio's own ways: stairs = cards
  * coming down like stairs above the head; column = three cards down one side; behind = one card behind the head.
+ * On both studio templates (lib/picture-shows.ts): mobile = the clip plays in a phone; full = the clip fills
+ * the screen for 1 to 2 seconds; polaroid = white-edged photos fall in with a word under them.
  */
-export const CARD_SHOWS = ["auto", "circle", "wall", "two", "one", "none", "stairs", "column", "behind"] as const;
+export const CARD_SHOWS = ["auto", "circle", "wall", "two", "one", "none", "stairs", "column", "behind", "mobile", "full", "polaroid"] as const;
 export type CardShow = (typeof CARD_SHOWS)[number];
 /** What the system itself chose for a part (saved for the QA box): also the phone feed. */
 export type PlacedShow = Exclude<CardShow, "auto"> | "phone";
@@ -24,11 +26,15 @@ export const CARD_SHOW_LABELS: Record<PlacedShow | "auto", string> = {
   stairs: "Cards like stairs above the head",
   column: "Cards down one side",
   behind: "One card behind the head",
+  mobile: "Clip inside a phone",
+  full: "Full screen for 1 to 2 seconds",
+  polaroid: "Polaroid photos fall in",
 };
 
 /** The ways a template can show a part's pictures (what the QA box "Cards on screen" offers). */
 export function cardShowsFor(template: string): CardShow[] {
-  return template === "black_studio" ? ["auto", "stairs", "column", "behind", "none"] : ["auto", "circle", "wall", "two", "one", "none"];
+  const both: CardShow[] = ["mobile", "full", "polaroid", "none"];
+  return template === "black_studio" ? ["auto", "stairs", "column", "behind", ...both] : ["auto", "circle", "wall", "two", "one", ...both];
 }
 
 /**
