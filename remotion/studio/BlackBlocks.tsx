@@ -224,36 +224,45 @@ export function Floor({ el, accent }: { el: El<"floor">; accent: string }) {
 }
 
 /**
- * Pixel chains like the reference: a dark square runs a cell at a time and turns, the squares behind it
- * grow paler, then the chain lets go. Three at once round the place given, moving away from the middle.
+ * Loose pixels that light up where they are, one here and one there, and go out again. They never
+ * travel and never touch each other (owner, 25 Dec 2026: the old chains that ran and turned "look
+ * like snakes moving").
  */
-const CELL = 38;
+const CELL = 46;
+/** Columns (0 = nearest the middle of the frame, counted outwards) and rows; none are neighbours. */
+const PIXEL_SPOTS: [number, number][] = [[0, 0], [2, -1], [1, 2], [3, 1], [0, -3], [2, -4], [3, 4], [0, 4], [1, 6], [3, -2]];
 export function Blocks({ el, accent }: { el: El<"blocks">; accent: string }) {
   const life = useT() - el.at;
   if (life < 0 || life > 0.95) return null;
   const out = el.x < 540 ? -1 : 1;
-  const shades = [mix(accent, "#000000", 0.42), accent, mix(accent, "#000000", 0.22), mix(accent, "#ffffff", 0.35), mix(accent, "#ffffff", 0.55)];
+  const shades = [accent, mix(accent, "#000000", 0.4), mix(accent, "#ffffff", 0.4), mix(accent, "#000000", 0.2)];
   return (
     <>
-      {[0, 1, 2].map((k) => {
-        const on = life - k * 0.13;
-        if (on < 0 || on > 0.66) return null;
-        const r = (n: string) => random(`${el.seed}${n}${k}`);
-        const ox = k === 0 ? 0 : (r("x") - 0.3) * 150 * out;
-        const oy = k === 0 ? 0 : (r("y") - 0.5) * 420;
-        // The way the chain goes: up, down or outwards, never back over itself.
-        const up = r("u") > 0.5 ? -1 : 1;
-        const path: [number, number][] = [[0, 0]];
-        for (let i = 1; i < 11; i++) {
-          const [x, y] = path[i - 1]!;
-          path.push(random(`${el.seed}p${k}-${i}`) > 0.5 ? [x + out, y] : [x, y + up]);
-        }
-        const head = Math.min(path.length - 1, 1 + Math.floor(on / 0.065));
-        const gone = clamp01((on - 0.46) / 0.2);
-        return path.slice(Math.max(0, head - 4), head + 1).map(([cx, cy], i, shown) => {
-          const back = shown.length - 1 - i;
-          return <div key={`${k}-${i}`} style={{ position: "absolute", left: el.x + ox + cx * CELL, top: el.y + oy + cy * CELL, width: CELL + 0.5, height: CELL + 0.5, background: shades[(back + k) % shades.length], opacity: Math.max(0, (1 - back * 0.19) * (1 - gone)) }} />;
-        });
+      {PIXEL_SPOTS.map(([col, row], i) => {
+        const r = (n: string) => random(`${el.seed}${n}${i}`);
+        // Some spots stay empty, so no two groups look the same.
+        if (i > 0 && r("skip") < 0.3) return null;
+        // Each lights at its own random moment: an order along the group would read as movement.
+        const on = life - (i === 0 ? 0 : r("when") * 0.45);
+        if (on < 0 || on > 0.5) return null;
+        const grow = easeOut(on / 0.12) * (1 - clamp01((on - 0.3) / 0.2));
+        const size = CELL * (0.35 + r("size") * 0.5);
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: el.x + out * (col - 1) * CELL - size / 2,
+              top: el.y + (row - 1) * CELL - size / 2,
+              width: size,
+              height: size,
+              borderRadius: 3,
+              background: shades[Math.floor(r("shade") * shades.length)],
+              opacity: 0.9 * grow,
+              transform: `scale(${0.4 + 0.6 * grow})`,
+            }}
+          />
+        );
       })}
     </>
   );

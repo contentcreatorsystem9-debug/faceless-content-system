@@ -122,7 +122,7 @@ template" it calls `isStudioTemplate`. Our colours, words and pictures only; not
   `column` and words clear of the face.
 - **Room above the head:** the speaker is moved and sized per part so the head's top lands at `HEAD_AT`, from the measured head.
 - **Long parts** keep writing: `phrasesOf` gives every ~3 s its own big word; captions rest only while the part writes the words itself (`writtenStretches`).
-- **Cuts:** ribbon, falling line, two streaks of light that meet (the owner did not want the star), each with a soft blur and a small camera pull-back; pixel chains crawl round every new word (`remotion/studio/BlackBlocks.tsx`).
+- **Cuts:** ribbon, falling line, two streaks of light that meet (the owner did not want the star), each with a soft blur and a small camera pull-back; loose pixels light up and go out in place round every new word (`remotion/studio/BlackBlocks.tsx`; they never travel: the owner said the old running chains looked like snakes, 25 Dec 2026).
 - **QA box "Cards on screen":** its own choices (stairs, down one side, behind the head, none).
 - **QA box "Words on screen":** behind the person / in front / above the head / on the chest, arrows, size, remove. "Behind"
   brings the word down behind the head (`behindTheHead`, one rule for the video and the preview); its small lines go with it

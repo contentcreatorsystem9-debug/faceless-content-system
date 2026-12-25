@@ -568,14 +568,14 @@ export function layoutBlack(given: LayoutInput): StudioLayout {
 
     more.forEach((phrase, i) => stackAbove({ top: phrase.lead, under: phrase.tail }, phrase, more[i + 1]?.start_s ?? e));
 
-    // Small squares flash beside the speaker, and whenever nothing new has come for a moment.
-    const chain = (when: number, side: 1 | -1, y: number, seed: string) =>
+    // Small squares light up beside the speaker, and whenever nothing new has come for a moment.
+    const pixels = (when: number, side: 1 | -1, y: number, seed: string) =>
       els.push({ kind: "blocks", at: when, x: round(clamp(X + side * 330, 110, 970)), y: round(clamp(y, 150, 1300)), seed: `${input.seed}-${part.n}-${seed}`, behind: true });
-    chain(at(0.1), -1, H + 60, "a");
+    pixels(at(0.1), -1, H + 60, "a");
     // And round every big word as it lands, on both sides of the head.
     for (const word of els.filter((el) => el.kind === "big")) {
-      chain(round(clamp(word.at + 0.04, s, e - 0.3)), 1, word.y - word.size * 0.35, `w${word.at}`);
-      chain(round(clamp(word.at + 0.2, s, e - 0.3)), -1, H + 230, `v${word.at}`);
+      pixels(round(clamp(word.at + 0.04, s, e - 0.3)), 1, word.y - word.size * 0.35, `w${word.at}`);
+      pixels(round(clamp(word.at + 0.2, s, e - 0.3)), -1, H + 230, `v${word.at}`);
     }
     for (let guard = 0; guard < 14; guard++) {
       const times = [s, ...eventTimes(els).filter((t) => t > s && t < e), e];
@@ -584,7 +584,7 @@ export function layoutBlack(given: LayoutInput): StudioLayout {
       for (let i = 1; i < times.length; i++) if (times[i]! - times[i - 1]! > gap) [gap, from] = [times[i]! - times[i - 1]!, times[i - 1]!];
       if (gap <= QUIET_S) break;
       const side = guard % 2 === 0 ? 1 : -1;
-      chain(round(from + gap / 2), side, H + 120 + ((guard * 170) % 420), String(guard));
+      pixels(round(from + gap / 2), side, H + 120 + ((guard * 170) % 420), String(guard));
       filled++;
     }
     const times = [s, ...eventTimes(els).filter((t) => t > s && t < e), e];
