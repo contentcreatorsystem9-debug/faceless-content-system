@@ -70,6 +70,10 @@ Code:
 - Open: client logo and colours, the website showcase. `public/templates/` previews show the demo
   speaker's face and are public once deployed.
 
+- Preview files are kept by browsers for a day: after replacing one in `public/templates/`, raise
+  `PREVIEW_VERSION` in `lib/template-preview.ts`. Black Studio shows 17 s of Sir's Airbnb video
+  (owner, 25 Dec 2026).
+
 ## Brand colour (11 Dec 2026)
 
 - Owner: the admin (client page → Video template), the client (Your brand → Your video look) and Upload & Edit can pick a

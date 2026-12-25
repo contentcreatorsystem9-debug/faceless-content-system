@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { ActionState } from "@/lib/plain-error";
 import { useWarmTemplatePreviews } from "@/hooks/use-warm-template-previews";
 import type { PhotoLinkAction, StudioBackground } from "@/lib/studio-background";
+import { templatePreview } from "@/lib/template-preview";
 import { isStudioTemplate, TEMPLATE_ABOUT, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
 // The 9 video looks as cards (client → Your brand, admin → client page). Tap a card to see it
@@ -79,8 +80,8 @@ export function TemplatePicker({
                 {chosen ? (
                   <video
                     key={id}
-                    src={`/templates/${id}.mp4`}
-                    poster={`/templates/${id}.jpg`}
+                    src={templatePreview(id, "mp4")}
+                    poster={templatePreview(id, "jpg")}
                     autoPlay
                     muted
                     loop
@@ -90,7 +91,7 @@ export function TemplatePicker({
                 ) : (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element -- small static poster from /public */}
-                    <img src={`/templates/${id}.jpg`} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <img src={templatePreview(id, "jpg")} alt="" loading="lazy" className="h-full w-full object-cover" />
                     <span className="absolute inset-0 flex items-center justify-center">
                       <span className="flex size-10 items-center justify-center rounded-full bg-black/55 text-white">
                         <Play className="size-5" />

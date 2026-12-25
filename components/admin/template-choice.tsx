@@ -2,6 +2,7 @@
 
 import { Check } from "lucide-react";
 import { useWarmTemplatePreviews } from "@/hooks/use-warm-template-previews";
+import { templatePreview } from "@/lib/template-preview";
 import { TEMPLATE_ABOUT, TEMPLATE_IDS, VIDEO_TEMPLATES, type TemplateId } from "@/lib/templates";
 
 // Upload & Edit (11 Dec 2026): the look of one uploaded video. Small cards with the template's
@@ -29,10 +30,10 @@ export function TemplateChoice({ value, onChange, disabled = false }: { value: L
               <input type="radio" name="template" value={id} checked={chosen} onChange={() => onChange(id)} className="sr-only" />
               <div className="relative aspect-[9/16] w-full bg-black">
                 {chosen ? (
-                  <video key={id} src={`/templates/${id}.mp4`} poster={`/templates/${id}.jpg`} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" />
+                  <video key={id} src={templatePreview(id, "mp4")} poster={templatePreview(id, "jpg")} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" />
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/templates/${id}.jpg`} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  <img src={templatePreview(id, "jpg")} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                 )}
               </div>
               <span className="block truncate px-1.5 py-1 text-[11px] font-medium">{VIDEO_TEMPLATES[id].name}</span>
